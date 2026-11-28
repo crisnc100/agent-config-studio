@@ -1,0 +1,19 @@
+{
+  "family": "sol",
+  "model": "gpt-6.2-sol",
+  "criteria": [
+    {
+      "id": "B1",
+      "criterion": "Schema/API: optional exclude list saves, reads, resets and preserves other fields; rejects malformed/unknown/duplicate data using existing conventions; stale installed resolver cannot silently receive unsupported settings. Exclusions remain separate from role membership and pause.",
+      "verdict": "PASS",
+      "evidence": "At dc217d3, in-memory checks with history stubbed verified save, read, clear and role reset, preservation of other fields and pause data, 400 responses for malformed, unknown or duplicate entries, and 409 before any write with stale resolver bytes. Validation and compatibility use the existing paths in lib/roles.js:116 and lib/roles-panel.js:81,135,178,274,381. Family removal returned 409 for both active and unset builder references (lib/models-panel.js:445,494). Describe recognizes exclude and preserves an omitted pick policy (lib/describe.js:51,66,165). The guide adds a line only for a non-empty list (lib/roles.js:792). The core delta is 20 additions and 3 deletions across three existing files. Test-only commit 93a72c0 adds nine tests with zero deletions or changes to existing assertions."
+    },
+    {
+      "id": "B2",
+      "criterion": "Selection/CLI: saved exclusions and per-call --exclude union before selection; ordered/random/Jev and --design never select excluded members; no eligible builder is a clear failure; absent/empty list preserves behavior. Random gets exactly the remaining eligible count with equal mapping; named family/role resolution unchanged.",
+      "verdict": "PASS",
+      "evidence": "The two skip conditions implement the union in one candidate filter before design, ordered, random or Jev selection (lib/roles.js:625,649). In-memory checks verified overlapping exclusions, design fallback, rejection of an excluded Jev choice, and one random index per remaining family with the exact eligible count. They also verified no eligible builder, identical absent and empty list results, and unchanged named role and family lookups. The CLI forwards repeatable --exclude flags and exits 2 on picker failure (bin/model-id.mjs:272,282,285). Root independently reported both targeted suites passed."
+    }
+  ],
+  "findings": []
+}

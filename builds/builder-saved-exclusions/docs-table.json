@@ -1,0 +1,76 @@
+{
+  "rows": [
+    {
+      "behavior": "Saved builder exclusions: schema validation, filtering before every automatic strategy alongside per-call excludes, name lookups ignore the list, generated guide line",
+      "files": [
+        "lib/roles.js"
+      ],
+      "docs": [
+        {
+          "path": "README.md",
+          "claims": [
+            {
+              "claim": "Families checked under Skip in automatic picks are saved with the role (optional exclude list on the builder pick)",
+              "at": "lib/roles.js:123"
+            },
+            {
+              "claim": "The saved list is skipped by every strategy, together with per-call exclusions (saved and caller lists filter candidates before design, random, Jev and ordered choice)",
+              "at": "lib/roles.js:627"
+            },
+            {
+              "claim": "Per-call --exclude flags are unioned with the saved list",
+              "at": "lib/roles.js:631"
+            },
+            {
+              "claim": "Random gives each eligible lineup member the same chance",
+              "at": "lib/roles.js:654"
+            },
+            {
+              "claim": "Jev uses the first eligible member when there is no confident choice",
+              "at": "lib/roles.js:607"
+            },
+            {
+              "claim": "Role and family lookups (--role builder, model-id <family>) ignore the saved list",
+              "at": "lib/roles.js:793"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "behavior": "A saved exclusion keeps its family referenced, so deleting the family from families.json is refused; removing it from a role lineup remains allowed.",
+      "files": [
+        "lib/models-panel.js"
+      ],
+      "none": "internal guard: no new user flow, the existing family-removal refusal already covers it"
+    },
+    {
+      "behavior": "Describe schema and prompt know the exclude field and keep other pick settings",
+      "files": [
+        "lib/describe.js"
+      ],
+      "none": "runtime schema and prompt strings only; README already states Describe preserves saved builder settings (README.md:685-686)"
+    },
+    {
+      "behavior": "Roles editor: load, edit, save and clear the exclusion checkboxes, lineup repaint, collapsed hint naming skipped families",
+      "files": [
+        "public/app.js"
+      ],
+      "docs": [
+        {
+          "path": "README.md",
+          "claims": [
+            {
+              "claim": "The builder editor has a Skip in automatic picks section where families are checked (still available by name)",
+              "at": "public/app.js:5283"
+            },
+            {
+              "claim": "A non-empty exclude list is saved with mode, design and reserve; an empty one is omitted",
+              "at": "public/app.js:5482"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

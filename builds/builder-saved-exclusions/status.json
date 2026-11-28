@@ -1,0 +1,8 @@
+{
+  "x1": {
+    "status": "fixed",
+    "response": "real",
+    "reason": "Corrected the evidence-table behavior label to family-registry deletion; lineup removal remains allowed. No production code, tests or user-facing prose changed.",
+    "evidence": "lib/models-panel.js heldBy/removeFamily guards deletion from families.json, while saved exclusions may name families outside builder use."
+  }
+}
