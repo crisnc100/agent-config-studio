@@ -1,0 +1,48 @@
+{
+  "mode": "pr",
+  "purpose": "Save and show automatic builder exclusions in ACS and honor them alongside per-call CLI exclusions, while retaining named builder availability and existing choice modes.",
+  "mechanism": "lib/roles.js permits optional builder pick.exclude known unique family strings, includingempty/outside-lineup; saved and caller lists filter same candidates before design/ordered/random/Jev/usage, namedresolution ignoreslist; guideText adds conditional saved-list line onlynonempty. lib/models-panel.js heldBy protects saved references inclunsetbuilder from family removal. lib/describe.js SCHEMA/prompt knows field and says preserveotherpicksettings. public/app.js clonesexcludeinto draft, reusesavoidPicker checkboxstyle forlineup+savedoutside families, repaintslineup, includesexclusion-onlydefaultsave, serializesnonemptylist withmode/design/reserve, clearomitslist, collapsedhintnames skippedfamilies. README explainswhichpathsareaffected. Schema/API/stale/home/history remainexisting, no role.use/pause/profile changes. B1/B2/B3GradesPASS, main code+Mythosreview0findings.",
+  "decisions": "Onegenericexclude list affects all automatic strategies consistently and unions per-call excludes. No membershipconstraint, designer/excludeconflictvalidation, weights/newmode/counter, all-excluded configrefusal, versionbump/newCLI/newCSS. No hardcodedNeonpolicyincode. ActualRandom+Neonexclude config onlyafterBmergeviaACSAPI; liveCLI/buildpack/liveACS mustthenbeupdatedfrommergedcode. NoactualNeoncalls,qualification0/5.",
+  "readers": "README is for users/orchestrators choosingbuilders. Comments explainmaintainerconstraints. Describe/runtimeSCHEMA/guide/UIlabel strings are executable code and untouchable forwriter. Buildrecords areimmutableevidence.",
+  "base": "origin/main",
+  "docMap": [
+    {
+      "behavior": "Saved exclusion schema/selection semantics and generated guide",
+      "docs": [
+        "README.md"
+      ]
+    },
+    {
+      "behavior": "Reference guard for family removal",
+      "docs": []
+    },
+    {
+      "behavior": "Describe knows exclusion policy",
+      "docs": []
+    },
+    {
+      "behavior": "Roles UI load/edit/save/clear/lineup repaint and collapsedhint",
+      "docs": [
+        "README.md"
+      ]
+    }
+  ],
+  "untouchable": [
+    "builds/builder-saved-exclusions/advisor-brief.md",
+    "builds/builder-saved-exclusions/advisor-prompt.md",
+    "builds/builder-saved-exclusions/advisor-report.md",
+    "builds/builder-saved-exclusions/builder-pick.json",
+    "builds/builder-saved-exclusions/context.md",
+    "builds/builder-saved-exclusions/core-grade.json",
+    "builds/builder-saved-exclusions/jev.json",
+    "builds/builder-saved-exclusions/log.md",
+    "builds/builder-saved-exclusions/merge-proof.json",
+    "builds/builder-saved-exclusions/phase1-brief.md",
+    "builds/builder-saved-exclusions/phase2-brief.md",
+    "builds/builder-saved-exclusions/plan.md",
+    "builds/builder-saved-exclusions/ui-grade.json",
+    "lib/describe.js",
+    "docs/neon-builder.md",
+    "packs/KNOWN-LIMITS.md"
+  ]
+}
