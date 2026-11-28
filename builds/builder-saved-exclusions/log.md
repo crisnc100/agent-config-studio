@@ -1,0 +1,1 @@
+wnew initial localmain staleaef177b; only freshB branch fast-forwarded to origin/main1b05cc9 before edits. Approved two-PR split; A launched first, B scope preparation now. Official tools installed from clean exact mergedmain before this plan; real roles bytes unchanged. No live Neon calls; 0/5 qualification. Advisor role pending.
