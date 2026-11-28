@@ -106,3 +106,73 @@ test('a stale resolver shows its fix beside the builder editor and preserves the
   assert.equal(ui.control('mode').value, 'random');
   assert.match(ui.row('builder').textContent, /First available/);
 });
+
+const excludeBox = (ui, family) => ui.editor().querySelectorAll('.roles-builder-exclude input').find((cb) => cb.value === family) ?? null;
+const excludeLabels = (ui) => ui.editor().querySelectorAll('.roles-builder-exclude label').map((label) => label.textContent);
+
+test('saved exclusions load, show in the collapsed hint, toggle, save, reload and clear', async (t) => {
+  const ui = await boot(t, { pick: { mode: 'random', exclude: ['neon'] } });
+  assert.match(ui.row('builder').textContent, /Random per task · skips Neon/);
+  ui.row('builder').click();
+  assert.deepEqual(excludeLabels(ui), ['Sol', 'Opus', 'Neon (outside builder lineup)']);
+  assert.equal(excludeBox(ui, 'sol').checked, false);
+  assert.equal(excludeBox(ui, 'opus').checked, false);
+  assert.equal(excludeBox(ui, 'neon').checked, true);
+
+  excludeBox(ui, 'opus').click();
+  await ui.save();
+  assert.deepEqual(ui.calls[0].fields.pick, { mode: 'random', exclude: ['opus', 'neon'] });
+  assert.deepEqual(ui.calls[0].fields.use, [{ family: 'sol', effort: 'high' }, 'opus']);
+  assert.match(ui.row('builder').textContent, /Random per task · skips Opus, Neon/);
+  assert.equal(excludeBox(ui, 'opus').checked, true);
+  assert.equal(excludeBox(ui, 'neon').checked, true);
+
+  excludeBox(ui, 'opus').click();
+  excludeBox(ui, 'neon').click();
+  await ui.save();
+  assert.deepEqual(ui.calls[1].fields.pick, { mode: 'random' });
+  assert.equal(Object.hasOwn(ui.calls[1].fields.pick, 'exclude'), false);
+  assert.doesNotMatch(ui.row('builder').textContent, /skips/);
+  assert.deepEqual(excludeLabels(ui), ['Sol', 'Opus']);
+  assert.deepEqual(ui.page.errors, []);
+});
+
+test('an exclusion alone saves on a never-saved ordered pick', async (t) => {
+  const ui = await boot(t);
+  ui.row('builder').click();
+  assert.deepEqual(excludeLabels(ui), ['Sol', 'Opus']);
+  excludeBox(ui, 'sol').click();
+  await ui.save();
+  assert.deepEqual(ui.calls[0].fields.pick, { mode: 'ordered', exclude: ['sol'] });
+  assert.match(ui.row('builder').textContent, /First available · skips Sol/);
+  assert.deepEqual(ui.page.errors, []);
+});
+
+test('saving an exclusion keeps the saved design preference and reserve', async (t) => {
+  const ui = await boot(t, { pick: { mode: 'jev', design: 'opus', reservePercent: 10 } });
+  ui.row('builder').click();
+  excludeBox(ui, 'sol').click();
+  await ui.save();
+  assert.deepEqual(ui.calls[0].fields.pick, { mode: 'jev', design: 'opus', reservePercent: 10, exclude: ['sol'] });
+  assert.equal(ui.control('design').value, 'opus');
+  assert.equal(ui.control('reserve').value, '10');
+  assert.deepEqual(ui.page.errors, []);
+});
+
+test('lineup changes repaint the exclusions and keep checked families outside the lineup', async (t) => {
+  const ui = await boot(t, { pick: { mode: 'random', exclude: ['neon'] } });
+  ui.row('builder').click();
+  excludeBox(ui, 'sol').click();
+  ui.editor().querySelector('.roles-pick[data-family="sol"]').click();
+  assert.deepEqual(excludeLabels(ui), ['Opus', 'Sol (outside builder lineup)', 'Neon (outside builder lineup)']);
+  assert.equal(excludeBox(ui, 'sol').checked, true);
+  ui.editor().querySelector('.roles-pick[data-family="astra"]').click();
+  assert.deepEqual(excludeLabels(ui), ['Opus', 'Astra', 'Sol (outside builder lineup)', 'Neon (outside builder lineup)']);
+  assert.equal(excludeBox(ui, 'astra').checked, false);
+  ui.editor().querySelector('.roles-pick[data-family="opus"]').click();
+  assert.deepEqual(excludeLabels(ui), ['Astra', 'Sol (outside builder lineup)', 'Neon (outside builder lineup)']);
+  await ui.save();
+  assert.deepEqual(ui.calls[0].fields.use, ['astra']);
+  assert.deepEqual(ui.calls[0].fields.pick, { mode: 'random', exclude: ['sol', 'neon'] });
+  assert.deepEqual(ui.page.errors, []);
+});
