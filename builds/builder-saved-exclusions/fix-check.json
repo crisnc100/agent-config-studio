@@ -1,0 +1,34 @@
+{
+  "id": "fix-1795887990549-938205",
+  "kind": "fix-check",
+  "review": "2026-11-28-17-37-50-ba879a",
+  "head": "1852e2f53f3162a8aa4207d0e2047e0f09d30cea",
+  "family": "sol-prev",
+  "model": "gpt-6.1-sol",
+  "findingDetails": [
+    {
+      "issue": "The documentation says saved exclusions guard removal from roles, but removing an excluded family from the builder lineup is allowed. The guard instead prevents deleting that family from families.json (lib/models-panel.js:486\u2013494).",
+      "file": "builds/builder-saved-exclusions/docs-table.json",
+      "line": "21",
+      "quote": "      \"behavior\": \"A family named in the saved exclusions counts as a reference so removing it from the roles is guarded\",",
+      "suggestion": "State that deletion from families.json is guarded; lineup removal remains allowed.",
+      "likelihood": 3,
+      "impact": 3,
+      "protected": false,
+      "trigger": "Preparing the PR description from the docs table propagates an incorrect constraint on lineup editing.",
+      "preExisting": false,
+      "risk": 9,
+      "severity": "low",
+      "filed": true,
+      "status": "verified-quote",
+      "id": "x1",
+      "inFix": true
+    }
+  ],
+  "security": {
+    "status": "not-required",
+    "reason": "no file the security pass owes changed since a security pass read it",
+    "family": null,
+    "model": null
+  }
+}
