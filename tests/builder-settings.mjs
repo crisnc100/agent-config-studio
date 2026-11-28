@@ -207,3 +207,87 @@ test('a role without a policy keeps the original guide bytes', () => {
     '`model-id --role <name>` / `model-id --flavor <family>` print these; `model-id <family>` prints the current id.', '',
   ].join('\n'));
 });
+
+test('a saved exclude list round-trips through the roles API and the installed CLI, and bad lists never write', async (t) => {
+  const s = await sandbox(t);
+  const install = spawnSync(process.execPath, ['bin/model-id.mjs', '--install'], { cwd: ROOT, env: s.env, encoding: 'utf8' });
+  assert.equal(install.status, 0, install.stderr);
+  const cli = path.join(s.home, '.local', 'bin', 'model-id');
+  const pick = { ...random, exclude: ['sol', 'terra'] };
+  const saved = await s.set('builder', { ...builder, pick });
+  assert.equal(saved.status, 200, json(saved.body));
+  assert.deepEqual((await s.view()).roles.find((r) => r.name === 'builder').pick, pick);
+  assert.deepEqual(JSON.parse(s.read()), { ...configured, roles: { builder: { ...builder, pick }, advisor } });
+  const result = spawnSync(cli, ['--pick', 'builder', '--json'], { env: s.env, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const out = JSON.parse(result.stdout);
+  assert.equal(out.family, 'opus');
+  assert.deepEqual(out.eligible, ['opus']);
+  const none = spawnSync(cli, ['--pick', 'builder', '--json', '--exclude', 'opus'], { env: s.env, encoding: 'utf8' });
+  assert.equal(none.status, 2, none.stderr);
+  assert.equal(JSON.parse(none.stdout).error, 'no eligible builder');
+  const all = await s.set('builder', { ...builder, pick: { mode: 'ordered', exclude: ['sol', 'opus'] } });
+  assert.equal(all.status, 200, json(all.body));
+  const before = s.read();
+  for (const exclude of [null, 'sol', ['sol', 'sol'], ['unknown-family'], [3]]) {
+    assert.equal((await s.set('builder', { ...builder, pick: { mode: 'ordered', exclude } })).status, 400);
+    assert.equal(s.read(), before);
+  }
+  const reset = await s.set('builder', { ...builder, pick: { mode: 'ordered' } });
+  assert.equal(reset.status, 200, json(reset.body));
+  assert.equal(Object.hasOwn(JSON.parse(s.read()).roles.builder.pick, 'exclude'), false);
+});
+
+test('a stale installed reader refuses a saved exclude list before any write', async (t) => {
+  const s = await sandbox(t, { version: 1 });
+  write(path.join(s.studio, 'resolver', 'lib', 'roles.js'), '// old resolver\n');
+  const before = s.read();
+  const entries = fs.readdirSync(s.studio);
+  const direct = await s.set('builder', { use: ['sol', 'opus'], pick: { mode: 'ordered', exclude: ['sol'] } });
+  assert.equal(direct.status, 409);
+  assert.match(direct.body.error, /builder selection settings.*acs install-model-id/);
+  assert.equal(s.read(), before);
+  assert.deepEqual(fs.readdirSync(s.studio), entries);
+});
+
+test('a saved exclusion holds a synced family outside the lineup and on an unset role', async (t) => {
+  const pick = { mode: 'random', exclude: ['visual'] };
+  const s = await sandbox(t, { ...configured, roles: { builder: { ...builder, pick }, advisor } });
+  const families = path.join(s.studio, 'families.json');
+  const text = json({ version: 1, families: { visual: { id: 'gpt-6-visual' } } });
+  write(families, text);
+  for (const current of [{ ...builder, pick }, { pick }]) {
+    write(s.roles, json({ ...configured, roles: { builder: current, advisor } }));
+    const removal = await s.call('/api/models/remove', { family: 'visual' });
+    assert.equal(removal.status, 409);
+    assert.match(removal.body.error, /the builder's automatic pick exclusions/);
+    assert.equal(fs.readFileSync(families, 'utf8'), text);
+    assert.equal(loadRoles({ home: s.home }).error, null);
+  }
+});
+
+test('Describe knows the exclude list and keeps it when the builder policy is omitted', async (t) => {
+  const pick = { ...random, exclude: ['sol'] };
+  const s = await sandbox(t, { ...configured, roles: { builder: { ...builder, pick }, advisor } });
+  const proposedAdvisor = { ...advisor, note: 'Checks the plan.' };
+  const proposal = await s.describe('Change only the advisor note.', { ...configured, roles: { advisor: proposedAdvisor } });
+  assert.equal(proposal.status, 200, json(proposal.body));
+  const prompt = fs.readFileSync(path.join(s.home, '.local', 'bin', 'prompt.txt'), 'utf8');
+  assert.match(prompt, /"exclude": \["<family>", \.\.\.\]/);
+  assert.match(prompt, /copy the others, "exclude" included, unchanged/);
+  assert.deepEqual(JSON.parse(proposal.body.proposed).roles.builder.pick, pick);
+});
+
+test('the guide names saved exclusions only when the list is non-empty', () => {
+  const guide = (pick) => {
+    const roles = mergeRoles({ roles: {}, flavor: {} }, { version: 2, roles: { builder: { ...builder, pick } } });
+    return guideText({ ...roles, families: [] });
+  };
+  const plain = guide(random);
+  assert.equal(guide({ ...random, exclude: [] }), plain);
+  const named = guide({ ...random, exclude: ['sol', 'terra'] });
+  const line = 'Automatic picks skip sol, terra (saved in ACS → Models → Roles). Role and family lookups ignore this list.';
+  assert.ok(named.includes(`${line}\n\n`));
+  assert.equal(named.replace(`${line}\n\n`, ''), plain);
+  assert.equal(plain.includes('Automatic picks skip'), false);
+});

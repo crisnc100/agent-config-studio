@@ -409,3 +409,87 @@ test('picker rejects unsupported role, ambiguous flags and invalid settings clea
   fs.unlinkSync(studio(home, 'roles.json'));
   assert.match(JSON.parse(cliPick(home).stdout).error, /role "builder" is not set/);
 });
+
+test('a saved exclude list is an optional set of known families, outside the lineup and all-excluded included', () => {
+  const home = makeHome();
+  const families = Object.keys(loadRegistry({ home }).registry.models);
+  const validate = (exclude) => checkRoles({
+    version: 2, roles: { builder: { use: ordered, pick: { mode: 'random', exclude } } },
+  }, 'roles', { families });
+  for (const exclude of [[], ['neon'], ['terra'], ['sol', 'opus', 'neon']]) {
+    validate(exclude);
+    saveRoles(home, { use: ordered, pick: { mode: 'random', exclude } });
+    assert.deepEqual(loadRoles({ home }).roles.builder.pick, { mode: 'random', exclude });
+  }
+  for (const exclude of [null, 'neon', {}, [1], [null], ['unknown-family'], ['neon', 'neon']]) {
+    assert.throws(() => validate(exclude), /roles\.builder\.pick\.exclude/);
+  }
+  assert.throws(() => validate(['neon', 'neon']), /names a family twice/);
+  assert.throws(() => validate(['unknown-family']), /unknown family "unknown-family"/);
+});
+
+test('saved exclusions shape the eligible set for every mode and the design preference', () => {
+  const reason = 'excluded from automatic picks in ACS builder settings';
+  const home = makeHome({ use: ordered, pick: { mode: 'ordered', exclude: ['sol'] } });
+  const ordered1 = pick(home, { randomIndex: unexpected, choose: unexpected });
+  assert.equal(ordered1.family, 'opus');
+  assert.deepEqual(ordered1.eligible, ['opus', 'neon']);
+  assert.deepEqual(ordered1.skipped, [{ family: 'sol', reason }]);
+
+  saveRoles(home, { use: ordered, pick: { mode: 'random', design: 'neon', exclude: ['neon'] } });
+  const calls = [];
+  const draws = [0, 1].map((index) => pick(home, {
+    randomIndex: (upper) => { calls.push(upper); return index; }, choose: unexpected,
+  }).family);
+  assert.deepEqual(calls, [2, 2]);
+  assert.deepEqual(draws, ['sol', 'opus']);
+  const designed = pick(home, { design: true, randomIndex: () => 1 });
+  assert.equal(designed.family, 'opus');
+  assert.equal(designed.selectedBy, 'random');
+
+  saveRoles(home, { use: ordered, pick: { mode: 'jev', exclude: ['opus'] } });
+  let seen;
+  const choose = (profiles) => { seen = profiles.map((p) => p.family); return { answer: { type: 'choice', choice: 'opus', confidence: 0.9 } }; };
+  const jev = pick(home, { choose, randomIndex: unexpected });
+  assert.deepEqual(seen, ['sol', 'neon']);
+  assert.equal(jev.family, 'sol');
+  assert.equal(jev.selectedBy, 'fallback');
+  assert.match(jev.reason, /ineligible/);
+});
+
+test('saved and per-call exclusions union, each skip naming where it came from', () => {
+  const home = makeHome({ use: ordered, pick: { mode: 'random', exclude: ['sol'] } });
+  const out = pick(home, { exclude: ['opus', 'sol'], randomIndex: (upper) => { assert.equal(upper, 1); return 0; } });
+  assert.equal(out.family, 'neon');
+  assert.deepEqual(out.skipped, [
+    { family: 'sol', reason: 'excluded from automatic picks in ACS builder settings' },
+    { family: 'opus', reason: 'explicitly excluded' },
+  ]);
+  const none = cliPick(home, '--exclude', 'opus', '--exclude', 'neon');
+  assert.equal(none.status, 2, none.stderr);
+  const body = JSON.parse(none.stdout);
+  assert.equal(body.error, 'no eligible builder');
+  assert.deepEqual(body.eligible, []);
+  assert.equal(Object.hasOwn(body, 'family'), false);
+  assert.ok(body.skipped.some(({ family, reason }) => family === 'sol' && /ACS builder settings/.test(reason)));
+  saveRoles(home, { use: ordered, pick: { mode: 'ordered', exclude: ordered } });
+  assert.equal(pick(home, { randomIndex: unexpected, choose: unexpected }).error, 'no eligible builder');
+});
+
+test('an empty saved list picks as no list does, and named lookups ignore saved exclusions', () => {
+  const home = makeHome({ use: ordered, pick: { mode: 'random' } });
+  const draw = () => pick(home, { randomIndex: (upper) => upper - 1, choose: unexpected });
+  const before = draw();
+  const named = ['--role builder', '--role builder --json', 'sol'].map((argv) => cli(home, ...argv.split(' ')));
+  saveRoles(home, { use: ordered, pick: { mode: 'random', exclude: [] } });
+  assert.deepEqual(draw(), before);
+  saveRoles(home, { use: ordered, pick: { mode: 'random', exclude: ['sol'] } });
+  const after = ['--role builder', '--role builder --json', 'sol'].map((argv) => cli(home, ...argv.split(' ')));
+  for (let i = 0; i < named.length; i++) {
+    assert.equal(named[i].status, 0, named[i].stderr);
+    assert.equal(after[i].stdout, named[i].stdout);
+    assert.equal(after[i].stderr, named[i].stderr);
+  }
+  assert.equal(resolveRole('builder', { home }).family, 'sol');
+  assert.deepEqual(loadRoles({ home }).roles.builder.members.map((m) => m.family), ordered);
+});
