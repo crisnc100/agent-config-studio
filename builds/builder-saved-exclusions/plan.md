@@ -16,6 +16,11 @@ Use optional pick.exclude in the existing builder-only pick object. Validate as 
 
 Expected code: lib/roles.js, lib/models-panel.js, lib/describe.js and public/app.js; roles-panel and bin/model-id already carry pick/exclude correctly, add no code there unless evidence requires it. Extend existing roles-pick, builder-settings and builder-settings-ui tests (plus Describe only if needed), in separate test-only commits. No tests/SUITE change or new test file is needed, keeping PR A's suite registration separate. Schema permits known families outside the current lineup, empty lists and all-excluded policies; picker reports no eligible builder at selection time. Keep the existing CLI skip reason for CLI-only exclusions and name ACS for saved exclusions.
 
+## Phases
+
+1. Core: schema, candidate union/diagnostics, family references, Describe and generated guide, with targeted tests; commit and judge B1/B2 before UI builds on this data.
+2. UI: existing checkbox pattern, drafts, summary and persistence roundtrip, with headless tests and docs; a fresh builder keeps the same family. Judge B3, then the single installed PR review/security and context/fix-check/close flow covers the finished tip. Both phases remain one PR.
+
 ## Acceptance criteria
 
 B1 Schema/API: optional exclude list saves, reads, resets and preserves other fields; rejects malformed/unknown/duplicate data using existing conventions; stale installed resolver cannot silently receive unsupported settings. Exclusions remain separate from role membership and pause.
