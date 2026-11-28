@@ -1,0 +1,13 @@
+{
+  "family": "sol",
+  "model": "gpt-6.2-sol",
+  "criteria": [
+    {
+      "id": "B3",
+      "criterion": "UI: Models Roles loads saved exclusions, edits them with existing controls, round trips through ACS route, and does not silently discard on draft/repaint/reset. Headless DOM/browser validation only, no visible desktop/browser control.",
+      "verdict": "PASS",
+      "evidence": "The focused bootPage suite passed 6/6. Its in-memory ACS route stubs verified that saved checkboxes load, toggle, save, reload and clear through POST /api/models/roles/set and GET /api/models/roles. The cases also verify an exclusion-only ordered save, omission of the empty exclude key, preservation of design and reserve, and retention of checked families outside the lineup after repaint (tests/builder-settings-ui.mjs:113\u2013178). Additional in-memory checks verified that the draft clones the saved array, survives closing and reopening the editor, and reloads server state after explicit Reset or Unset without replaying old exclusions. A stored empty array behaved like absence. The collapsed hint explicitly said \u201cFirst available \u00b7 skips Neon\u201d with Neon first in the lineup. Commit c6af09c appends four cases in one test file and preserves all prior assertions byte for byte. The UI reuses the existing checkbox pattern with no CSS changes, and README.md:671\u2013674 documents the scope of automatic exclusions. No live roles or configuration were touched."
+    }
+  ],
+  "findings": []
+}
