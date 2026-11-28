@@ -668,7 +668,10 @@ model profiles and uses the first eligible member if there is no confident
 choice. A new frontend visual design preference can select an eligible
 family when the build explicitly calls for new visual direction. The
 optional cached-usage check skips a family with a current limit or less
-remaining usage than the configured reserve.
+remaining usage than the configured reserve. Families checked under **Skip in
+automatic picks** are saved with the role and skipped by every strategy,
+together with any per-call `--exclude` flags, while `--role builder` and
+`model-id <family>` still resolve them by name.
 
 The Claude and Codex build skills save one family and effort in the task
 plan or handoff, then use them for phases, fixes and resumes. An explicitly

@@ -5198,7 +5198,9 @@ function roleRow(role) {
   membersOf(role).forEach((m, i) => lineup.appendChild(lineupChip(m.family, m.effort, role.ids[i], !i && mode === 'ordered' ? ' first' : '')));
   if (marked('use') || marked('effort')) lineup.appendChild(changedMark());
   row.appendChild(lineup);
-  if (builder) row.appendChild(el('div', 'scope-note roles-hint', BUILDER_SELECTION_LABELS[mode]));
+  // Without the skipped names, a lineup chip reads as a family automatic picks can choose.
+  const skips = builder && role.pick?.exclude?.length ? ` · skips ${role.pick.exclude.map(famLabel).join(', ')}` : '';
+  if (builder) row.appendChild(el('div', 'scope-note roles-hint', BUILDER_SELECTION_LABELS[mode] + skips));
   else if (role.use.length > 1) row.appendChild(el('div', 'scope-note roles-hint', 'First is the default; the rest are alternatives.'));
   if (role.alt || marked('alt')) {
     const alt = el('div', 'roles-second');
@@ -5254,7 +5256,7 @@ function effortOptions(sel, families, value, saved) {
   return saved && offered.includes(saved) ? saved : '';
 }
 
-function builderPickFields(pick, field, families) {
+function builderPickFields(pick, field, families, form) {
   const mode = field('Builder selection', el('select', 'models-input roles-select roles-builder-mode'), 'pick');
   for (const [value, label] of Object.entries(BUILDER_SELECTION_LABELS)) mode.appendChild(el('option', null, label)).value = value;
   mode.value = pick.mode;
@@ -5276,6 +5278,28 @@ function builderPickFields(pick, field, families) {
   paintDesign();
   design.onchange = () => { pick.design = design.value; paintDesign(); };
 
+  // The avoidPicker pattern: lineup families plus any saved name outside the lineup, so a save never drops one.
+  const exclude = el('fieldset', 'avoid-picker roles-builder-exclude');
+  exclude.appendChild(el('legend', 'roles-label', 'Skip in automatic picks (still available by name)'));
+  form.appendChild(exclude);
+  const paintExclude = () => {
+    exclude.querySelectorAll('label').forEach((x) => x.remove());
+    const lineup = families();
+    const names = [...new Set([...lineup, ...pick.exclude])];
+    for (const name of names) {
+      const lab = el('label', 'avoid-option');
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.value = name;
+      cb.checked = pick.exclude.includes(name);
+      cb.onchange = () => { pick.exclude = names.filter((n) => (n === name ? cb.checked : pick.exclude.includes(n))); };
+      lab.appendChild(cb);
+      lab.appendChild(el('span', null, lineup.includes(name) ? famLabel(name) : `${famLabel(name)} (outside builder lineup)`));
+      exclude.appendChild(lab);
+    }
+  };
+  paintExclude();
+
   const usage = field('Check cached usage when picking a builder', el('input', 'roles-builder-usage'));
   usage.parentNode.classList.add('roles-usage-check');
   usage.type = 'checkbox';
@@ -5294,7 +5318,7 @@ function builderPickFields(pick, field, families) {
     reserve.value = pick.reserve;
     reserve.parentNode.hidden = !usage.checked;
   };
-  return paintDesign;
+  return () => { paintDesign(); paintExclude(); };
 }
 
 /** One role's edit form, right under its row; `role` null is a new role. Drafts are kept in M.roleDrafts. */
@@ -5309,6 +5333,7 @@ function roleEditor(role) {
       pick: role.name === 'builder' ? {
         mode: role.pick?.mode || 'ordered', design: role.pick?.design || '',
         checkUsage: role.pick?.reservePercent !== undefined, reserve: String(role.pick?.reservePercent ?? ''), saved: !!role.pick,
+        exclude: [...(role.pick?.exclude || [])],
       } : null,
     }
     : { name: '', use: '', own: {}, effort: '', alt: '', altOwn: {}, note: '' };
@@ -5426,7 +5451,7 @@ function roleEditor(role) {
   paintPicks();
   paintMembers();
   form.appendChild(members);
-  const paintDesign = d.pick ? builderPickFields(d.pick, field, families) : null;
+  const paintDesign = d.pick ? builderPickFields(d.pick, field, families, form) : null;
   box.appendChild(form);
   if (d.pick) {
     box.appendChild(el('p', 'scope-note',
@@ -5446,15 +5471,15 @@ function roleEditor(role) {
       use: families().map((f) => withOwn(f, d.own[f])), effort: d.effort, alt: d.alt ? withOwn(d.alt, d.altOwn[d.alt]) : '', note: d.note.trim(),
     };
     const pick = d.pick;
-    if (pick && (pick.saved || pick.mode !== 'ordered' || pick.design || pick.checkUsage)) {
-      const { mode, design, checkUsage, reserve } = pick;
+    if (pick && (pick.saved || pick.mode !== 'ordered' || pick.design || pick.checkUsage || pick.exclude.length)) {
+      const { mode, design, checkUsage, reserve, exclude } = pick;
       const reservePercent = Number(reserve);
       if (checkUsage && (!reserve.trim() || !Number.isFinite(reservePercent) || reservePercent < 0 || reservePercent > 100)) {
         M.writeErrors[key] = 'Enter a reserve between 0 and 100%.';
         paintModels();
         return;
       }
-      fields.pick = { mode, ...(design ? { design } : {}), ...(checkUsage ? { reservePercent } : {}) };
+      fields.pick = { mode, ...(design ? { design } : {}), ...(checkUsage ? { reservePercent } : {}), ...(exclude.length ? { exclude } : {}) };
     }
     await rolesWrite('/api/models/roles/set', { name, fields }, `Role ${name} saved.`, () => {
       delete M.roleDrafts[key];
