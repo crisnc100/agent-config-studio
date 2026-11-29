@@ -1,0 +1,12 @@
+{
+  "family": "neon",
+  "id": "gemini-4-neon",
+  "effort": "high",
+  "mode": "explicit",
+  "reason": "Cris explicitly named Neon for first qualifying task",
+  "operatorNamed": true,
+  "replacement": false,
+  "base": "dece9cc331c0563818437be53ff9214526836caf",
+  "startedAt": "2026-11-29T03:18:11.404786+00:00",
+  "servedModelVerified": false
+}

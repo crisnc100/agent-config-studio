@@ -1,0 +1,1 @@
+Explicit first named Neon task, qualification pending0/5. Fresh wnew base dece9cc after stale-main repair; all target code/tests present, no Neon launch yet. Builder effort resolved high; served identity unverified. No source edits or live permission probes by orchestrator.
