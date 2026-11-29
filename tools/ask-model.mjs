@@ -1640,7 +1640,7 @@ function agyRefusal(state, message) {
   if (state !== 'ERROR' && state !== 'DENIED') return null;
   const text = typeof message === 'string' ? message : '';
   return /deny rule/i.test(text) ? 'deny-rule'
-    : /approval|consent/i.test(text) && !/ENOENT|no such file|not found/i.test(text) ? 'approval-required'
+    : (/ENOENT|no such file|not found/i.test(text) ? /(?<![\w./\\])(?:approval|consent)(?![\w-]*\.\w)/i : /approval|consent/i).test(text) ? 'approval-required'
       : /EACCES|EPERM|permission denied|operation not permitted/i.test(text) ? 'permission-denied'
         : state === 'DENIED' || /user denied|denied permission/i.test(text) ? 'denied'
           : /ENOENT|no such file|not found/i.test(text) ? 'not-found' : null;
