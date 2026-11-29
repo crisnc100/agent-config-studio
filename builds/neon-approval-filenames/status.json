@@ -10,5 +10,10 @@
     "response": "real",
     "reason": "Standalone approval/consent remains a refusal even when a command or target contains an existing missing-file marker.",
     "evidence": "The grep not found and no consent regressions pass with exit4/noanswer/approval-required; full current source unchanged outside this branch."
+  },
+  "x1": {
+    "status": "deferred",
+    "reason": "Filed LOW after the single permitted fix check: no recorded normal-use agy identifier-only approval error format. Standalone wording and structured denied_actions still refuse. Changing this heuristic again would require new advisor-first logic; keep it visible for the human at merge.",
+    "fix": "If real agy wording establishes this case, obtain an advisor read for a separate bounded task and pin that wording in a regression."
   }
 }

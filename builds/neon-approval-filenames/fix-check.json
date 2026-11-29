@@ -1,0 +1,131 @@
+{
+  "type": "review",
+  "kind": "fix-check",
+  "rubricVersion": "2026-11-18.1",
+  "rescored": {
+    "asked": 0,
+    "scored": 0
+  },
+  "id": "fix-1795924444714-b3c668",
+  "review": "2026-11-29-03-30-36-d5b01d",
+  "ts": "2026-11-29T03:54:04.715Z",
+  "head": "62b62e2dcab139edcc2b65ae476dae3febe80e92",
+  "branch": "neon-approval-filenames",
+  "repo": "agent-config-studio-neon-approval-filenames",
+  "repoId": "/Users/cortega/Documents/Projects/personal/agent-config-studio/.git",
+  "base": "b9a22ae530b8806a69702a8de92b4ce6e81ef6ef",
+  "baseSha": "b9a22ae530b8806a69702a8de92b4ce6e81ef6ef",
+  "family": "sol-prev",
+  "model": "gpt-6.1-sol",
+  "vendor": "codex",
+  "copy": "/Users/cortega/.agent-config-studio/review-gate/review.mjs",
+  "families": [
+    "sol-prev",
+    "mythos"
+  ],
+  "focus": "docs",
+  "contextCommit": "62b62e2dcab139edcc2b65ae476dae3febe80e92",
+  "security": {
+    "run": "required",
+    "required": "files no security pass read in their current state: tools/ask-model.mjs",
+    "why": "security role, in role order (crossFamily off)",
+    "status": "ran",
+    "family": "mythos",
+    "model": "claude-mythos-5-2",
+    "effort": "high",
+    "vendor": "claude",
+    "durationMs": 162911,
+    "rescored": {
+      "asked": 0,
+      "scored": 0
+    },
+    "manifest": {
+      "v": 1,
+      "role": "security",
+      "base": "dece9cc331c0563818437be53ff9214526836caf",
+      "head": "62b62e2dcab139edcc2b65ae476dae3febe80e92",
+      "read": [
+        [
+          "tools/ask-model.mjs",
+          "100644 140985fd38887a75083f80b3cc2a82e4a1117a76",
+          "100644 298ab1b575f8bf3243ca562bd0df4cb74c70e494"
+        ]
+      ],
+      "unread": [],
+      "promptSha256": "e787fb2406139aafea92bea90c3712cfc843bfd0bf8270ccd2332fdd411c6a80",
+      "cap": 120000
+    }
+  },
+  "findings": 1,
+  "findingDetails": [
+    {
+      "issue": "Hardening note, not an exploitable hole. When a tool error also contains ENOENT, \"no such file\" or \"not found\", the stricter pattern ignores every approval/consent word that is preceded by a letter, digit, `_`, `.`, `/` or `\\`. That drops identifier-shaped refusal wording as well as filenames: `requires_approval`, `TOOL_APPROVAL_REQUIRED`, `requiresApproval`, `user_consent`, `permission/approval`. Such a step falls through to 'not-found', which is not in AGY_DENIALS, so readAgy returns the answer with no denial and the build is reported complete although an action was refused (a failure treated as success; the operator is the harmed party, by accident rather than by an attacker). At the base the same messages classified as 'approval-required'. Derived by reading the regex and the callers at lines 1674, 1700 and 1845; not executed. docs/neon-builder.md:59 already records the filename-shaped limit as an accepted trade-off, and the repo's fixtures only use standalone wording (\"approval required\", \"no consent\", \"approval needed\"), which still refuses. LOW 7/100 (likelihood 1/10 x impact 7/10).",
+      "file": "tools/ask-model.mjs",
+      "line": "1643",
+      "quote": "    : (/ENOENT|no such file|not found/i.test(text) ? /(?<![\\w./\\\\])(?:approval|consent)(?![\\w-]*\\.\\w)/i : /approval|consent/i).test(text) ? 'approval-required'",
+      "suggestion": "Ignore an embedded occurrence only when the token it sits in is path-shaped (contains `/`, `\\` or ends in `.ext`), so snake_case, camelCase and upper-case error codes still refuse; add regressions such as `requires_approval for grep -n \"not found\" source` and `TOOL_APPROVAL_REQUIRED: ... not found`. This is new classifier logic, so it needs the advisor's sign-off before it is built. Alternatively pin agy's real approval wording in a fixture so the assumption that it is always a standalone word is tested.",
+      "likelihood": 1,
+      "impact": 7,
+      "protected": false,
+      "trigger": "No real trigger found in normal use. It needs an assumption the repo does not evidence: agy phrases an approval refusal only with an identifier-embedded word (e.g. write_file/run_command state ERROR with error.message `requires_approval for grep -n \"not found\" source`), the same message quotes a command or path containing a missing-file word, and the result event carries SUCCESS with no denied_actions entry. No crafted filename is needed, but every fixture and doc in the repo shows agy using standalone wording or denied_actions, both of which still refuse.",
+      "preExisting": false,
+      "risk": 7,
+      "severity": "low",
+      "filed": true,
+      "status": "verified-quote",
+      "source": "security",
+      "id": "x1",
+      "inFix": true
+    }
+  ],
+  "resolvedPaths": {
+    "x1": {
+      "path": "tools/ask-model.mjs",
+      "commit": "62b62e2dcab139edcc2b65ae476dae3febe80e92"
+    }
+  },
+  "manifest": {
+    "v": 1,
+    "role": "code",
+    "base": "dece9cc331c0563818437be53ff9214526836caf",
+    "head": "62b62e2dcab139edcc2b65ae476dae3febe80e92",
+    "read": [
+      [
+        "docs/neon-builder.md",
+        "100644 e6b6339d7f0d0250c26ed6e331b7499582f8dd0f",
+        "100644 7766838fcb8f06e90fc3ce805ede0bb214e8aa5b"
+      ],
+      [
+        "tests/ask-model-build-evidence.mjs",
+        "100644 ca5716d98af241b6db51e0cf843e50365f8951e0",
+        "100644 2a0f3b1db45670270fc56266996880b902e5274f"
+      ],
+      [
+        "tools/ask-model.mjs",
+        "100644 140985fd38887a75083f80b3cc2a82e4a1117a76",
+        "100644 298ab1b575f8bf3243ca562bd0df4cb74c70e494"
+      ]
+    ],
+    "unread": [],
+    "promptSha256": "c69708bef0ce0f4a74eb118c93e96749ed0b05b9ef6709514f6a51c66cece37a",
+    "cap": 120000
+  },
+  "asked": [
+    "s1"
+  ],
+  "stats": {
+    "files": 17,
+    "linesAdded": 681,
+    "linesRemoved": 3,
+    "kinds": {
+      "static": 0,
+      "docs": 9,
+      "tests": 1,
+      "logic": 1,
+      "other": 6
+    },
+    "logicLines": 2
+  },
+  "plan": null,
+  "durationMs": 162909
+}
