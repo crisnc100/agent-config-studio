@@ -22,4 +22,4 @@ C5 Record actual Neon calls, any refused action, any fix round, elapsed time and
 
 ## Out of scope
 
-Other agyRefusal branches and the rest of the refusal pipeline. No new detection patterns, wrappers, settings, usage policy, sandbox, benchmark or new permission probe. No agent merges.
+Other agyRefusal branches and the rest of the refusal pipeline. No new detection vocabulary, categories, wrappers, settings, usage policy, sandbox, benchmark or new permission probe. Any changed decision logic must reach the advisor before implementation; the recorded advisor read selects a filename-word shape refinement within the approval branch only. No agent merges.
