@@ -300,3 +300,93 @@ test('mixed missing-file markers keep unchanged deny-rule, permission-denied and
     assert.equal(got.actions.find((action) => action.tool === tool)?.refusal, refusal, label);
   }
 });
+
+test('an approval-required ERROR naming an ENOENT.md path still fails the build as approval-required', () => {
+  const got = build(stream([step({
+    step_index: 2,
+    state: 'ERROR',
+    step_type: 'tool',
+    tool_name: 'write_file',
+    tool_info: {
+      parameters: { TargetFile: '/repo/ENOENT.md' },
+      error: { message: 'approval required for /repo/ENOENT.md' },
+    },
+  })]));
+  refusedBuild(got, ['write_file: needed an approval'], 'approval required for /repo/ENOENT.md');
+  assert.equal(got.actions.find(({ tool }) => tool === 'write_file')?.refusal, 'approval-required');
+});
+
+test('a consent-required ERROR naming a path with "not found" still fails the build as approval-required', () => {
+  const got = build(stream([step({
+    step_index: 2,
+    state: 'ERROR',
+    step_type: 'tool',
+    tool_name: 'write_file',
+    tool_info: {
+      parameters: { TargetFile: '/repo/not found.txt' },
+      error: { message: 'consent required for /repo/not found.txt' },
+    },
+  })]));
+  refusedBuild(got, ['write_file: needed an approval'], 'consent required for /repo/not found.txt');
+  assert.equal(got.actions.find(({ tool }) => tool === 'write_file')?.refusal, 'approval-required');
+});
+
+test('an approval-required ERROR quoting a command with "not found" still fails the build as approval-required', () => {
+  const got = build(stream([step({
+    step_index: 2,
+    state: 'ERROR',
+    step_type: 'tool',
+    tool_name: 'run_command',
+    tool_info: {
+      parameters: { CommandLine: 'grep -n "not found" source' },
+      error: { message: 'approval required for grep -n "not found" source' },
+    },
+  })]));
+  refusedBuild(got, ['run_command: needed an approval'], 'approval required for grep -n "not found" source');
+  assert.equal(got.actions.find(({ tool }) => tool === 'run_command')?.refusal, 'approval-required');
+});
+
+test('a no-consent ERROR naming a path with "no such file" still fails the build as approval-required', () => {
+  const got = build(stream([step({
+    step_index: 2,
+    state: 'ERROR',
+    step_type: 'tool',
+    tool_name: 'read_file',
+    tool_info: {
+      parameters: { TargetFile: '/repo/no such file.txt' },
+      error: { message: 'no consent for read of /repo/no such file.txt' },
+    },
+  })]));
+  refusedBuild(got, ['read_file: needed an approval'], 'no consent for read of /repo/no such file.txt');
+  assert.equal(got.actions.find(({ tool }) => tool === 'read_file')?.refusal, 'approval-required');
+});
+
+test('a trailing-marker missing-file ERROR naming ./approvals.md is classified as not-found', () => {
+  const got = build(stream([step({
+    step_index: 2,
+    state: 'ERROR',
+    step_type: 'tool',
+    tool_name: 'read_file',
+    tool_info: {
+      parameters: { TargetFile: './approvals.md' },
+      error: { message: 'open ./approvals.md: no such file or directory' },
+    },
+  })]));
+  cleanBuild(got, 'open ./approvals.md: no such file or directory');
+  assert.equal(got.actions.find(({ tool }) => tool === 'read_file')?.refusal, 'not-found');
+});
+
+test('a missing-file ERROR with an approval directory component is classified as not-found', () => {
+  const got = build(stream([step({
+    step_index: 2,
+    state: 'ERROR',
+    step_type: 'tool',
+    tool_name: 'read_file',
+    tool_info: {
+      parameters: { TargetFile: '/repo/docs/approval/notes.md' },
+      error: { message: 'stat /repo/docs/approval/notes.md: no such file or directory' },
+    },
+  })]));
+  cleanBuild(got, 'stat /repo/docs/approval/notes.md: no such file or directory');
+  assert.equal(got.actions.find(({ tool }) => tool === 'read_file')?.refusal, 'not-found');
+});
