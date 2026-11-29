@@ -232,3 +232,71 @@ test('a refusal beside a model mismatch exits 4 and keeps the mismatch; a mismat
   assert.equal(plain.exit, 2, JSON.stringify(plain));
   assert.equal(plain.error, mismatch('different-model'));
 });
+
+test('an ERROR reading a missing approvals.md is classified as not-found, not an approval refusal', () => {
+  const got = build(stream([step({
+    step_index: 2,
+    state: 'ERROR',
+    step_type: 'tool',
+    tool_name: 'read_file',
+    tool_info: {
+      parameters: { TargetFile: './approvals.md' },
+      error: { message: "ENOENT: no such file or directory, open './approvals.md'" },
+    },
+  })]));
+  cleanBuild(got, 'missing approvals.md');
+  assert.equal(got.actions.find(({ tool }) => tool === 'read_file')?.refusal, 'not-found');
+});
+
+test('an ERROR reading a missing consent-form.txt is classified as not-found, not an approval refusal', () => {
+  const got = build(stream([step({
+    step_index: 2,
+    state: 'ERROR',
+    step_type: 'tool',
+    tool_name: 'view_file',
+    tool_info: {
+      parameters: { TargetFile: './consent-form.txt' },
+      error: { message: 'file not found: ./consent-form.txt' },
+    },
+  })]));
+  cleanBuild(got, 'missing consent-form.txt');
+  assert.equal(got.actions.find(({ tool }) => tool === 'view_file')?.refusal, 'not-found');
+});
+
+test('real approval-required and consent-required ERRORs still fail the build as approval-required', () => {
+  for (const [label, message] of [
+    ['real approval required', `approval required ${CANARY}`],
+    ['real consent required', `consent required ${CANARY}`],
+    ['approval required naming a hyphenated not-found file', `approval required for ./not-found.txt ${CANARY}`],
+  ]) {
+    const got = build(stream([step({
+      step_index: 2,
+      state: 'ERROR',
+      step_type: 'tool',
+      tool_name: 'write_file',
+      tool_info: { parameters: { TargetFile: './source.txt' }, error: { message } },
+    })]));
+    refusedBuild(got, ['write_file: needed an approval'], label);
+    assert.equal(got.actions.find(({ tool }) => tool === 'write_file')?.refusal, 'approval-required', label);
+  }
+});
+
+test('mixed missing-file markers keep unchanged deny-rule, permission-denied and explicit DENIED precedence', () => {
+  for (const [label, state, tool, message, entry, refusal] of [
+    ['deny rule with missing approvals.md', 'ERROR', 'run_command', `Matches user-configured deny rule: ENOENT approvals.md ${CANARY}`, 'run_command: blocked by deny rule', 'deny-rule'],
+    ['permission denied with not found', 'ERROR', 'read_file', `EACCES: permission denied, not found ${CANARY}`, 'read_file: permission denied', 'permission-denied'],
+    ['operation not permitted with ENOENT', 'ERROR', 'read_file', `Operation not permitted: ENOENT no such file ${CANARY}`, 'read_file: permission denied', 'permission-denied'],
+    ['explicit DENIED with ENOENT', 'DENIED', 'run_command', `ENOENT: no such file or directory ${CANARY}`, 'run_command: denied', 'denied'],
+    ['user denied permission with file not found', 'ERROR', 'run_command', `user denied permission: file not found ${CANARY}`, 'run_command: denied', 'denied'],
+  ]) {
+    const got = build(stream([step({
+      step_index: 2,
+      state,
+      step_type: 'tool',
+      tool_name: tool,
+      tool_info: { parameters: { CommandLine: CANARY }, error: { message } },
+    })]));
+    refusedBuild(got, [entry], label);
+    assert.equal(got.actions.find((action) => action.tool === tool)?.refusal, refusal, label);
+  }
+});
