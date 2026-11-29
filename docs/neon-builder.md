@@ -54,7 +54,11 @@ A refused action fails the build with exit 4, `answer: null` and no `build`, eve
 
 A step's failed state and its error message count together when agy sends them in separate updates, and a later update or result never clears an earlier refusal. An inline subagent may be named by either of its ids (`conversation_id` or `log_uri`). Once any update in the stream names both, every update under either id is read in stream order as that one subagent's, exactly as if each had named a single id, wherever an identity-only linking update falls; the subagent is listed once.
 
-For tool steps, recognition uses the state and error wording: an `ERROR` whose message happens to contain a matched word (such as "approval") is counted as a refusal. Other tool errors, such as a file not found or a failed command, do not by themselves count as refusals. If agy also reports being asked for a different model, the build still exits 4 and the error names both; a different model with no refusal exits 2.
+For tool steps, recognition uses the state and error wording: an `ERROR` whose message contains "approval" or "consent" is counted as a refusal. The exception is a message that also says `ENOENT`, "no such file" or "not found": there, an occurrence that is part of a filename (preceded by a letter, digit, `_`, `.`, `/` or `\`, or followed by word or `-` characters and then `.ext`, as in `approvals.md` or `consent-form.txt`) is ignored, and any other occurrence still refuses. 
+
+This is a heuristic on wording, not a parser: an extensionless or spaced filename, or a relative bare directory (`approval/x`), can still fail closed as a refusal, and a message whose only such word is filename-shaped can read as not found even if agy meant a refusal, unless another deny-rule, permission or denied marker applies.
+
+Other tool errors, such as a file not found or a failed command, do not by themselves count as refusals. If agy also reports being asked for a different model, the build still exits 4 and the error names both; a different model with no refusal exits 2.
 
 `--json` also carries bounded `actions`, `denied` and `notes` parsed from agy's stream. Each `denied` entry names the tool and the kind of refusal, never agy's message. `denied` and `notes` each stop at 64 entries; when there are more, the last entry counts the ones left out. They are diagnostics, not proof of isolation.
 
