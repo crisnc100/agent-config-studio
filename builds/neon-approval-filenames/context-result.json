@@ -1,0 +1,22 @@
+{
+  "writer": {
+    "family": "sonnet",
+    "id": "claude-sonnet-5-5",
+    "effort": "medium",
+    "modelUsageMatched": true,
+    "schemaCorrection": "Writer emitted rows with file/doc/cite rather than behavior/files/docs/at. Seat corrected metadata beforecommit/check, preserved rawtable in /tmp; no secondwriter. Clarified docfallback priority andsplitlongparagraph beforecheck."
+  },
+  "contextCommit": "62b62e2dcab139edcc2b65ae476dae3febe80e92",
+  "codeLineCheck": {
+    "ok": true,
+    "commit": "62b62e2dcab139edcc2b65ae476dae3febe80e92",
+    "problems": [],
+    "files": [
+      "builds/neon-approval-filenames/docs-table.json",
+      "docs/neon-builder.md"
+    ]
+  },
+  "is_error": false,
+  "modelUsageMatched": true,
+  "neededInstructionChanges": []
+}

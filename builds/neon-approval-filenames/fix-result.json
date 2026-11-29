@@ -1,0 +1,21 @@
+{
+  "exit": 0,
+  "seconds": 282.095,
+  "actualNeonCalls": 2,
+  "fixRounds": 1,
+  "builderReplaced": false,
+  "build": {
+    "execution": "native",
+    "completed": true
+  },
+  "served": {
+    "requested": "gemini-4-neon",
+    "id": "gemini-4-neon",
+    "verified": false
+  },
+  "actionsComplete": true,
+  "actionsTruncated": false,
+  "refusalLabels": [],
+  "testOnlyCommit": "369553b",
+  "sourceCommit": "de8ad2c"
+}

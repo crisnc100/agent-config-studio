@@ -1,0 +1,49 @@
+{
+  "rows": [
+    {
+      "behavior": "Filename-word exception for existing missing-file markers inside the approval branch; other refusal branches and their priority unchanged",
+      "files": [
+        "tools/ask-model.mjs"
+      ],
+      "docs": [
+        {
+          "path": "docs/neon-builder.md",
+          "claims": [
+            {
+              "claim": "Only ERROR and DENIED states can be classified as refusals by agyRefusal.",
+              "at": "tools/ask-model.mjs:1640"
+            },
+            {
+              "claim": "Within the approval branch, the original approval-or-consent matcher is used when no missing-file marker is present.",
+              "at": "tools/ask-model.mjs:1643"
+            },
+            {
+              "claim": "With an existing missing-file marker, an approval or consent occurrence glued by its preceding character or extension shape is ignored by this branch, while another occurrence can still match.",
+              "at": "tools/ask-model.mjs:1643"
+            },
+            {
+              "claim": "The permission-denied branch still follows the approval branch.",
+              "at": "tools/ask-model.mjs:1644"
+            },
+            {
+              "claim": "Explicit DENIED or user-denied wording still follows the permission branch.",
+              "at": "tools/ask-model.mjs:1645"
+            },
+            {
+              "claim": "A remaining missing-file error reaches the existing not-found branch.",
+              "at": "tools/ask-model.mjs:1646"
+            },
+            {
+              "claim": "A deny rule is considered before the approval branch.",
+              "at": "tools/ask-model.mjs:1642"
+            },
+            {
+              "claim": "Filename recognition is heuristic: bare or spaced names and relative bare directory prefixes can remain refusals; a filename-shaped only occurrence can fall through when no other refusal marker applies.",
+              "at": "tools/ask-model.mjs:1643"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

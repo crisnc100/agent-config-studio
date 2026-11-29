@@ -1,0 +1,28 @@
+{
+  "mode": "pr",
+  "purpose": "Missing-file errors naming approvals.md or consent-form.txt should remain ordinary missing-file errors, while real approval/consent messages still refuse the native build.",
+  "mechanism": "Only tools/ask-model.mjs agyRefusal approval branch changed. With no ENOENT/no such file/not found marker it uses main exact broad approval|consent matcher. With a marker it uses a word-shape matcher that rejects occurrences preceded by word/dot/slash/backslash or continuing through word/hyphen characters into .ext, so a remaining non-filename-shaped occurrence is still approval-required; if no such occurrence exists, existing permission-denied/DENIED/notfound branches run in their unchanged order. All other production bytes identical, no signature/pipeline/auth/wall/grant/modelproof change.16evidence tests and all7targeted suites pass; originaltestassertions preserved. NativeNeon2calls, no refusal, model identityunverified.",
+  "decisions": "Fable advised word shape before newlogic; no new marker vocabulary/labels/metadata/phrase whitelist/leading-marker-only rule. One fix round completed, one fixcheck stillpending. Narrow docs to actual code and clearlyretain heuristiclimits: bare/spaced filenames andrelativebare directories may failclosed; a message whose only approvalword is itself filename-shaped may looknotfound. No claim every possible error string or allrealformat isproved. Do not fix other pre-existing classification/trace limits.",
+  "readers": "docs/neon-builder.md is user reference for orchestrators calling native builds. Build records are historical evidence and immutable inputs.",
+  "base": "origin/main",
+  "docMap": [
+    {
+      "behavior": "Approval-word filename exception for missing-file diagnostics, preserving standalone approval refusals and existing other branch order",
+      "docs": [
+        "docs/neon-builder.md"
+      ]
+    }
+  ],
+  "untouchable": [
+    "tools/ask-model.mjs",
+    "tests/**",
+    "README.md",
+    "builds/neon-approval-filenames/plan.md",
+    "builds/neon-approval-filenames/log.md",
+    "builds/neon-approval-filenames/context.md",
+    "builds/neon-approval-filenames/builder-brief.md",
+    "builds/neon-approval-filenames/fix-brief.md",
+    "builds/neon-approval-filenames/advisor-report.md",
+    "builds/neon-approval-filenames/advisor-decision.md"
+  ]
+}

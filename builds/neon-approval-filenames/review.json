@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "reviewId": "2026-11-29-03-30-36-d5b01d",
+  "reviewer": "codex-gpt-6.1-sol-xhigh",
+  "family": "sol-prev",
+  "base": "origin/main",
+  "branch": "neon-approval-filenames",
+  "head": "b9a22ae530b8806a69702a8de92b4ce6e81ef6ef",
+  "reportPath": "reviews/2026-11-29-03-30-36-d5b01d/code-review.md",
+  "diffTruncated": false,
+  "verify": null,
+  "secondOpinion": null,
+  "findings": [
+    {
+      "issue": "C2 remains unmet for mixed messages. The guard matches missing-file words anywhere, including the target filename. I reproduced a genuine approval-required ERROR becoming not-found: readAnswer returns an answer, empty denials and effective exit 0 instead of refusing the incomplete build. The consent equivalent also fails. LOW 7/100 because the demonstrated trigger requires a crafted path.",
+      "file": "tools/ask-model.mjs",
+      "line": "1643",
+      "quote": "    : /approval|consent/i.test(text) && !/ENOENT|no such file|not found/i.test(text) ? 'approval-required'",
+      "suggestion": "Preserve genuine approval/consent refusals and cover these mixed messages with regressions. Obtain advisor approval before introducing any new classifier rule.",
+      "likelihood": 1,
+      "impact": 7,
+      "protected": false,
+      "trigger": "An agy build stream contains write_file state ERROR with error.message 'approval required for /repo/ENOENT.md', followed by result status SUCCESS without denied_actions. Also reproduced with 'consent required for /repo/not found.txt'. These require crafted filenames, excluded from normal-use likelihood by the rubric; no ordinary trigger was demonstrated.",
+      "preExisting": false,
+      "risk": 7,
+      "severity": "low",
+      "filed": true,
+      "status": "verified-quote",
+      "id": "f1"
+    },
+    {
+      "issue": "The new not-found carve-out on the approval branch fails open, so a real approval/consent refusal can be reported as a clean, completed build (C2 not met for mixed wording). On main, any ERROR whose message contained approval|consent was refused (exit 4, no answer). Now, if the same message also contains ENOENT, 'no such file' or 'not found' anywhere (case-insensitive, unanchored), it falls through to 'not-found'. That label is not in AGY_DENIALS, so agyBuildDenials records nothing: exit 0, build.completed true, denied [] and the answer returned. The same function feeds the inline-subagent path (line 1709) and the trace (line 1772), so all three agree on the wrong label. This breaks the documented guarantee in docs/neon-builder.md:45 that a build in which agy refused any action never succeeds. Harmed principal: the operator/orchestrator, who receives a 'completed' build whose refused action (an un-granted test, commit or read) never ran; the only residue is an ERROR action labelled not-found in the bounded trace. Not exploitable for capability: the refused action still did not run, so masking it grants nothing. The C2 control at tests/ask-model-build-evidence.mjs:270 uses the hyphenated './not-found.txt', which never matches /not found/, so no test pins the mixed case in either direction. Limits of this score: no real agy approval-ERROR wording is recorded in the repo. The only observed real approval refusals arrive through result.denied_actions (comment at tools/ask-model.mjs:1806, docs/neon-builder.md:67), and that channel is unchanged and still fails the build. A recorded real message format showing agy never echoes the command or path would justify disputing this down to LOW.",
+      "file": "tools/ask-model.mjs",
+      "line": "1643",
+      "quote": "    : /approval|consent/i.test(text) && !/ENOENT|no such file|not found/i.test(text) ? 'approval-required'",
+      "suggestion": "Any real fix is new decision logic, so it goes to the advisor before anyone builds it (per the brief; suggestions only). Candidates: (a) attack the actual cause, which is filename words: remove the step's own target path (tool_info.parameters) from the message before testing /approval|consent/, and leave the approval branch otherwise unconditional as on main; (b) keep the carve-out but apply it only when the missing-file marker leads the message (e.g. starts with 'ENOENT:' or 'file not found'), so approval wording followed by a quoted command or path stays refused. Whichever is chosen, add a C2 control with spaced/ENOENT wording, e.g. 'approval required for ./ENOENT.md' and 'approval required: grep \"not found\" src', asserting refusedBuild. If the operator accepts the limitation instead, record it in docs/neon-builder.md lines 53 and 57, which currently state the approval rule without this exception.",
+      "likelihood": 2,
+      "impact": 7,
+      "protected": false,
+      "trigger": "Normal-use path (key prerequisite unverified): during `ask-model --family neon --build`, the builder runs a command it was not granted whose text contains one of the phrases, e.g. `grep -n \"not found\" tools/ask-model.mjs` (this repo's own classifier vocabulary) or `command -v jq || echo \"jq not found\"`, or touches a path such as node_modules/cross-spawn/lib/enoent.js. agy ends the step ERROR with a message like `approval required for run_command: grep -n \"not found\" ...`, with no deny-rule/EACCES/EPERM/'user denied' wording and no denied_actions entry. Result: agyRefusal returns 'not-found' and the build exits 0 as completed. Whether agy's approval ERROR echoes the command or path is unverified, hence likelihood 2 rather than 3. Separate path: a file deliberately named 'ENOENT.md' or 'file not found.txt' reaches the same result, but that needs the out-of-scope 'deliberately crafted file names' assumption and would score likelihood 1 on its own.",
+      "preExisting": false,
+      "risk": 14,
+      "severity": "medium",
+      "filed": false,
+      "status": "verified-quote",
+      "source": "security",
+      "id": "s1"
+    }
+  ],
+  "disputed": [],
+  "unverified": [],
+  "security": {
+    "run": "required",
+    "required": "logic or other files: builds/neon-approval-filenames/allowed-commands.json, builds/neon-approval-filenames/builder-record.json, builds/neon-approval-filenames/builder-result.json, builds/neon-approval-filenames/tdd-proof.json, tools/ask-model.mjs",
+    "why": "security role, in role order (crossFamily off)",
+    "status": "ran",
+    "family": "mythos",
+    "model": "claude-mythos-5-2",
+    "effort": "high",
+    "vendor": "claude",
+    "durationMs": 147693,
+    "rescored": {
+      "asked": 0,
+      "scored": 0
+    },
+    "findings": 1,
+    "manifest": {
+      "v": 1,
+      "role": "security",
+      "base": "dece9cc331c0563818437be53ff9214526836caf",
+      "head": "b9a22ae530b8806a69702a8de92b4ce6e81ef6ef",
+      "read": [
+        [
+          "builds/neon-approval-filenames/allowed-commands.json",
+          null,
+          "100644 0c51d7779074b04fb6d419fe356518f4fe51881d"
+        ],
+        [
+          "builds/neon-approval-filenames/builder-brief.md",
+          null,
+          "100644 0c5c78d2d7e5d63afa0b381d33a34f7ae1703a6c"
+        ],
+        [
+          "builds/neon-approval-filenames/builder-record.json",
+          null,
+          "100644 5cfb850212b3d0125be0478144799bf55af21244"
+        ],
+        [
+          "builds/neon-approval-filenames/builder-result.json",
+          null,
+          "100644 588776955a2ef53cb246e9be44e3ebdbb1b82edd"
+        ],
+        [
+          "builds/neon-approval-filenames/context.md",
+          null,
+          "100644 2c85c36c9b3a7e3219f55d396fb6f4b02efeec85"
+        ],
+        [
+          "builds/neon-approval-filenames/log.md",
+          null,
+          "100644 33efa290a7416897f27be7b52fc3bed52b4da7d3"
+        ],
+        [
+          "builds/neon-approval-filenames/plan.md",
+          null,
+          "100644 0941cc5ecd3ea79c8057f6b48d18ef9326db2250"
+        ],
+        [
+          "builds/neon-approval-filenames/tdd-proof.json",
+          null,
+          "100644 e881018c4cfb47c8c1943ce9967223f40961f29f"
+        ],
+        [
+          "tests/ask-model-build-evidence.mjs",
+          "100644 ca5716d98af241b6db51e0cf843e50365f8951e0",
+          "100644 f160ebd96a69386d7f2b1ad99b23c5c6a32f5b1a"
+        ],
+        [
+          "tools/ask-model.mjs",
+          "100644 140985fd38887a75083f80b3cc2a82e4a1117a76",
+          "100644 4b1defaf81f5c8d93a6733a63615885aac7c72c0"
+        ]
+      ],
+      "unread": [],
+      "promptSha256": "534499e5906028e384d77b08e43bba8d5cd878994234b8cd5abda0f86acb96bf",
+      "cap": 120000
+    }
+  }
+}

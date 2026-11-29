@@ -1,0 +1,13 @@
+[
+  "node tests/ask-model-build-evidence.mjs",
+  "node tests/ask-model-build.mjs",
+  "node tests/ask-model-build-denials.mjs",
+  "node tests/ask-model-build-alias.mjs",
+  "node tests/ask-model-allow-command.mjs",
+  "node tests/ask-model-agy.mjs",
+  "node tests/ask-model.mjs",
+  "git add -- tests/ask-model-build-evidence.mjs",
+  "git commit -m \"Test missing approval and consent file errors\"",
+  "git add -f -- tools/ask-model.mjs builds/neon-approval-filenames/log.md",
+  "git commit -m \"Keep missing approval filenames out of refusal results\""
+]

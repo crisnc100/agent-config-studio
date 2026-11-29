@@ -1,0 +1,143 @@
+{
+  "base": "dece9cc331c0563818437be53ff9214526836caf",
+  "head": "1d702de894a2513d393f7e3078db826c7ba4ce7f",
+  "testOnlyCommit": "e516dc8",
+  "baselineFixture": "/var/folders/8k/8pc_bcd90kv7g5n5jj5gl3v80000gn/T/acs-neon-approval-baseline-t_jucpee",
+  "sameFinalTestBytesSha256": "dc2e86dfd6bfc6977574f3678ce8ea279f94870f8d78ad4af5088fee09379541",
+  "red": {
+    "exit": 1,
+    "pass": 8,
+    "fail": 2
+  },
+  "checks": [
+    {
+      "file": "tests/ask-model-build-evidence.mjs",
+      "exit": 0,
+      "log": "/tmp/neon-approval-targeted-ask-model-build-evidence.out",
+      "sha256": "747e4392171d3d6c62648f0e8e762230ff1eff6dde408c14b65e7e38b0617b32",
+      "tail": [
+        "\u2714 real approval-required and consent-required ERRORs still fail the build as approval-required (0.252375ms)",
+        "\u2714 mixed missing-file markers keep unchanged deny-rule, permission-denied and explicit DENIED precedence (0.290125ms)",
+        "\u2139 tests 10",
+        "\u2139 suites 0",
+        "\u2139 pass 10",
+        "\u2139 fail 0",
+        "\u2139 cancelled 0",
+        "\u2139 skipped 0",
+        "\u2139 todo 0",
+        "\u2139 duration_ms 8.877458"
+      ]
+    },
+    {
+      "file": "tests/ask-model-build.mjs",
+      "exit": 0,
+      "log": "/tmp/neon-approval-targeted-ask-model-build.out",
+      "sha256": "9cdc68b22b5bda305c1b497b00ba79e507b724a6e0c72dd208958b44d41fc1dd",
+      "tail": [
+        "\u2714 model-id reinstalls the native launcher from the installed copy without either retired helper (438.821459ms)",
+        "\u2714 an npm launch ignores retired helper copies and reports a stale ask-model copy (670.030167ms)",
+        "\u2139 tests 13",
+        "\u2139 suites 0",
+        "\u2139 pass 13",
+        "\u2139 fail 0",
+        "\u2139 cancelled 0",
+        "\u2139 skipped 0",
+        "\u2139 todo 0",
+        "\u2139 duration_ms 7527.153209"
+      ]
+    },
+    {
+      "file": "tests/ask-model-build-denials.mjs",
+      "exit": 0,
+      "log": "/tmp/neon-approval-targeted-ask-model-build-denials.out",
+      "sha256": "d56cc3761c3379c2087e5faaaf73924bbe2325f9036ff18b69b2cef7c732f7ea",
+      "tail": [
+        "\u2714 model mismatch, a failed turn and an empty answer keep their errors, and still carry the denial (0.213542ms)",
+        "\u2714 read-only agy calls keep answering beside a refusal, listing only what they listed before (0.165708ms)",
+        "\u2139 tests 7",
+        "\u2139 suites 0",
+        "\u2139 pass 7",
+        "\u2139 fail 0",
+        "\u2139 cancelled 0",
+        "\u2139 skipped 0",
+        "\u2139 todo 0",
+        "\u2139 duration_ms 7.04525"
+      ]
+    },
+    {
+      "file": "tests/ask-model-build-alias.mjs",
+      "exit": 0,
+      "log": "/tmp/neon-approval-targeted-ask-model-build-alias.out",
+      "sha256": "cab38de252f19bd8100b17035379b2702769672c295c22644b7997e674dd4a5f",
+      "tail": [
+        "\u2714 transitive and repeated links fold every update of one subagent in stream order, wherever the links fall (1.082292ms)",
+        "\u2714 clears before a link at scale stay counted and bounded; unpaired messages at scale stay clean (1.394667ms)",
+        "\u2139 tests 10",
+        "\u2139 suites 0",
+        "\u2139 pass 10",
+        "\u2139 fail 0",
+        "\u2139 cancelled 0",
+        "\u2139 skipped 0",
+        "\u2139 todo 0",
+        "\u2139 duration_ms 14.326167"
+      ]
+    },
+    {
+      "file": "tests/ask-model-allow-command.mjs",
+      "exit": 0,
+      "log": "/tmp/neon-approval-targeted-ask-model-allow-command.out",
+      "sha256": "ba0a80ea31c4c1e5db996947baf3e9597956dee6cb8e95d1891f9b4ffa1c160c",
+      "tail": [
+        "\u2714 claude build skill: the launch adds one --allow-command per task command and none when unset or empty (329.355708ms)",
+        "\u2714 codex build skill: the launch adds one --allow-command per task command and none when unset or empty (324.492333ms)",
+        "\u2139 tests 9",
+        "\u2139 suites 0",
+        "\u2139 pass 9",
+        "\u2139 fail 0",
+        "\u2139 cancelled 0",
+        "\u2139 skipped 0",
+        "\u2139 todo 0",
+        "\u2139 duration_ms 2444.233834"
+      ]
+    },
+    {
+      "file": "tests/ask-model-agy.mjs",
+      "exit": 0,
+      "log": "/tmp/neon-approval-targeted-ask-model-agy.out",
+      "sha256": "7bb0a578dc5102317f52df44b0eb2dacae04d2768e406022fee47cd781afc489",
+      "tail": [
+        "",
+        "ask-model agy: the exported pieces name each vendor explicitly",
+        "  ok   sandboxProblem(agy) says agy gets no shell",
+        "  ok   sandboxProblem(codex) is null (its read-only sandbox)",
+        "  ok   sandboxProblem for a vendor it does not know names it",
+        "  ok   argvFor(agy) refuses any mode but read-only",
+        "  ok   argvFor(agy) refuses a call with no log file",
+        "  ok   readAnswer still refuses a vendor it cannot read",
+        "",
+        "88 passed, 0 failed"
+      ]
+    },
+    {
+      "file": "tests/ask-model.mjs",
+      "exit": 0,
+      "log": "/tmp/neon-approval-targeted-ask-model.out",
+      "sha256": "a220f75a0566747e963e0aa05817547c1fe39769cbdc7c7e4c11c198bbf4fd04",
+      "tail": [
+        "ask-model: a vendor it has no CLI wiring for is refused, never run as another",
+        "  ok   a family whose id has an unknown prefix: exit 64 naming the id, and no CLI runs",
+        "  ok   argvFor refuses a vendor it has no argv for, naming it",
+        "  ok   sandboxProblem names a vendor whose shell sandbox it does not know",
+        "  ok   readAnswer refuses an answer from a vendor it cannot read, exit 4 naming it",
+        "",
+        "ask-model: live",
+        "  SKIP ask-model --family sol against the real codex (set ACS_LIVE_CHECKS=1 to run it; it calls the model)",
+        "",
+        "364 passed, 0 failed"
+      ]
+    }
+  ],
+  "originalAssertionsUnchanged": true,
+  "onlyProductionEditIsApprovalGuard": true,
+  "time": "2026-11-29T03:26:32.906923+00:00"
+}
