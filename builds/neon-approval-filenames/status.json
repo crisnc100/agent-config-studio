@@ -1,0 +1,14 @@
+{
+  "f1": {
+    "status": "fixed",
+    "response": "real",
+    "reason": "Advisor-scoped word shape keeps real approval markers even with missing-file words in the path.",
+    "evidence": "369553b mixed refusal regressions now pass; independent fixed-targeted replay16/16."
+  },
+  "s1": {
+    "status": "fixed",
+    "response": "real",
+    "reason": "Standalone approval/consent remains a refusal even when a command or target contains an existing missing-file marker.",
+    "evidence": "The grep not found and no consent regressions pass with exit4/noanswer/approval-required; full current source unchanged outside this branch."
+  }
+}
