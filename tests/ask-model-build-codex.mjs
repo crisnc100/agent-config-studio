@@ -1,0 +1,255 @@
+/**
+ * ask-model --build on a codex family: the workspace-write argv, the thread id from the JSONL stream, --resume, the
+ * completed signal and every failure, cancellation, and the refusals before codex starts. Offline only: ask-model from
+ * this checkout against a fake codex on PATH with a temp HOME. No model CLI is started.
+ */
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { tempDir } from './fixtures/cleanup.mjs';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ASK = path.join(ROOT, 'tools', 'ask-model.mjs');
+const MODELS = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.default.json'), 'utf8')).models;
+const SOL = MODELS.sol;
+const PREAMBLE = 'You are the implementer for this task. Do not invoke other models, delegate, or run reviews or grades. '
+  + 'Do not push, open a pull request, or merge. Follow the task and report what you changed and checked.\n\n';
+const BRIEF = '-Fixture brief.\n';
+const THREAD = '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
+
+function fixture(t) {
+  const dir = fs.realpathSync.native(tempDir('acs-build-codex-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = path.join(dir, 'home');
+  const work = path.join(dir, 'work');
+  const stubs = path.join(dir, 'stubs');
+  const tmp = path.join(dir, 'tmp');
+  for (const d of [home, work, stubs, tmp]) fs.mkdirSync(d);
+  const env = { HOME: home, PATH: `${stubs}:/usr/bin:/bin`, TMPDIR: tmp, GIT_CONFIG_NOSYSTEM: '1' };
+  assert.equal(spawnSync('/usr/bin/git', ['init', '-q'], { cwd: work, env }).status, 0);
+  fs.writeFileSync(path.join(work, 'source.txt'), 'original');
+  const prompt = path.join(dir, 'brief.md');
+  fs.writeFileSync(prompt, BRIEF);
+  const marks = { call: path.join(dir, 'codex-call.json'), mcp: path.join(dir, 'codex-mcp'), ready: path.join(dir, 'codex-ready'), other: path.join(dir, 'other-cli') };
+  fs.writeFileSync(path.join(stubs, 'codex'), `#!${process.execPath}
+const fs = require('node:fs');
+const argv = process.argv.slice(2);
+if (argv[0] === 'mcp') { fs.writeFileSync(${JSON.stringify(marks.mcp)}, JSON.stringify(argv)); console.log('[]'); process.exit(0); }
+const kind = process.env.FAKE_CODEX || 'success';
+const devNull = fs.statSync('/dev/null');
+const stdin = fs.fstatSync(0);
+fs.writeFileSync(${JSON.stringify(marks.call)}, JSON.stringify({ argv, cwd: process.cwd(), stdinIsDevNull: stdin.rdev === devNull.rdev && stdin.isCharacterDevice() }));
+const out = argv[argv.indexOf('-o') + 1];
+const ev = (e) => console.log(JSON.stringify(e));
+fs.writeFileSync('source.txt', 'codex fixture edit');
+const thread = kind === 'bad-thread' ? 'not a thread id!' : ${JSON.stringify(THREAD)};
+if (kind !== 'no-thread') ev({ type: 'thread.started', thread_id: thread });
+ev({ type: 'turn.started' });
+console.log('a line that is not JSON');
+ev({ type: 'item.completed', item: { id: 'item_0', type: 'file_change', changes: [{ path: 'source.txt', kind: 'update' }], status: 'completed' } });
+if (kind === 'declined') ev({ type: 'item.completed', item: { id: 'item_1', type: 'command_execution', command: 'git push secret-canary', status: 'declined' } });
+const emit = () => {
+  if (kind === 'turn-failed' || kind === 'turn-failed-zero') {
+    ev({ type: 'turn.failed', error: { message: 'fixture turn failure' } });
+    process.exitCode = kind === 'turn-failed' ? 1 : 0;
+    return;
+  }
+  if (kind === 'nonzero') { console.error('fixture stderr'); process.exitCode = 3; return; }
+  if (kind !== 'empty' && kind !== 'no-output-file') fs.writeFileSync(out, 'fixture answer\\n');
+  if (kind === 'empty') fs.writeFileSync(out, '  \\n');
+  ev({ type: 'item.completed', item: { id: 'item_2', type: 'agent_message', text: 'fixture answer' } });
+  if (kind !== 'no-turn-completed') ev({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } });
+};
+if (kind === 'cancel') {
+  const wait = setInterval(() => {}, 1000);
+  process.on('SIGTERM', () => {
+    clearInterval(wait);
+    fs.appendFileSync('source.txt', ' after SIGTERM');
+    emit();
+  });
+  fs.writeFileSync(${JSON.stringify(marks.ready)}, 'ready');
+} else emit();
+`, { mode: 0o700 });
+  for (const cli of ['agy', 'claude', 'grok']) fs.writeFileSync(path.join(stubs, cli), `#!/bin/sh\ntouch "${marks.other}"\nexit 93\n`, { mode: 0o700 });
+  const flags = (args, { family = ['--family', 'sol'], build = true, cwd = work }) =>
+    [...family, '--prompt-file', prompt, ...(build ? ['--build'] : []), ...(cwd ? ['--cwd', cwd] : []), '--json', ...args];
+  const ask = (args, { kind = 'success', ...opts } = {}) => {
+    for (const m of Object.values(marks)) fs.rmSync(m, { force: true });
+    const r = spawnSync(process.execPath, [ASK, ...flags(args, opts)], { cwd: work, env: { ...env, FAKE_CODEX: kind }, encoding: 'utf8', timeout: 15_000 });
+    assert.ifError(r.error);
+    return r;
+  };
+  const askAsync = (kind) => {
+    for (const m of Object.values(marks)) fs.rmSync(m, { force: true });
+    return spawn(process.execPath, [ASK, ...flags(['--effort', 'medium'], {})], { cwd: work, env: { ...env, FAKE_CODEX: kind }, stdio: ['ignore', 'pipe', 'pipe'] });
+  };
+  const started = () => Object.entries(marks).filter(([k, m]) => k !== 'ready' && fs.existsSync(m)).map(([k]) => k);
+  const call = () => JSON.parse(fs.readFileSync(marks.call, 'utf8'));
+  const setRoles = (doc) => {
+    fs.mkdirSync(path.join(home, '.agent-config-studio'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.agent-config-studio', 'roles.json'), JSON.stringify({ version: 1, ...doc }));
+  };
+  return { ask, askAsync, started, call, setRoles, work, tmp, marks };
+}
+
+test('a codex family builds with workspace-write from the worktree root, stdin closed, and reports its thread', (t) => {
+  const f = fixture(t);
+  const r = f.ask(['--effort', 'high']);
+  assert.equal(r.status, 0, r.stderr);
+  const doc = JSON.parse(r.stdout);
+  assert.equal(doc.family, 'sol');
+  assert.equal(doc.id, SOL);
+  assert.equal(doc.effort, 'high');
+  assert.equal(doc.mode, 'build');
+  assert.equal(doc.error, null);
+  assert.equal(doc.answer, 'fixture answer');
+  assert.deepEqual(doc.build, { execution: 'native', completed: true });
+  assert.equal(doc.threadId, THREAD);
+  assert.deepEqual(doc.served, { requested: SOL, id: SOL, verified: false });
+  assert.ok(!Object.hasOwn(doc, 'denied'));
+  assert.equal(fs.readFileSync(path.join(f.work, 'source.txt'), 'utf8'), 'codex fixture edit');
+  const { argv, cwd, stdinIsDevNull } = f.call();
+  assert.equal(cwd, f.work);
+  assert.equal(stdinIsDevNull, true);
+  const out = argv[argv.indexOf('-o') + 1];
+  assert.deepEqual(argv, ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-m', SOL, '-c', 'model_reasoning_effort=high',
+    '--json', '-o', out, PREAMBLE + '\n' + BRIEF]);
+  assert.equal(path.dirname(path.dirname(out)), f.tmp, 'the result file sits in a private folder under TMPDIR');
+  assert.deepEqual(fs.readdirSync(f.tmp), [], 'the result folder is removed after the call');
+  assert.match(r.stderr, /codex does not report which model answered; .* was requested \(unverified\)/);
+  assert.ok(!f.started().includes('other'));
+});
+
+test('an empty effort passes no effort flag, and --role builder resolves a codex builder', (t) => {
+  const f = fixture(t);
+  const r = f.ask(['--effort', '']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!f.call().argv.includes('-c'));
+  assert.equal(JSON.parse(r.stdout).effort, null);
+  f.setRoles({ roles: { builder: { use: [{ family: 'sol', effort: 'xhigh' }] } } });
+  const role = f.ask([], { family: ['--role', 'builder'] });
+  assert.equal(role.status, 0, role.stderr);
+  const doc = JSON.parse(role.stdout);
+  assert.equal(doc.family, 'sol');
+  assert.equal(doc.effort, 'xhigh');
+  assert.equal(f.call().argv[f.call().argv.indexOf('-c') + 1], 'model_reasoning_effort=xhigh');
+});
+
+test('--resume continues the saved thread without restating the sandbox', (t) => {
+  const f = fixture(t);
+  const r = f.ask(['--effort', 'medium', '--resume', THREAD]);
+  assert.equal(r.status, 0, r.stderr);
+  const doc = JSON.parse(r.stdout);
+  assert.deepEqual(doc.build, { execution: 'native', completed: true });
+  assert.equal(doc.threadId, THREAD);
+  const { argv } = f.call();
+  const out = argv[argv.indexOf('-o') + 1];
+  assert.deepEqual(argv, ['exec', 'resume', THREAD, '--skip-git-repo-check', '-m', SOL, '-c', 'model_reasoning_effort=medium',
+    '--json', '-o', out, PREAMBLE + '\n' + BRIEF]);
+});
+
+test('every unsuccessful run fails without a build record and says to inspect the worktree', (t) => {
+  const f = fixture(t);
+  for (const [kind, error] of [
+    ['turn-failed', /^codex builder failed \(exit 1\): fixture turn failure\. Inspect the worktree before retrying/],
+    ['turn-failed-zero', /^codex builder's turn failed: fixture turn failure\. Inspect the worktree/],
+    ['nonzero', /^codex builder failed \(exit 3\)\. Inspect the worktree/],
+    ['no-turn-completed', /^codex builder did not report a completed turn\. Inspect the worktree/],
+    ['empty', /^codex returned an empty answer\. Inspect the worktree/],
+    ['no-output-file', /^codex returned an empty answer\. Inspect the worktree/],
+  ]) {
+    const r = f.ask(['--effort', 'medium'], { kind });
+    assert.equal(r.status, 4, `${kind}: ${r.stderr}`);
+    const doc = JSON.parse(r.stdout);
+    assert.match(doc.error, error, kind);
+    assert.equal(doc.answer, null, kind);
+    assert.ok(!Object.hasOwn(doc, 'build'), kind);
+    assert.equal(doc.threadId, THREAD, `${kind}: the thread is kept so the caller can resume or inspect it`);
+    assert.deepEqual(fs.readdirSync(f.tmp), [], kind);
+  }
+});
+
+test('a missing or malformed thread id is reported as null, never passed through', (t) => {
+  const f = fixture(t);
+  for (const kind of ['no-thread', 'bad-thread']) {
+    const r = f.ask(['--effort', 'medium'], { kind });
+    assert.equal(r.status, 0, r.stderr);
+    const doc = JSON.parse(r.stdout);
+    assert.equal(doc.threadId, null, kind);
+    assert.ok(!r.stdout.includes('not a thread id'), kind);
+  }
+});
+
+test('a declined command is listed as denied without its command text', (t) => {
+  const f = fixture(t);
+  const r = f.ask(['--effort', 'medium'], { kind: 'declined' });
+  assert.equal(r.status, 0, r.stderr);
+  const doc = JSON.parse(r.stdout);
+  assert.deepEqual(doc.denied, ['command_execution: declined']);
+  assert.deepEqual(doc.build, { execution: 'native', completed: true });
+  assert.doesNotMatch(r.stdout + r.stderr, /secret-canary/);
+  assert.match(r.stderr, /ask-model: codex: denied command_execution: declined/);
+});
+
+test('cancellation stops the codex process group and fails even if it exits zero after editing', async (t) => {
+  const f = fixture(t);
+  const child = f.askAsync('cancel');
+  t.after(() => child.kill('SIGKILL'));
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk; });
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  const finished = new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (code, signal) => resolve({ code, signal }));
+  });
+  for (let attempt = 0; attempt < 300 && !fs.existsSync(f.marks.ready); attempt++) await delay(10);
+  assert.ok(fs.existsSync(f.marks.ready), stderr);
+  assert.ok(child.kill('SIGTERM'));
+  assert.deepEqual(await finished, { code: 4, signal: null }, stderr);
+  const doc = JSON.parse(stdout);
+  assert.match(doc.error, /^codex builder cancelled by SIGTERM\. Inspect the worktree before retrying/);
+  assert.equal(doc.answer, null);
+  assert.ok(!Object.hasOwn(doc, 'build'));
+  assert.equal(fs.readFileSync(path.join(f.work, 'source.txt'), 'utf8'), 'codex fixture edit after SIGTERM');
+  assert.deepEqual(fs.readdirSync(f.tmp), []);
+});
+
+test('refusals exit 64 before codex starts', (t) => {
+  const f = fixture(t);
+  const alias = path.join(path.dirname(f.work), 'alias');
+  fs.symlinkSync(f.work, alias);
+  const cases = [
+    ['--allow-command with a codex family', ['--allow-command', 'node test.cjs'], {},
+      /--allow-command is only for an agy build; sol resolves to "gpt-[^"]+" \(codex\), whose workspace-write sandbox governs commands/],
+    ['--resume without --build', ['--resume', THREAD], { build: false }, /--resume is only for --build/],
+    ['--resume with an agy family', ['--resume', THREAD], { family: ['--family', 'neon'] }, /--resume continues a codex builder's thread; neon resolves to "gemini-[^"]+" \(agy\)/],
+    ['--resume with a malformed id', ['--resume', 'bad id!'], {}, /--resume takes a codex thread id/],
+    ['--resume with no value', ['--resume'], {}, /--resume needs a value/],
+    ['--resume twice', ['--resume', THREAD, '--resume', THREAD], {}, /--resume given twice/],
+    ['a claude family', [], { family: ['--family', 'fable'] }, /--build runs the agy or codex builder; fable resolves to "claude-[^"]+" \(claude\)/],
+    ['no --cwd', [], { cwd: null }, /explicit --cwd/],
+    ['an alias --cwd', [], { cwd: alias }, /canonical Git worktree root/],
+  ];
+  for (const [label, args, opts, message] of cases) {
+    const r = f.ask(args, opts);
+    assert.equal(r.status, 64, `${label}: ${r.stderr}`);
+    assert.match(r.stderr, message, label);
+    assert.equal(r.stdout, '', label);
+    assert.deepEqual(f.started(), [], `${label}: no CLI was started`);
+  }
+});
+
+test('a --cwd below the worktree root is refused before codex runs', (t) => {
+  const f = fixture(t);
+  const nested = path.join(f.work, 'nested');
+  fs.mkdirSync(nested);
+  const r = f.ask(['--effort', 'medium'], { cwd: nested });
+  assert.equal(r.status, 4, r.stderr);
+  assert.match(JSON.parse(r.stdout).error, /--build requires a canonical Git worktree root in --cwd, so codex was not run/);
+  assert.deepEqual(f.started(), []);
+});
