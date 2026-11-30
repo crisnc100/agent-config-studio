@@ -34,7 +34,7 @@ An orchestrator starts a Sol (codex, `gpt-…` id) builder and a Neon (agy, `gem
 ## Commits
 - Test-first: write the failing tests for the codex build path first.
 - Any change to an existing test goes in its own commit touching only test files, message naming each changed assertion and what it still guards.
-- Commit the build folder (builds/agent-build-command/) with your work. One-line commit messages.
+- Commit the build folder (builds/agent-build-command/) with your work; builds/ is gitignored, so add it with git add -f. One-line commit messages.
 
 ## When to stop and come back
 - If the codex build needs new decision logic (a new guard, matcher or rule, not plumbing), stop and propose it before building.
