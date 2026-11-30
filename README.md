@@ -1008,8 +1008,11 @@ skill.
   `--schema`, and any of those, or a non-Grok family, exits 64.
 - `--build` is the one opt-in exception to the read-only rule above: it runs
   an agy family as a native builder with normal Antigravity permissions, with
-  no deny list or sandbox, in the Git worktree root named by `--cwd`. Read
-  `docs/neon-builder.md` for its requirements and limits before using it.
+  no deny list or sandbox, or a codex family under codex's `workspace-write`
+  sandbox, in the Git worktree root named by `--cwd`. Both take the same
+  command; `--allow-command` is agy-only and `--resume <thread-id>` is
+  codex-only. Read `docs/neon-builder.md` for its requirements and limits
+  before using it.
 - Exit codes: 0 answered, 2 another model answered, 3 the CLI (or node) is
   missing, 4 the call failed or returned an error, 5 files changed under
   `--investigate`, 64 a usage error or a role or family that does not resolve.
