@@ -132,8 +132,8 @@ test('each refused value, count, repeat, missing --build and non-agy family exit
   const cases = [
     ['without --build', grants(['node test.cjs']), { build: false }, /--allow-command is only for --build/],
     ['without --build, another vendor', grants(['node test.cjs']), { build: false, family: ['--family', 'fable'] }, /--allow-command is only for --build/],
-    ['a codex family', grants(['node test.cjs']), { family: ['--family', 'sol'] }, /--build uses the agy builder.*codex/],
-    ['a claude family', grants(['node test.cjs']), { family: ['--family', 'fable'] }, /--build uses the agy builder.*claude/],
+    ['a codex family', grants(['node test.cjs']), { family: ['--family', 'sol'] }, /--allow-command is only for an agy build; sol resolves to .*\(codex\)/],
+    ['a claude family', grants(['node test.cjs']), { family: ['--family', 'fable'] }, /--build runs the agy or codex builder.*claude/],
     ['a role other than builder', grants(['node test.cjs']), { family: ['--role', 'advisor'] }, /--build only accepts the builder role/],
     ['no value', ['--allow-command'], {}, /--allow-command needs a value/],
     ['a flag for its value', ['--allow-command', '--effort', 'high'], {}, /--allow-command needs a value/],

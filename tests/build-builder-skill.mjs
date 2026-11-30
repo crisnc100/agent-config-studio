@@ -122,16 +122,14 @@ for (const harness of ['codex', 'claude']) {
   const prepare = `EXCLUDED=()\n${pick}`;
   const printRecord = 'printf "%s\\n" "$BUILDER_RECORD"';
   const native = harness === 'codex' ? 'Codex' : 'Claude';
-  const cli = harness === 'codex' ? 'claude' : 'codex';
+  const cli = harness === 'codex' ? 'claude' : 'ask-model';
   const family = harness === 'codex' ? 'opus' : 'sol';
   const effort = harness === 'codex' ? 'xhigh' : 'high';
   const claudeDispatch = harness === 'codex' ? snippet(skill, 'if [ "${#CLAUDE_BASH_RULES[@]}" -eq 0 ]; then') : null;
   const cliDispatch = harness === 'codex'
     ? [snippet(skill, 'CLAUDE_BASH_RULES=('), claudeDispatch].join('\n')
-    : [snippet(skill, 'EFFORT_FLAG=()'), snippet(skill, 'codex exec --skip-git-repo-check')].join('\n');
-  const resumeDispatch = harness === 'codex'
-    ? cliDispatch
-    : [snippet(skill, 'EFFORT_FLAG=()'), snippet(skill, 'codex exec resume')].join('\n');
+    : snippet(skill, 'RESUME_FLAG=()');
+  const resumeDispatch = cliDispatch;
   const session = harness === 'codex' ? { CLAUDE_SESSION_ID: 'phase-worker-id' } : { THREAD_ID: 'phase-worker-id' };
 
   function checkTaskOwner(shell) {
@@ -163,12 +161,18 @@ for (const harness of ['codex', 'claude']) {
     const workerCalls = f.calls(cli);
     assert.equal(workerCalls.length, 4);
     for (const [index, { args }] of workerCalls.entries()) {
-      assert.equal(flag(args, cli === 'codex' ? '-m' : '--model'), models[family]);
-      assert.equal(flag(args, cli === 'codex' ? '-c' : '--effort'), cli === 'codex' ? `model_reasoning_effort=${effort}` : effort);
-      assert.ok(args.includes('Check the brief with spaces.\nSecond line.'));
+      assert.equal(flag(args, '--effort'), effort);
       assert.equal(args.includes('phase-worker-id'), index === 2);
-      if (cli === 'codex') assert.equal(args.includes('workspace-write'), index !== 2);
-      else {
+      if (cli === 'ask-model') {
+        assert.equal(flag(args, '--family'), family);
+        assert.equal(flag(args, '--prompt-file'), f.brief);
+        assert.equal(flag(args, '--cwd'), f.work);
+        assert.ok(args.includes('--build'));
+        assert.equal(args.includes('--resume'), index === 2);
+        if (index === 2) assert.equal(flag(args, '--resume'), 'phase-worker-id');
+      } else {
+        assert.equal(flag(args, '--model'), models[family]);
+        assert.ok(args.includes('Check the brief with spaces.\nSecond line.'));
         const rules = args.slice(args.indexOf('--allowedTools') + 1, args.indexOf('--permission-mode'));
         assert.deepEqual(rules, [
           'Bash(node --test phase.test.mjs)', 'Bash(git add -- outcome.txt)', 'Bash(git commit -m builder-permission-smoke)',
@@ -188,7 +192,7 @@ for (const harness of ['codex', 'claude']) {
     test(`${scope}: one picked non-first family owns fresh phases, resume, fixes and review`, () => checkTaskOwner(shell));
 
     if (harness === 'claude') {
-      test(`${scope}: empty resolved effort is omitted for fresh and resumed Codex dispatch`, () => {
+      test(`${scope}: empty resolved effort reaches ask-model as an empty --effort for fresh and resumed Codex dispatch`, () => {
         const f = fixture(shell);
         fs.writeFileSync(f.roles, JSON.stringify({
           version: 2, roles: { builder: { use: [family] } },
@@ -205,11 +209,13 @@ for (const harness of ['codex', 'claude']) {
         const resumed = f.run(dispatch + resumeDispatch, { BUILDER_RECORD: record, ...session });
         assert.deepEqual([fresh.status, resumed.status], [0, 0], `fresh: ${fresh.stderr}resume: ${resumed.stderr}`);
 
-        const output = ['-o', path.join(f.work, 'result.md'), fs.readFileSync(f.brief, 'utf8')];
-        assert.deepEqual(f.calls('codex').map(({ args }) => args), [
-          ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-m', models[family], '--json', ...output],
-          ['exec', 'resume', session.THREAD_ID, '--skip-git-repo-check', '-m', models[family], ...output],
+        const head = ['--family', family, '--build', '--cwd', f.work, '--effort', '', '--prompt-file', f.brief];
+        assert.deepEqual(f.calls('ask-model').map(({ args }) => args), [
+          [...head, '--json'],
+          [...head, '--resume', session.THREAD_ID, '--json'],
         ]);
+        assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.work, 'result.md'), 'utf8')).build, { execution: 'native', completed: true });
+        assert.deepEqual(f.calls('codex'), []);
         assert.deepEqual(picks(f), [['--pick', 'builder', '--json']]);
       });
     }
@@ -311,7 +317,7 @@ for (const harness of ['codex', 'claude']) {
     const resumed = f.run(`${prepare}\n${restore}\n${availability}\n${cliDispatch}\n${review}`, { BUILDER_RECORD: record });
     assert.equal(resumed.status, 0, resumed.stderr);
     const args = f.calls(cli)[0].args;
-    assert.equal(flag(args, cli === 'codex' ? '-c' : '--effort'), cli === 'codex' ? 'model_reasoning_effort=medium' : 'medium');
+    assert.equal(flag(args, '--effort'), 'medium');
     assert.equal(f.calls('review.cjs')[0].author, family);
 
     const alt = f.run(`${prepare}\n${restore}\n${availability}\n${cliDispatch}`, { NAMED_BUILDER: 'terra' });
