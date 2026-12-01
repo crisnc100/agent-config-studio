@@ -1,10 +1,12 @@
-# Native Neon builds (`ask-model --build`)
+# Native builds (`ask-model --build`)
 
-`--build` runs Neon (an agy, Antigravity, family) as an ordinary builder that edits a git worktree. It is opt-in: without `--build`, agy keeps its read-only deny list and macOS sandbox (see "Asking another model" in the README).
+`--build` runs a non-Claude family as an ordinary builder that edits a git worktree: Neon (an agy, Antigravity, family) or Sol (a codex family). Both use the same command:
 
 ```sh
-ask-model --family neon --prompt-file brief.md --cwd <worktree-root> --build --json
+ask-model --family <family> --build --cwd <worktree-root> --prompt-file brief.md [--effort <e>] [--allow-command '<cmd>']… --json
 ```
+
+It is opt-in: without `--build`, every family stays read-only (see "Asking another model" in the README). Most of this page is about agy; codex builds are described under [Codex builds](#codex-builds).
 
 When a build skill picks Neon, it saves the family and effort in the task
 plan or handoff. It uses that family with `--family` and passes the saved
@@ -13,7 +15,7 @@ effort on every build call. Both phases and fixes use the same choice.
 ## Requirements
 
 - `--cwd` is required and must be the canonical Git worktree root. The filesystem root, your home folder and any folder holding it are refused, and so is a path that is not its own `git rev-parse --show-toplevel`. This is checked before agy is run, even to read its version.
-- The family (or `--role builder`) must resolve to an agy model; any other vendor exits 64.
+- The family (or `--role builder`) must resolve to an agy or codex model; any other vendor exits 64.
 - `--build` cannot be combined with `--investigate`, `--no-tools`, `--min-tools`, `--x-search` or `--schema`.
 - `agy --version` must equal the tested version (`AGY_VERSION`), or the build does not start.
 - `~/.gemini/antigravity-cli/antigravity-oauth-token` must not exist. It is checked before the version probe and again after it. Delete the file if it appears; agy signs in from the keychain without it.
@@ -62,6 +64,23 @@ Other tool errors, such as a file not found or a failed command, do not by thems
 
 `--json` also carries bounded `actions`, `denied` and `notes` parsed from agy's stream. Each `denied` entry names the tool and the kind of refusal, never agy's message. `denied` and `notes` each stop at 64 entries; when there are more, the last entry counts the ones left out. They are diagnostics, not proof of isolation.
 
+## Codex builds
+
+A family whose id starts `gpt-` runs as:
+
+```sh
+codex exec --skip-git-repo-check --sandbox workspace-write -m <id> [-c model_reasoning_effort=<effort>] --json -o <private result file> <brief>
+```
+
+from `--cwd`, with stdin from `/dev/null`, the same prompt preamble, the MCP servers switched off as for every codex call, and the same process-group cancellation as an agy build. The `--cwd` checks above apply; the agy version and token checks do not.
+
+- `--resume <thread-id>` runs `codex exec --skip-git-repo-check --sandbox workspace-write resume <thread-id> …` instead, for a callback within a phase. codex rebuilds a resumed session's permissions from the current invocation, so the sandbox is pinned again on every resume. The id must be a lowercase UUID, as codex prints it: codex takes any other value as a thread name and starts a new thread when none matches. A resume whose stream reports another thread, or none, fails with exit 4. It is codex-only and `--build`-only; anything else exits 64.
+- `--allow-command` exits 64 with a codex family: codex's `workspace-write` sandbox decides what commands may do.
+- Success needs codex to exit 0, its stream to report `turn.completed` with no `turn.failed`, and a non-empty last message. It then exits 0 with `build: { execution: "native", completed: true }`, `served: { verified: false }` (codex does not report the model that answered) and the last message as `answer`. Anything else, including cancellation, exits 4 with `answer: null`, no `build`, and an error that says to inspect the worktree. A missing codex CLI exits 3 before it runs.
+- `threadId` carries the thread id from codex's `thread.started` event, on success and failure, or `null` when the stream gave no lowercase UUID there.
+- A command codex reports as `declined` is listed in `denied` by item type only. It does not fail the build by itself.
+- Under `workspace-write`, codex may be unable to commit in a linked Git worktree, whose Git folder lies outside the writable root. Read `git status` and the log after every call.
+
 ## Limits
 
 Refusals are read from agy's stream only. A subagent's own steps are in a transcript a build does not read, so its refusals are unknown unless the stream carries them, and a `notes` entry says the subagent ran. A shell command that fails inside a step agy reports as `DONE` is not a refusal, whatever its output says. Read the diff and the test output yourself.
@@ -70,6 +89,6 @@ Builds do not use agy's `--sandbox`. In a probe with it, shell commands still wr
 
 A native file-tool read of the outside canary was refused in both scoped probes, ending those turns. Native outside writes and native URL fetches were not attempted. All three live sessions used inert fixture files and recorded permission observations.
 
-This route runs the family you give to `ask-model --family`. A direct `ask-model --role builder` call uses the first unpaused family in role order. The build skills use `model-id --pick builder --json` to apply the configured task selection strategy.
+These limits are agy's. This route runs the family you give to `ask-model --family`. A direct `ask-model --role builder` call uses the first unpaused family in role order. The build skills use `model-id --pick builder --json` to apply the configured task selection strategy.
 
 The benchmark adapter's native Neon builds are described in `builds/neon-builder/benchmark-adapter/README.md`.

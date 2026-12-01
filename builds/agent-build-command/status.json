@@ -1,0 +1,20 @@
+{
+  "f1": {
+    "status": "fixed",
+    "response": "real",
+    "reason": "Resumed codex builds pin --sandbox workspace-write on exec before the resume subcommand (resume itself refuses --sandbox).",
+    "evidence": "8f98811; tests/ask-model-build-codex.mjs asserts the exact resume argv at medium, high and empty effort with a danger-full-access default config (2b1be18)."
+  },
+  "f2": {
+    "status": "fixed",
+    "response": "real",
+    "reason": "Thread ids are strict lowercase UUIDs; a resume whose thread.started id is missing or differs fails exit 4 (advisor-scoped single equality check).",
+    "evidence": "8f98811, a7e2e58; tests 2b1be18, 0d9c4f8 (name, truncated, extra group, uppercase refused; mismatched and missing thread exit 4 with no build)."
+  },
+  "s1": {
+    "status": "fixed",
+    "response": "real",
+    "reason": "Same root as f1: the resume path now pins workspace-write, and docs/skill no longer claim a resumed session keeps its own sandbox.",
+    "evidence": "8f98811, 2b1be18."
+  }
+}

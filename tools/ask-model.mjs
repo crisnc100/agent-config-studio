@@ -99,16 +99,22 @@ import { EFFORTS, VENDOR_PREFIXES, loadRegistry, resolveModel, vendorOf } from '
 import { familyEffort, pauseLine, resolveFlavor, resolveRole } from '../lib/roles.js';
 
 const SELF = fileURLToPath(import.meta.url);
-const USAGE = 'usage: ask-model (--role <role> [--second] | --family <family> [--effort-from <role>[,<role>…]]) [--effort <e>] --prompt-file <path> [--schema <file.json>] [--investigate | --no-tools | --min-tools | --x-search | --build [--allow-command <command>]…] [--json] [--cwd <dir>]'
+const BUILD_PREAMBLE = 'You are the implementer for this task. Do not invoke other models, delegate, or run reviews or grades. '
+  + 'Do not push, open a pull request, or merge. Follow the task and report what you changed and checked.\n\n';
+const USAGE = 'usage: ask-model (--role <role> [--second] | --family <family> [--effort-from <role>[,<role>…]]) [--effort <e>] --prompt-file <path> [--schema <file.json>] [--investigate | --no-tools | --min-tools | --x-search | --build [--allow-command <command>]… [--resume <thread-id>]] [--json] [--cwd <dir>]'
   + '\n  --x-search: grok only; leaves x_keyword_search, x_semantic_search, x_user_search and x_thread_fetch; open_page and open_page_with_find '
   + 'cannot be disallowed by name; each run is checked afterwards against grok\'s session record'
-  + '\n  --build: uses the tested agy version with normal Antigravity permissions; requires --family or --role builder and an explicit canonical Git worktree root in --cwd'
-  + '\n  --allow-command: --build only, up to 16 times; gives agy a session allow rule for that one command string (letters, digits, spaces and _ - . / : = @ , + " \' only)';
-const VALUE_FLAGS = { '--role': 'role', '--family': 'family', '--effort': 'effort', '--effort-from': 'effortFrom', '--prompt-file': 'promptFile', '--schema': 'schemaFile', '--cwd': 'cwd' };
+  + '\n  --build: uses the tested agy version with normal Antigravity permissions, or codex under its workspace-write sandbox; requires --family or --role builder and an explicit canonical Git worktree root in --cwd'
+  + '\n  --allow-command: an agy --build only, up to 16 times; gives agy a session allow rule for that one command string (letters, digits, spaces and _ - . / : = @ , + " \' only)'
+  + '\n  --resume: a codex --build only; continues the thread id an earlier codex build reported as threadId';
+const VALUE_FLAGS = { '--role': 'role', '--family': 'family', '--effort': 'effort', '--effort-from': 'effortFrom', '--prompt-file': 'promptFile', '--schema': 'schemaFile', '--cwd': 'cwd', '--resume': 'resume' };
 // --allow-command strings become agy rules, command(<string>), for one build. The live probes saw such a rule let through
 // the one command written in it; whether agy matches a rule exactly or as a prefix is unverified. So the set leaves out
 // what would chain, redirect, expand or glob a command, and the parentheses that would end the rule early.
 const ALLOW_COMMAND_RE = /^[A-Za-z0-9 _\-.\/:=@,+"']+$/;
+// A codex thread id is a lowercase UUID, the only form codex prints. codex takes any other --resume value as a thread
+// name and starts a new thread when none matches, so only that form is passed on or reported.
+const THREAD_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ALLOW_COMMAND_MAX = 16;
 const ALLOW_COMMAND_LENGTH = 512;
 
@@ -595,7 +601,7 @@ const VENDORS = ['claude', 'codex', 'grok', 'agy'];
 const unwired = (vendor) => `ask-model has no ${vendor} CLI wiring (it runs ${VENDORS.join(', ')})`;
 
 /** The argv for one call. `mcpOff` is codex's overrides that switch its MCP servers off (codexMcpOff). */
-function argvFor(vendor, { id, effort, prompt, cwd, mode, mcpOff = [], schema = null, logFile = null, allowCommands = [] }) {
+function argvFor(vendor, { id, effort, prompt, cwd, mode, mcpOff = [], schema = null, logFile = null, allowCommands = [], resultFile = null, resume = null }) {
   if (allowCommands.length && (vendor !== 'agy' || mode !== 'build')) throw new Error('--allow-command is only for an agy --build');
   // The structured-output flags review.mjs passes: the schema's JSON for claude and grok, its file for codex.
   const json = schema ? ['--json-schema', JSON.stringify(schema.doc)] : [];
@@ -609,6 +615,13 @@ function argvFor(vendor, { id, effort, prompt, cwd, mode, mcpOff = [], schema = 
       // WebFetch(domain:…) grant or excludedCommands entry would reopen what CLAUDE_SANDBOX closes.
       '--dangerously-skip-permissions', '--tools', TOOLS.claude[mode], '--strict-mcp-config',
       ...(mode === 'investigate' ? ['--setting-sources=', '--settings', JSON.stringify(CLAUDE_SANDBOX)] : ['--setting-sources', 'user'])];
+  }
+  if (vendor === 'codex' && mode === 'build') {
+    if (!resultFile) throw new Error('a codex build needs a result file for the call');
+    if (resume !== null && !THREAD_ID_RE.test(resume)) throw new Error('--resume takes a codex thread id');
+    // codex rebuilds a resumed session's permissions from this invocation's config, so the sandbox is pinned on resume
+    // too; `resume` takes no --sandbox of its own, so it goes on `exec` before the subcommand.
+    return ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', ...(resume === null ? [] : ['resume', resume]), '-m', id, ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), ...mcpOff, '--json', '-o', resultFile, prompt];
   }
   if (vendor === 'codex') {
     const min = mode === 'min-tools' ? [...CODEX_TOOL_FEATURES.flatMap((f) => ['--disable', f]), '-c', 'web_search="disabled"'] : [];
@@ -1143,6 +1156,10 @@ function parse(argv) {
     if (!o.build) return { error: '--allow-command is only for --build' };
     const bad = allowCommandsProblem(o.allowCommands);
     if (bad) return { error: bad };
+  }
+  if (o.resume !== undefined) {
+    if (!o.build) return { error: '--resume is only for --build' };
+    if (!THREAD_ID_RE.test(o.resume)) return { error: `--resume takes a codex thread id (a lowercase UUID), not ${JSON.stringify(o.resume)}` };
   }
   if (o.build) {
     if (o.cwd === undefined) return { error: '--build requires an explicit --cwd at the canonical Git worktree root' };
@@ -1960,6 +1977,28 @@ function readAnswer(vendor, id, r, schema = null, { cwd, grokHome, family, xSear
   return { answer: JSON.stringify(value, null, 2), ...extra };
 }
 
+/**
+ * What a codex build's JSONL stream shows: the thread to resume, whether its turn completed or failed, and each
+ * declined command. A line that is not a JSON object is skipped. A declined command is named by its item type only,
+ * since its command text can carry anything the builder typed.
+ */
+function codexBuildStream(stdout) {
+  let threadId = null;
+  let completed = false;
+  let failed = null;
+  const declined = [];
+  for (const line of String(stdout || '').split('\n')) {
+    let e;
+    try { e = JSON.parse(line); } catch { continue; }
+    if (!isObject(e)) continue;
+    if (e.type === 'thread.started' && threadId === null && typeof e.thread_id === 'string' && THREAD_ID_RE.test(e.thread_id)) threadId = e.thread_id;
+    else if (e.type === 'turn.completed') completed = true;
+    else if (e.type === 'turn.failed') failed = String(e.error?.message ?? '(no message)').replace(/\s+/g, ' ').trim().slice(0, 500) || '(no message)';
+    else if (e.type === 'item.completed' && isObject(e.item) && e.item.status === 'declined') declined.push(`${String(e.item.type).slice(0, 64)}: declined`);
+  }
+  return { threadId, completed, failed, declined };
+}
+
 async function main(argv) {
   const o = parse(argv);
   if (o.help) { process.stdout.write(`${USAGE}\n`); return 0; }
@@ -1986,7 +2025,11 @@ async function main(argv) {
   if (m.error) return usage(m.error);
   const vendor = vendorOf(m.id);
   if (!vendor) return usage(`${m.family} resolves to "${m.id}", whose prefix names no known CLI (${Object.keys(VENDOR_PREFIXES).join(', ')})`);
-  if (o.build && vendor !== 'agy') return usage(`--build uses the agy builder; ${m.family} resolves to "${m.id}" (${vendor})`);
+  if (o.build && vendor !== 'agy' && vendor !== 'codex') return usage(`--build runs the agy or codex builder; ${m.family} resolves to "${m.id}" (${vendor})`);
+  if (o.allowCommands && vendor !== 'agy') {
+    return usage(`--allow-command is only for an agy build; ${m.family} resolves to "${m.id}" (${vendor}), whose workspace-write sandbox governs commands`);
+  }
+  if (o.resume !== undefined && vendor !== 'codex') return usage(`--resume continues a codex builder's thread; ${m.family} resolves to "${m.id}" (${vendor})`);
   if (o.xSearch && vendor !== 'grok') return usage(`--x-search uses grok's own X tools, so it needs a family grok runs; ${m.family} resolves to "${m.id}" (${vendor})`);
   // --min-tools is --no-tools for a CLI that can run with none.
   const mode = o.build ? 'build' : o.xSearch ? 'x-search' : o.investigate ? 'investigate' : o.noTools || (o.minTools && vendor === 'claude') ? 'no-tools' : o.minTools ? 'min-tools' : 'read-only';
@@ -1996,9 +2039,11 @@ async function main(argv) {
     ...(mode === 'investigate' && { shellSandbox: SHELL_SANDBOX[vendor] }), answer: null, changed: null, error: null };
   let grokCall = null;
   let agyTmp = null;
+  let codexTmp = null;
   const finish = (exit) => {
     grokCall?.done();
     if (agyTmp) fs.rmSync(agyTmp, { recursive: true, force: true });
+    if (codexTmp) fs.rmSync(codexTmp, { recursive: true, force: true });
     if (result.error) process.stderr.write(`ask-model: ${result.error}\n`);
     if (o.json) process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     else if (result.answer !== null) process.stdout.write(`${result.answer}\n`);
@@ -2024,6 +2069,10 @@ async function main(argv) {
   if (unsandboxed) { result.error = `${unsandboxed}, so --investigate would give the model a shell its sandbox does not confine — ${vendor} was not run`; return finish(4); }
   const bin = which(vendor);
   if (!bin) { result.error = `the ${vendor} CLI is not on PATH`; return finish(3); }
+  if (o.build) {
+    const rootProblem = agyBuildRootProblem(cwd);
+    if (rootProblem) { result.error = `${rootProblem}, so ${vendor} was not run`; return finish(4); }
+  }
 
   let mcpOff = [];
   if (vendor === 'codex') {
@@ -2033,9 +2082,8 @@ async function main(argv) {
   }
   let logFile = null;
   let wall = null;
-  if (o.build) {
-    const rootProblem = agyBuildRootProblem(cwd);
-    if (rootProblem) { result.error = `${rootProblem}, so agy was not run`; return finish(4); }
+  let resultFile = null;
+  if (o.build && vendor === 'agy') {
     let left = agyTokenLeft();
     if (left) { result.error = `${left.file} ${left.why}, so agy was not run: ${AGY_TOKEN_FIX}`; return finish(4); }
     const version = agyVersion(bin);
@@ -2055,8 +2103,12 @@ async function main(argv) {
         + 'added, removed or changed. A different command may be refused, and any refused action fails the build.\n'
         + o.allowCommands.map((c) => `- \`${c}\``).join('\n') + '\n\n'
       : '';
-    prompt = 'You are the implementer for this task. Do not invoke other models, delegate, or run reviews or grades. '
-      + 'Do not push, open a pull request, or merge. Follow the task and report what you changed and checked.\n\n' + granted + prompt;
+    prompt = BUILD_PREAMBLE + granted + prompt;
+  } else if (o.build) {
+    try { codexTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'acs-codex-build-')); }
+    catch { result.error = 'a private folder for the result could not be created, so codex was not run'; return finish(4); }
+    resultFile = path.join(codexTmp, 'last-message.md');
+    prompt = BUILD_PREAMBLE + prompt;
   } else if (vendor === 'agy') {
     // The workspace and home first: they need no agy process, and an unprobed agy could load what they would refuse.
     const workspace = agyWorkspaceFiles(cwd);
@@ -2094,7 +2146,7 @@ async function main(argv) {
   }
   if (vendor === 'grok') grokCall = grokCallEnv();
   const env = grokCall ? grokCall.env : wall ? { ...process.env, ...AGY_ENV, TMPDIR: wall.CALL_TMP }
-    : o.build ? { ...process.env, ...AGY_ENV } : process.env;
+    : o.build && vendor === 'agy' ? { ...process.env, ...AGY_ENV } : process.env;
   if (vendor === 'grok') {
     const leader = grokLeader(grokCall.grokHome);
     if (leader) {
@@ -2137,12 +2189,39 @@ async function main(argv) {
   // A role name is a watch kind as it stands; a family names no job, so its line says ask.
   startWatch(o.role !== undefined && /^[a-z][a-z0-9-]{0,31}$/.test(o.role) ? o.role : 'ask');
   let args;
-  try { args = argvFor(vendor, { ...m, prompt, cwd, mode, mcpOff, schema, logFile, allowCommands: o.allowCommands ?? [] }); } catch (e) { result.error = `${e.message} — ${vendor} was not run`; return finish(4); }
+  try { args = argvFor(vendor, { ...m, prompt, cwd, mode, mcpOff, schema, logFile, allowCommands: o.allowCommands ?? [], resultFile, resume: o.resume ?? null }); } catch (e) { result.error = `${e.message} — ${vendor} was not run`; return finish(4); }
   const r = wall ? await run(SANDBOX_EXEC, agyWall(wall, [bin, ...args]), cwd, env)
     : await run(bin, args, cwd, env, { nativeBuild: o.build });
   // A call grok refused for want of approval leaves only this line, and grok still exits 0.
   if (vendor === 'grok') {
     for (const line of String(r.stderr || '').split('\n')) if (/permission required:/.test(line)) process.stderr.write(`ask-model: grok: ${line.trim()}\n`);
+  }
+  if (o.build && vendor === 'codex') {
+    const stream = codexBuildStream(r.stdout);
+    result.threadId = stream.threadId;
+    if (stream.declined.length) {
+      result.denied = stream.declined;
+      for (const d of stream.declined) process.stderr.write(`ask-model: codex: denied ${d}\n`);
+    }
+    let last = '';
+    try { last = fs.readFileSync(resultFile, 'utf8'); } catch { /* No result file is an empty answer. */ }
+    fs.rmSync(codexTmp, { recursive: true, force: true });
+    codexTmp = null;
+    if (r.error) { result.error = `codex could not start: ${r.error.message}`; return finish(r.error.code === 'ENOENT' ? 3 : 4); }
+    // A resume that reports another thread, or none, may have run as a fresh session.
+    const why = r.cancelledBy ? `codex builder cancelled by ${r.cancelledBy}`
+      : r.signal ? `codex builder was stopped by ${r.signal}`
+      : o.resume !== undefined && stream.threadId !== o.resume ? `codex resumed thread ${stream.threadId ?? '(none)'}, not the requested ${o.resume}`
+      : r.code !== 0 ? `codex builder failed (exit ${r.code})${stream.failed ? `: ${stream.failed}` : ''}`
+      : stream.failed ? `codex builder's turn failed: ${stream.failed}`
+      : !stream.completed ? 'codex builder did not report a completed turn'
+      : !last.trim() ? 'codex returned an empty answer' : null;
+    if (why) { result.error = `${why}. Inspect the worktree before retrying because edits may remain.`; return finish(4); }
+    result.answer = last.trimEnd();
+    result.served = { requested: m.id, id: m.id, verified: false };
+    result.build = { execution: 'native', completed: true };
+    process.stderr.write(`ask-model: codex does not report which model answered; ${m.id} was requested (unverified).\n`);
+    return finish(0);
   }
   if (o.build) {
     const signIn = agyBuildAfterCall(logFile);

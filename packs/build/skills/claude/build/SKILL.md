@@ -211,24 +211,19 @@ ask-model picks the CLI from the id, keeps it read-only with no MCP, and checks 
 **Dispatch the recorded builder.** Give each worker the objective, read-first files, constraints, validation and stop condition. The worker runs the checks and commits the phase. The orchestrator handles reviews, model calls, pushes and PRs. The worker never merges. Point `BRIEF_FILE` at that complete phase brief and `PHASE_RESULT` at the checkpoint output file. Use the model ID's prefix to route.
 
 - For a `claude-…` model, use a native Claude subagent on the recorded model and effort. Set both through the native agent controls or the agent's model and effort configuration. If the native controls cannot honor the recorded settings, surface that blocker.
-- For a `gpt-…` model, use the cross-vendor CLI from the worktree. Start a fresh session for every fresh worker with `workspace-write`.
+- For a `gpt-…` or `gemini-…` model, use the cross-vendor builder through `ask-model --build`, the same command shape for both, run against the canonical worktree root. Grants and resume differ by CLI, as below.
+
+**Codex builder.** For a `gpt-…` model, ask-model runs codex with `workspace-write` and stdin closed. Start a fresh session for every fresh worker: leave `THREAD_ID` unset.
 
 ```bash
-EFFORT_FLAG=()
-[ -z "$EFFORT" ] || EFFORT_FLAG=(-c "model_reasoning_effort=$EFFORT")
+RESUME_FLAG=()
+[ -z "${THREAD_ID:-}" ] || RESUME_FLAG=(--resume "$THREAD_ID")
+WORKTREE=$(git rev-parse --show-toplevel) || exit 2
+WORKTREE=$(cd "$WORKTREE" && pwd -P) || exit 2
+ask-model --family "$BUILDER" --build --cwd "$WORKTREE" --effort "$EFFORT" --prompt-file "$BRIEF_FILE" ${RESUME_FLAG[@]+"${RESUME_FLAG[@]}"} --json >"$PHASE_RESULT"
 ```
 
-```bash
-codex exec --skip-git-repo-check --sandbox workspace-write -m "$BUILDER_ID" ${EFFORT_FLAG[@]+"${EFFORT_FLAG[@]}"} \
-  --json -o "$PHASE_RESULT" "$(cat "$BRIEF_FILE")" </dev/null
-```
-
-Record the `thread_id` from the `thread.started` JSONL event. For a callback or resume within that phase, `THREAD_ID` is that worker's saved identifier. The session inherits its sandbox. Use its explicit ID so a gate session in the same worktree cannot be selected by mistake.
-
-```bash
-codex exec resume "$THREAD_ID" --skip-git-repo-check -m "$BUILDER_ID" ${EFFORT_FLAG[@]+"${EFFORT_FLAG[@]}"} \
-  -o "$PHASE_RESULT" "$(cat "$BRIEF_FILE")" </dev/null
-```
+Record `threadId` from the JSON in `$PHASE_RESULT`. For a callback or resume within that phase, `THREAD_ID` is that worker's saved `threadId`; a resume that comes back on another thread fails. ask-model pins `workspace-write` on the resumed run too. Use its explicit ID so a gate session in the same worktree cannot be selected by mistake. A successful call exits 0 with `build.execution: "native"`, `build.completed: true` and `served.verified: false`; any other exit is a failed build that can leave edits. Codex's sandbox governs its commands, so `--allow-command` is for agy only. Under `workspace-write`, codex may be unable to commit in a linked worktree, whose Git folder lies outside the writable root; inspect the worktree and its commits after every call.
 
 **Antigravity builder.** For a `gemini-…` model, run the recorded family and effort through the native builder wrapper. Normal agy permissions can refuse a test or git command, and any refusal fails the build. Before each launch, set `ALLOWED_COMMANDS` to the commands that phase's brief tells the builder to run, written exactly as the brief has them: its checks, the staging command and the one commit line. Each string becomes an `--allow-command`, a session rule for that string. `ALLOWED_COMMANDS=()` grants none.
 

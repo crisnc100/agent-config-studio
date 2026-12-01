@@ -183,8 +183,7 @@ test('build requires an explicit canonical cwd and rejects other modes, roles an
     [[], { target: path.join(f.base, 'missing') }, /does not exist/],
     [[], { target: path.join(f.root, 'source.txt') }, /is not a directory/],
     [[], { family: ['--role', 'security'] }, /only accepts the builder role/],
-    [[], { family: ['--family', 'sol'] }, /uses the agy builder.*codex/],
-    [[], { family: ['--family', 'fable'] }, /uses the agy builder.*claude/],
+    [[], { family: ['--family', 'fable'] }, /--build runs the agy or codex builder.*claude/],
     ...['--investigate', '--no-tools', '--min-tools', '--x-search', '--schema'].map((flag) => [
       flag === '--schema' ? [flag, '/not/read.json'] : [flag], {}, new RegExp(`--build and ${flag}`),
     ]),
