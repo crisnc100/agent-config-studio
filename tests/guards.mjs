@@ -296,12 +296,38 @@ const AGY_USAGE_CALLS = [
 const AGY_USAGE_OPTS = "const opts = { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, CMUX_ANTIGRAVITY_HOOKS_DISABLED: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } };";
 const AGY_USAGE_DIRS = ['null', "fs.mkdtempSync(path.join(os.tmpdir(), 'acs-agy-usage-'))"];
 
-/** The task picker's only subprocess is the fixed Jev stdin protocol. */
+/** The task picker's two subprocesses: the fixed Jev stdin protocol and the usage snapshot reader. */
 const JEV_CALL = "jev, ['--json-out', '--timeout', '4'], { input: JSON.stringify(request), stdio: ['pipe', 'pipe', 'pipe'], encoding: 'utf8', timeout: 5_000, maxBuffer: 64 * 1024, killSignal: 'SIGKILL', }";
 const JEV_LOOKUP = "function findJev() { for (const dir of (process.env.PATH || '').split(path.delimiter)) { " +
   "if (!path.isAbsolute(dir)) continue; const candidate = path.join(dir, 'jev'); try { " +
   "if (!fs.statSync(candidate).isFile()) continue; fs.accessSync(candidate, fs.constants.X_OK); return candidate; " +
   "} catch {} } return null; }";
+const USAGE_REFRESH_CALL = "process.execPath, [usageCli, '--json'], { stdio: 'ignore', timeout, killSignal: 'SIGKILL', }";
+const USAGE_REFRESH_TIMEOUT_FN = "function usageRefreshTimeoutMs() { " +
+  "const raw = Number(process.env.MODEL_ID_USAGE_REFRESH_TIMEOUT_MS); " +
+  "return Number.isFinite(raw) && raw > 0 && raw <= USAGE_REFRESH_TIMEOUT_MS ? Math.floor(raw) : USAGE_REFRESH_TIMEOUT_MS; }";
+const USAGE_READER_LOOKUP = "function findUsageReader() { " +
+  "const local = path.join(SELF_ROOT, 'bin', 'usage.mjs'); " +
+  "try { if (fs.statSync(local).isFile()) return { cli: local }; } catch {} " +
+  "let raw; " +
+  "try { raw = fs.readFileSync(USAGE_SOURCE_FILE, 'utf8'); } catch (e) { " +
+  "if (e.code === 'ENOENT') return { error: 'no usage reader checkout is recorded for this installed resolver — run: acs install-model-id' }; " +
+  "return { error: `could not read recorded usage reader checkout (${e.message})` }; " +
+  "} " +
+  "let checkout; " +
+  "try { checkout = JSON.parse(raw)?.checkout; } catch { " +
+  "return { error: 'recorded usage reader checkout metadata is not valid JSON — run: acs install-model-id' }; " +
+  "} " +
+  "if (typeof checkout !== 'string' || !path.isAbsolute(checkout) || path.resolve(checkout) !== checkout) { " +
+  "return { error: 'recorded usage reader checkout path is invalid — run: acs install-model-id' }; " +
+  "} " +
+  "const cli = path.join(checkout, 'bin', 'usage.mjs'); " +
+  "let st; " +
+  "try { st = fs.statSync(cli); } catch { " +
+  "return { error: `usage reader not found at ${cli} (the recorded checkout may have moved or been removed — run: acs install-model-id)` }; " +
+  "} " +
+  "if (!st.isFile()) return { error: `usage reader at ${cli} is not a file — run: acs install-model-id` }; " +
+  "return { cli }; }";
 
 /** lib/agent.js's watcher inspectors: the only callees there besides 'cmux', each with its exact argv. */
 const AGENT_INSPECTOR_FN = "const inspector = (bin, name) => process.env.AGENT_TEST_MODE === '1' && process.env[name] || bin;";
@@ -357,18 +383,46 @@ function guardB() {
     }
 
     if (file === 'bin/model-id.mjs') {
-      const call = calls[0];
       const chooser = functionSpan(src, 'chooseWithJev');
       const lookup = functionSpan(src, 'findJev');
-      const signature = call && (callArgsText(src, call) || '').replace(/\s+/g, ' ').trim();
+      const refresher = functionSpan(src, 'refreshUsageSnapshot');
+      const readerLookup = functionSpan(src, 'findUsageReader');
+      const timeoutHelper = functionSpan(src, 'usageRefreshTimeoutMs');
+      const jevCall = calls.find((c) => inSpan(c.index, chooser));
+      const usageCall = calls.find((c) => inSpan(c.index, refresher));
+      const signature = jevCall && (callArgsText(src, jevCall) || '').replace(/\s+/g, ' ').trim();
       const finder = lookup && src.slice(lookup.start, lookup.end).replace(/\s+/g, ' ');
       const body = chooser && src.slice(chooser.start, chooser.end);
       const bindings = [...(body || '').matchAll(/\bjev\b/g)];
-      if (calls.length !== 1 || call.fn !== 'spawnSync' || !inSpan(call.index, chooser)
+      if (calls.length !== 2 || !jevCall || jevCall.fn !== 'spawnSync'
           || signature !== JEV_CALL || finder !== JEV_LOOKUP
           || [...src.matchAll(/\bfindJev\b/g)].length !== 2
           || !body?.includes('const jev = findJev();') || bindings.length !== 3) {
         hits.push(`${file} may spawn only the detected absolute jev binary in chooseWithJev(), with the fixed stdin protocol and bounds`);
+      }
+      const usageSig = usageCall && (callArgsText(src, usageCall) || '').replace(/\s+/g, ' ').trim();
+      const readerFinder = readerLookup && src.slice(readerLookup.start, readerLookup.end).replace(/\s+/g, ' ');
+      const timeoutFn = timeoutHelper && src.slice(timeoutHelper.start, timeoutHelper.end).replace(/\s+/g, ' ');
+      const refresherBody = refresher && src.slice(refresher.start, refresher.end);
+      const usageCliRefs = [...(refresherBody || '').matchAll(/\busageCli\b/g)];
+      const timeoutRefs = [...(refresherBody || '').matchAll(/\btimeout\b/g)];
+      if (calls.length !== 2 || !usageCall || usageCall.fn !== 'spawnSync'
+          || usageSig !== USAGE_REFRESH_CALL || readerFinder !== USAGE_READER_LOOKUP
+          || timeoutFn !== USAGE_REFRESH_TIMEOUT_FN
+          || [...src.matchAll(/\bfindUsageReader\b/g)].length !== 2
+          || [...src.matchAll(/\busageRefreshTimeoutMs\b/g)].length !== 2
+          || !src.includes('const SELF_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));')
+          || [...src.matchAll(/\bSELF_ROOT\s*=/g)].length !== 1
+          || !src.includes("const USAGE_SOURCE_FILE = path.join(SELF_ROOT, 'usage-source.json');")
+          || [...src.matchAll(/\bUSAGE_SOURCE_FILE\s*=/g)].length !== 1
+          || !src.includes('const USAGE_REFRESH_TIMEOUT_MS = 20_000;')
+          || [...src.matchAll(/\bUSAGE_REFRESH_TIMEOUT_MS\s*=/g)].length !== 1
+          || !refresherBody?.includes('const found = findUsageReader();')
+          || [...(refresherBody || '').matchAll(/\bfound\s*=/g)].length !== 1
+          || !refresherBody?.includes('const usageCli = found.cli;')
+          || !refresherBody?.includes('const timeout = usageRefreshTimeoutMs();')
+          || usageCliRefs.length !== 2 || timeoutRefs.length !== 5) {
+        hits.push(`${file} may refresh usage only via spawnSync(process.execPath, [usageCli, '--json'], { stdio: 'ignore', timeout, killSignal: 'SIGKILL' }) in refreshUsageSnapshot(), using findUsageReader()`);
       }
       continue;
     }
