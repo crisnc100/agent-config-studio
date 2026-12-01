@@ -112,9 +112,9 @@ const VALUE_FLAGS = { '--role': 'role', '--family': 'family', '--effort': 'effor
 // the one command written in it; whether agy matches a rule exactly or as a prefix is unverified. So the set leaves out
 // what would chain, redirect, expand or glob a command, and the parentheses that would end the rule early.
 const ALLOW_COMMAND_RE = /^[A-Za-z0-9 _\-.\/:=@,+"']+$/;
-// A codex thread id is a UUID. codex takes any other --resume value as a thread name and starts a new thread when
-// none matches, so only a UUID is passed on or reported.
-const THREAD_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// A codex thread id is a lowercase UUID, the only form codex prints. codex takes any other --resume value as a thread
+// name and starts a new thread when none matches, so only that form is passed on or reported.
+const THREAD_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ALLOW_COMMAND_MAX = 16;
 const ALLOW_COMMAND_LENGTH = 512;
 
@@ -1159,7 +1159,7 @@ function parse(argv) {
   }
   if (o.resume !== undefined) {
     if (!o.build) return { error: '--resume is only for --build' };
-    if (!THREAD_ID_RE.test(o.resume)) return { error: `--resume takes a codex thread id (a UUID), not ${JSON.stringify(o.resume)}` };
+    if (!THREAD_ID_RE.test(o.resume)) return { error: `--resume takes a codex thread id (a lowercase UUID), not ${JSON.stringify(o.resume)}` };
   }
   if (o.build) {
     if (o.cwd === undefined) return { error: '--build requires an explicit --cwd at the canonical Git worktree root' };
@@ -2208,12 +2208,14 @@ async function main(argv) {
     fs.rmSync(codexTmp, { recursive: true, force: true });
     codexTmp = null;
     if (r.error) { result.error = `codex could not start: ${r.error.message}`; return finish(r.error.code === 'ENOENT' ? 3 : 4); }
+    // A resume that reports another thread, or none, may have run as a fresh session.
     const why = r.cancelledBy ? `codex builder cancelled by ${r.cancelledBy}`
       : r.signal ? `codex builder was stopped by ${r.signal}`
-        : r.code !== 0 ? `codex builder failed (exit ${r.code})${stream.failed ? `: ${stream.failed}` : ''}`
-          : stream.failed ? `codex builder's turn failed: ${stream.failed}`
-            : !stream.completed ? 'codex builder did not report a completed turn'
-              : !last.trim() ? 'codex returned an empty answer' : null;
+      : o.resume !== undefined && stream.threadId !== o.resume ? `codex resumed thread ${stream.threadId ?? '(none)'}, not the requested ${o.resume}`
+      : r.code !== 0 ? `codex builder failed (exit ${r.code})${stream.failed ? `: ${stream.failed}` : ''}`
+      : stream.failed ? `codex builder's turn failed: ${stream.failed}`
+      : !stream.completed ? 'codex builder did not report a completed turn'
+      : !last.trim() ? 'codex returned an empty answer' : null;
     if (why) { result.error = `${why}. Inspect the worktree before retrying because edits may remain.`; return finish(4); }
     result.answer = last.trimEnd();
     result.served = { requested: m.id, id: m.id, verified: false };
