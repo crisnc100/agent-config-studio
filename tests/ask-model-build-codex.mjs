@@ -20,6 +20,7 @@ const PREAMBLE = 'You are the implementer for this task. Do not invoke other mod
   + 'Do not push, open a pull request, or merge. Follow the task and report what you changed and checked.\n\n';
 const BRIEF = '-Fixture brief.\nSecond line.\n';
 const THREAD = '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
+const OTHER_THREAD = '0199a1b2-c3d4-7e5f-8a9b-ffffffffffff';
 
 function fixture(t) {
   const dir = fs.realpathSync.native(tempDir('acs-build-codex-'));
@@ -49,7 +50,8 @@ fs.writeFileSync(${JSON.stringify(marks.call)}, JSON.stringify({ argv, cwd: proc
 const out = argv[argv.indexOf('-o') + 1];
 const ev = (e) => console.log(JSON.stringify(e));
 fs.writeFileSync('source.txt', 'codex fixture edit');
-const thread = kind === 'bad-thread' ? 'not a thread id!' : kind === 'name-thread' ? 'missing-thread' : ${JSON.stringify(THREAD)};
+const thread = kind === 'bad-thread' ? 'not a thread id!' : kind === 'name-thread' ? 'missing-thread'
+  : kind === 'upper-thread' ? ${JSON.stringify(THREAD.toUpperCase())} : kind === 'other-thread' ? ${JSON.stringify(OTHER_THREAD)} : ${JSON.stringify(THREAD)};
 if (kind !== 'no-thread') ev({ type: 'thread.started', thread_id: thread });
 ev({ type: 'turn.started' });
 console.log('a line that is not JSON');
@@ -164,6 +166,23 @@ test('--resume continues the saved thread and pins workspace-write on the resume
   }
 });
 
+test('a resume whose stream reports another thread or none fails without a build record', (t) => {
+  const f = fixture(t);
+  for (const [kind, threadId] of [['other-thread', OTHER_THREAD], ['no-thread', null]]) {
+    const r = f.ask(['--effort', 'medium', '--resume', THREAD], { kind });
+    assert.equal(r.status, 4, `${kind}: ${r.stderr}`);
+    const doc = JSON.parse(r.stdout);
+    assert.match(doc.error, new RegExp(`^codex resumed thread ${threadId ?? '\\(none\\)'}, not the requested ${THREAD}\\. Inspect the worktree before retrying`), kind);
+    assert.equal(doc.answer, null, kind);
+    assert.ok(!Object.hasOwn(doc, 'build'), kind);
+    assert.equal(doc.threadId, threadId, kind);
+    assert.deepEqual(fs.readdirSync(f.tmp), [], kind);
+  }
+  const fresh = f.ask(['--effort', 'medium'], { kind: 'other-thread' });
+  assert.equal(fresh.status, 0, `a fresh build takes whatever thread codex starts: ${fresh.stderr}`);
+  assert.equal(JSON.parse(fresh.stdout).threadId, OTHER_THREAD);
+});
+
 test('every unsuccessful run fails without a build record and says to inspect the worktree', (t) => {
   const f = fixture(t);
   for (const [kind, error] of [
@@ -187,7 +206,7 @@ test('every unsuccessful run fails without a build record and says to inspect th
 
 test('a missing or malformed thread id is reported as null, never passed through', (t) => {
   const f = fixture(t);
-  for (const kind of ['no-thread', 'bad-thread', 'name-thread']) {
+  for (const kind of ['no-thread', 'bad-thread', 'name-thread', 'upper-thread']) {
     const r = f.ask(['--effort', 'medium'], { kind });
     assert.equal(r.status, 0, r.stderr);
     const doc = JSON.parse(r.stdout);
@@ -241,6 +260,7 @@ test('refusals exit 64 before codex starts', (t) => {
     ['--resume without --build', ['--resume', THREAD], { build: false }, /--resume is only for --build/],
     ['--resume with an agy family', ['--resume', THREAD], { family: ['--family', 'neon'] }, /--resume continues a codex builder's thread; neon resolves to "gemini-[^"]+" \(agy\)/],
     ['--resume with a malformed id', ['--resume', 'bad id!'], {}, /--resume takes a codex thread id/],
+    ['--resume with an uppercase id', ['--resume', THREAD.toUpperCase()], {}, /--resume takes a codex thread id/],
     ['--resume with a thread name', ['--resume', 'missing-thread'], {}, /--resume takes a codex thread id/],
     ['--resume with a truncated id', ['--resume', THREAD.slice(0, 13)], {}, /--resume takes a codex thread id/],
     ['--resume with an id that has an extra group', ['--resume', `${THREAD}-0000`], {}, /--resume takes a codex thread id/],
