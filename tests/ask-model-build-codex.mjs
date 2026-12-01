@@ -18,7 +18,7 @@ const MODELS = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.default.json')
 const SOL = MODELS.sol;
 const PREAMBLE = 'You are the implementer for this task. Do not invoke other models, delegate, or run reviews or grades. '
   + 'Do not push, open a pull request, or merge. Follow the task and report what you changed and checked.\n\n';
-const BRIEF = '-Fixture brief.\n';
+const BRIEF = '-Fixture brief.\nSecond line.\n';
 const THREAD = '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
 
 function fixture(t) {
@@ -32,6 +32,9 @@ function fixture(t) {
   const env = { HOME: home, PATH: `${stubs}:/usr/bin:/bin`, TMPDIR: tmp, GIT_CONFIG_NOSYSTEM: '1' };
   assert.equal(spawnSync('/usr/bin/git', ['init', '-q'], { cwd: work, env }).status, 0);
   fs.writeFileSync(path.join(work, 'source.txt'), 'original');
+  // A default that differs from workspace-write: every build argv must pin its own sandbox.
+  fs.mkdirSync(path.join(home, '.codex'));
+  fs.writeFileSync(path.join(home, '.codex', 'config.toml'), 'sandbox_mode = "danger-full-access"\n');
   const prompt = path.join(dir, 'brief.md');
   fs.writeFileSync(prompt, BRIEF);
   const marks = { call: path.join(dir, 'codex-call.json'), mcp: path.join(dir, 'codex-mcp'), ready: path.join(dir, 'codex-ready'), other: path.join(dir, 'other-cli') };
@@ -46,7 +49,7 @@ fs.writeFileSync(${JSON.stringify(marks.call)}, JSON.stringify({ argv, cwd: proc
 const out = argv[argv.indexOf('-o') + 1];
 const ev = (e) => console.log(JSON.stringify(e));
 fs.writeFileSync('source.txt', 'codex fixture edit');
-const thread = kind === 'bad-thread' ? 'not a thread id!' : ${JSON.stringify(THREAD)};
+const thread = kind === 'bad-thread' ? 'not a thread id!' : kind === 'name-thread' ? 'missing-thread' : ${JSON.stringify(THREAD)};
 if (kind !== 'no-thread') ev({ type: 'thread.started', thread_id: thread });
 ev({ type: 'turn.started' });
 console.log('a line that is not JSON');
@@ -122,6 +125,11 @@ test('a codex family builds with workspace-write from the worktree root, stdin c
   assert.deepEqual(fs.readdirSync(f.tmp), [], 'the result folder is removed after the call');
   assert.match(r.stderr, /codex does not report which model answered; .* was requested \(unverified\)/);
   assert.ok(!f.started().includes('other'));
+  const medium = f.ask(['--effort', 'medium']);
+  assert.equal(medium.status, 0, medium.stderr);
+  const mediumArgv = f.call().argv;
+  assert.deepEqual(mediumArgv, ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-m', SOL, '-c', 'model_reasoning_effort=medium',
+    '--json', '-o', mediumArgv[mediumArgv.indexOf('-o') + 1], PREAMBLE + '\n' + BRIEF]);
 });
 
 test('an empty effort passes no effort flag, and --role builder resolves a codex builder', (t) => {
@@ -139,17 +147,21 @@ test('an empty effort passes no effort flag, and --role builder resolves a codex
   assert.equal(f.call().argv[f.call().argv.indexOf('-c') + 1], 'model_reasoning_effort=xhigh');
 });
 
-test('--resume continues the saved thread without restating the sandbox', (t) => {
+test('--resume continues the saved thread and pins workspace-write on the resumed run', (t) => {
   const f = fixture(t);
-  const r = f.ask(['--effort', 'medium', '--resume', THREAD]);
-  assert.equal(r.status, 0, r.stderr);
-  const doc = JSON.parse(r.stdout);
-  assert.deepEqual(doc.build, { execution: 'native', completed: true });
-  assert.equal(doc.threadId, THREAD);
-  const { argv } = f.call();
-  const out = argv[argv.indexOf('-o') + 1];
-  assert.deepEqual(argv, ['exec', 'resume', THREAD, '--skip-git-repo-check', '-m', SOL, '-c', 'model_reasoning_effort=medium',
-    '--json', '-o', out, PREAMBLE + '\n' + BRIEF]);
+  for (const effort of ['medium', 'high', '']) {
+    const r = f.ask(['--effort', effort, '--resume', THREAD]);
+    assert.equal(r.status, 0, r.stderr);
+    const doc = JSON.parse(r.stdout);
+    assert.deepEqual(doc.build, { execution: 'native', completed: true });
+    assert.equal(doc.threadId, THREAD);
+    const { argv, stdinIsDevNull } = f.call();
+    assert.equal(stdinIsDevNull, true);
+    const out = argv[argv.indexOf('-o') + 1];
+    assert.deepEqual(argv, ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', 'resume', THREAD, '-m', SOL,
+      ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), '--json', '-o', out, PREAMBLE + '\n' + BRIEF], `effort ${JSON.stringify(effort)}`);
+    assert.ok(!argv.some((a) => a.startsWith('model_reasoning_effort=') && !effort), 'no empty effort override on resume');
+  }
 });
 
 test('every unsuccessful run fails without a build record and says to inspect the worktree', (t) => {
@@ -175,12 +187,12 @@ test('every unsuccessful run fails without a build record and says to inspect th
 
 test('a missing or malformed thread id is reported as null, never passed through', (t) => {
   const f = fixture(t);
-  for (const kind of ['no-thread', 'bad-thread']) {
+  for (const kind of ['no-thread', 'bad-thread', 'name-thread']) {
     const r = f.ask(['--effort', 'medium'], { kind });
     assert.equal(r.status, 0, r.stderr);
     const doc = JSON.parse(r.stdout);
     assert.equal(doc.threadId, null, kind);
-    assert.ok(!r.stdout.includes('not a thread id'), kind);
+    assert.ok(!r.stdout.includes('not a thread id') && !r.stdout.includes('missing-thread'), kind);
   }
 });
 
@@ -229,6 +241,9 @@ test('refusals exit 64 before codex starts', (t) => {
     ['--resume without --build', ['--resume', THREAD], { build: false }, /--resume is only for --build/],
     ['--resume with an agy family', ['--resume', THREAD], { family: ['--family', 'neon'] }, /--resume continues a codex builder's thread; neon resolves to "gemini-[^"]+" \(agy\)/],
     ['--resume with a malformed id', ['--resume', 'bad id!'], {}, /--resume takes a codex thread id/],
+    ['--resume with a thread name', ['--resume', 'missing-thread'], {}, /--resume takes a codex thread id/],
+    ['--resume with a truncated id', ['--resume', THREAD.slice(0, 13)], {}, /--resume takes a codex thread id/],
+    ['--resume with an id that has an extra group', ['--resume', `${THREAD}-0000`], {}, /--resume takes a codex thread id/],
     ['--resume with no value', ['--resume'], {}, /--resume needs a value/],
     ['--resume twice', ['--resume', THREAD, '--resume', THREAD], {}, /--resume given twice/],
     ['a claude family', [], { family: ['--family', 'fable'] }, /--build runs the agy or codex builder; fable resolves to "claude-[^"]+" \(claude\)/],

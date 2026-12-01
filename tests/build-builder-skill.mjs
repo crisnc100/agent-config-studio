@@ -44,7 +44,9 @@ function fixture({ command = '/bin/bash', options = ['-e'] } = {}) {
     fs.writeFileSync(path.join(bin, tool), `#!${process.execPath}
 const fs = require('node:fs');
 const [,, ...args] = process.argv;
-fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({tool:${JSON.stringify(tool)}, args, author:process.env.REVIEW_AUTHOR}) + '\\n');
+const promptFile = args.includes('--prompt-file') ? args[args.indexOf('--prompt-file') + 1] : null;
+const prompt = ${JSON.stringify(tool)} === 'ask-model' && promptFile ? fs.readFileSync(promptFile, 'utf8') : undefined;
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({tool:${JSON.stringify(tool)}, args, author:process.env.REVIEW_AUTHOR, prompt}) + '\\n');
 if (${JSON.stringify(tool)} === 'model-id') {
   const responses = JSON.parse(process.env.MODEL_ID_FIXTURES || '{}');
   if (Object.hasOwn(responses, args[0])) {
@@ -154,9 +156,14 @@ for (const harness of ['codex', 'claude']) {
       ['unfinished phase resume', resumeDispatch, session],
       ['fix', cliDispatch],
     ]) {
+      fs.rmSync(path.join(f.work, 'result.md'), { force: true });
       const result = dispatch(body, extra);
       assert.equal(result.status, 0, `${label}: ${result.stderr}`);
+      if (cli === 'ask-model') {
+        assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.work, 'result.md'), 'utf8')).build, { execution: 'native', completed: true }, label);
+      }
     }
+    assert.deepEqual(f.calls('codex'), [], 'codex is never called directly');
     assert.deepEqual(picks(f), [['--pick', 'builder', '--json']]);
     const workerCalls = f.calls(cli);
     assert.equal(workerCalls.length, 4);
@@ -164,12 +171,9 @@ for (const harness of ['codex', 'claude']) {
       assert.equal(flag(args, '--effort'), effort);
       assert.equal(args.includes('phase-worker-id'), index === 2);
       if (cli === 'ask-model') {
-        assert.equal(flag(args, '--family'), family);
-        assert.equal(flag(args, '--prompt-file'), f.brief);
-        assert.equal(flag(args, '--cwd'), f.work);
-        assert.ok(args.includes('--build'));
-        assert.equal(args.includes('--resume'), index === 2);
-        if (index === 2) assert.equal(flag(args, '--resume'), 'phase-worker-id');
+        assert.deepEqual(args, ['--family', family, '--build', '--cwd', f.work, '--effort', effort, '--prompt-file', f.brief,
+          ...(index === 2 ? ['--resume', 'phase-worker-id'] : []), '--json']);
+        assert.equal(workerCalls[index].prompt, 'Check the brief with spaces.\nSecond line.');
       } else {
         assert.equal(flag(args, '--model'), models[family]);
         assert.ok(args.includes('Check the brief with spaces.\nSecond line.'));
@@ -205,16 +209,24 @@ for (const harness of ['codex', 'claude']) {
         assert.equal(owner.effort, '');
 
         const dispatch = `${prepare}\n${restore}\n${availability}\n`;
+        const result = path.join(f.work, 'result.md');
+        const checkpoint = () => {
+          const doc = JSON.parse(fs.readFileSync(result, 'utf8'));
+          fs.rmSync(result);
+          return doc.build;
+        };
         const fresh = f.run(dispatch + cliDispatch, { BUILDER_RECORD: record });
+        const freshBuild = checkpoint();
         const resumed = f.run(dispatch + resumeDispatch, { BUILDER_RECORD: record, ...session });
         assert.deepEqual([fresh.status, resumed.status], [0, 0], `fresh: ${fresh.stderr}resume: ${resumed.stderr}`);
+        assert.deepEqual([freshBuild, checkpoint()], [{ execution: 'native', completed: true }, { execution: 'native', completed: true }]);
 
         const head = ['--family', family, '--build', '--cwd', f.work, '--effort', '', '--prompt-file', f.brief];
         assert.deepEqual(f.calls('ask-model').map(({ args }) => args), [
           [...head, '--json'],
           [...head, '--resume', session.THREAD_ID, '--json'],
         ]);
-        assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.work, 'result.md'), 'utf8')).build, { execution: 'native', completed: true });
+        assert.deepEqual(f.calls('ask-model').map(({ prompt }) => prompt), ['Check the brief with spaces.\nSecond line.', 'Check the brief with spaces.\nSecond line.']);
         assert.deepEqual(f.calls('codex'), []);
         assert.deepEqual(picks(f), [['--pick', 'builder', '--json']]);
       });
@@ -251,6 +263,7 @@ for (const harness of ['codex', 'claude']) {
       }
       assert.deepEqual(picks(f), cases.map(() => ['--pick', 'builder', '--json']));
       assert.deepEqual(f.calls(cli), []);
+      assert.deepEqual(f.calls('codex'), []);
       assert.deepEqual(f.calls('review.cjs'), []);
     });
 
@@ -280,6 +293,7 @@ for (const harness of ['codex', 'claude']) {
         ['--roles', '--json'], [family], ['--effort', family, '--role', 'builder', '--no-alt'],
       ]);
       assert.deepEqual(f.calls(cli), []);
+      assert.deepEqual(f.calls('codex'), []);
       assert.deepEqual(f.calls('review.cjs'), []);
     });
 
@@ -296,6 +310,7 @@ for (const harness of ['codex', 'claude']) {
       }
       assert.deepEqual(f.calls('model-id').map(({ args }) => args), [['--roles', '--json'], ['--roles', '--json']]);
       assert.deepEqual(f.calls(cli), []);
+      assert.deepEqual(f.calls('codex'), []);
       assert.deepEqual(f.calls('review.cjs'), []);
     });
   }
@@ -318,6 +333,10 @@ for (const harness of ['codex', 'claude']) {
     assert.equal(resumed.status, 0, resumed.stderr);
     const args = f.calls(cli)[0].args;
     assert.equal(flag(args, '--effort'), 'medium');
+    if (cli === 'ask-model') {
+      assert.deepEqual(args, ['--family', family, '--build', '--cwd', f.work, '--effort', 'medium', '--prompt-file', f.brief, '--json']);
+    }
+    assert.deepEqual(f.calls('codex'), []);
     assert.equal(f.calls('review.cjs')[0].author, family);
 
     const alt = f.run(`${prepare}\n${restore}\n${availability}\n${cliDispatch}`, { NAMED_BUILDER: 'terra' });
@@ -327,6 +346,7 @@ for (const harness of ['codex', 'claude']) {
       ['--roles', '--json'], [family], ['--roles', '--json'], [family], ['--roles', '--json'],
     ]);
     assert.equal(f.calls(cli).length, 1, 'an alt is never dispatched');
+    assert.deepEqual(f.calls('codex'), []);
   });
 
   test(`${harness}: a reloaded record must match the lineup and current registry before dispatch or review`, () => {
@@ -349,6 +369,7 @@ for (const harness of ['codex', 'claude']) {
     }
     assert.deepEqual(picks(f), [], 'invalid saved records do not cause a fresh pick');
     assert.deepEqual(f.calls(cli), []);
+    assert.deepEqual(f.calls('codex'), []);
     assert.deepEqual(f.calls('review.cjs'), []);
   });
 
@@ -364,6 +385,7 @@ for (const harness of ['codex', 'claude']) {
     assert.equal(paused.status, 2);
     assert.match(paused.stderr, /automatic builder is paused/);
     assert.deepEqual(f.calls(cli), []);
+    assert.deepEqual(f.calls('codex'), []);
     assert.deepEqual(picks(f), [['--pick', 'builder', '--json']], 'pause stops this dispatch before any replacement pick');
 
     const reviewed = f.run(`${prepare}\n${restore}\n${review}`, { BUILDER_RECORD: record });
@@ -430,6 +452,7 @@ for (const harness of ['codex', 'claude']) {
     assert.match(stale.stderr, /acs install-model-id/);
     assert.deepEqual(picks(f), [['--pick', 'builder', '--json']]);
     assert.deepEqual(f.calls(cli), []);
+    assert.deepEqual(f.calls('codex'), []);
   });
 
   test(`${harness}: Neon uses the canonical worktree, saved effort and explicit family`, () => {
@@ -442,6 +465,7 @@ for (const harness of ['codex', 'claude']) {
     assert.equal(result.status, 0, result.stderr);
     const [call] = f.calls('ask-model');
     assert.deepEqual(call.args, ['--family', 'neon', '--build', '--cwd', f.work, '--effort', '', '--prompt-file', f.brief, '--json']);
+    assert.deepEqual(f.calls('codex'), []);
     assert.equal(f.calls('review.cjs')[0].author, 'neon');
     assert.match(skill, /served\.verified: false/);
   });
