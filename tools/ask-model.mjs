@@ -112,8 +112,9 @@ const VALUE_FLAGS = { '--role': 'role', '--family': 'family', '--effort': 'effor
 // the one command written in it; whether agy matches a rule exactly or as a prefix is unverified. So the set leaves out
 // what would chain, redirect, expand or glob a command, and the parentheses that would end the rule early.
 const ALLOW_COMMAND_RE = /^[A-Za-z0-9 _\-.\/:=@,+"']+$/;
-// A codex thread id goes on codex's command line, so it is held to the UUID-like shape codex prints.
-const THREAD_ID_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,127}$/;
+// A codex thread id is a UUID. codex takes any other --resume value as a thread name and starts a new thread when
+// none matches, so only a UUID is passed on or reported.
+const THREAD_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ALLOW_COMMAND_MAX = 16;
 const ALLOW_COMMAND_LENGTH = 512;
 
@@ -618,9 +619,9 @@ function argvFor(vendor, { id, effort, prompt, cwd, mode, mcpOff = [], schema = 
   if (vendor === 'codex' && mode === 'build') {
     if (!resultFile) throw new Error('a codex build needs a result file for the call');
     if (resume !== null && !THREAD_ID_RE.test(resume)) throw new Error('--resume takes a codex thread id');
-    // A resumed session keeps the sandbox it started with; `codex exec resume` takes no --sandbox.
-    const start = resume === null ? ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write'] : ['exec', 'resume', resume, '--skip-git-repo-check'];
-    return [...start, '-m', id, ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), ...mcpOff, '--json', '-o', resultFile, prompt];
+    // codex rebuilds a resumed session's permissions from this invocation's config, so the sandbox is pinned on resume
+    // too; `resume` takes no --sandbox of its own, so it goes on `exec` before the subcommand.
+    return ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', ...(resume === null ? [] : ['resume', resume]), '-m', id, ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), ...mcpOff, '--json', '-o', resultFile, prompt];
   }
   if (vendor === 'codex') {
     const min = mode === 'min-tools' ? [...CODEX_TOOL_FEATURES.flatMap((f) => ['--disable', f]), '-c', 'web_search="disabled"'] : [];
@@ -1158,7 +1159,7 @@ function parse(argv) {
   }
   if (o.resume !== undefined) {
     if (!o.build) return { error: '--resume is only for --build' };
-    if (!THREAD_ID_RE.test(o.resume)) return { error: `--resume takes a codex thread id (letters, digits and -), not ${JSON.stringify(o.resume)}` };
+    if (!THREAD_ID_RE.test(o.resume)) return { error: `--resume takes a codex thread id (a UUID), not ${JSON.stringify(o.resume)}` };
   }
   if (o.build) {
     if (o.cwd === undefined) return { error: '--build requires an explicit --cwd at the canonical Git worktree root' };

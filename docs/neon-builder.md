@@ -74,10 +74,10 @@ codex exec --skip-git-repo-check --sandbox workspace-write -m <id> [-c model_rea
 
 from `--cwd`, with stdin from `/dev/null`, the same prompt preamble, the MCP servers switched off as for every codex call, and the same process-group cancellation as an agy build. The `--cwd` checks above apply; the agy version and token checks do not.
 
-- `--resume <thread-id>` runs `codex exec resume <thread-id> …` instead, for a callback within a phase. The resumed session keeps its sandbox. It is codex-only and `--build`-only; anything else exits 64.
+- `--resume <thread-id>` runs `codex exec --skip-git-repo-check --sandbox workspace-write resume <thread-id> …` instead, for a callback within a phase. codex rebuilds a resumed session's permissions from the current invocation, so the sandbox is pinned again on every resume. The id must be a UUID, as codex prints it: codex takes any other value as a thread name and starts a new thread when none matches. It is codex-only and `--build`-only; anything else exits 64.
 - `--allow-command` exits 64 with a codex family: codex's `workspace-write` sandbox decides what commands may do.
 - Success needs codex to exit 0, its stream to report `turn.completed` with no `turn.failed`, and a non-empty last message. It then exits 0 with `build: { execution: "native", completed: true }`, `served: { verified: false }` (codex does not report the model that answered) and the last message as `answer`. Anything else, including cancellation, exits 4 with `answer: null`, no `build`, and an error that says to inspect the worktree.
-- `threadId` carries the thread id from codex's `thread.started` event, on success and failure, or `null` when the stream gave none in the expected shape.
+- `threadId` carries the thread id from codex's `thread.started` event, on success and failure, or `null` when the stream gave no UUID there.
 - A command codex reports as `declined` is listed in `denied` by item type only. It does not fail the build by itself.
 - Under `workspace-write`, codex may be unable to commit in a linked Git worktree, whose Git folder lies outside the writable root. Read `git status` and the log after every call.
 
