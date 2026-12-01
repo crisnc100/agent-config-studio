@@ -1,0 +1,17 @@
+{"rows":[
+{"behavior":"ask-model --build runs codex families (fresh, resume, refusals, result shape)","files":["tools/ask-model.mjs"],"docs":[
+{"path":"docs/neon-builder.md","claims":[
+{"claim":"--build accepts agy or codex families; other vendors exit 64","at":"tools/ask-model.mjs:2032"},
+{"claim":"codex argv: exec --skip-git-repo-check --sandbox workspace-write, -m, optional effort, --json -o result file, brief","at":"tools/ask-model.mjs:628"},
+{"claim":"--resume runs exec ... resume <id> with the sandbox pinned; lowercase UUID only; codex- and build-only, else exit 64","at":"tools/ask-model.mjs:1164"},
+{"claim":"a resume reporting another thread or none fails exit 4","at":"tools/ask-model.mjs:2218"},
+{"claim":"--allow-command with a codex family exits 64","at":"tools/ask-model.mjs:2034"},
+{"claim":"success needs exit 0, turn.completed, no turn.failed, non-empty last message; then build native completed, served unverified","at":"tools/ask-model.mjs:2226"},
+{"claim":"threadId from thread.started or null","at":"tools/ask-model.mjs:1998"},
+{"claim":"declined commands listed in denied by item type, not failing the build","at":"tools/ask-model.mjs:2001"},
+{"claim":"missing codex CLI exits 3 before it runs","at":"tools/ask-model.mjs:2075"}]},
+{"path":"README.md","claims":[
+{"claim":"--build runs agy or codex under workspace-write; --allow-command agy-only, --resume codex-only","at":"tools/ask-model.mjs:2034"}]}]},
+{"behavior":"build skill dispatches codex builders through ask-model --build","files":["tests/ask-model-build-codex.mjs","tests/build-builder-skill.mjs"],"none":"the skill is an instruction file the writer cannot edit; its text was read against tools/ask-model.mjs:2204-2226 and matches"},
+{"behavior":"test and suite updates for codex builds","files":["tests/SUITE","tests/ask-model-allow-command.mjs","tests/ask-model-build.mjs"],"none":"tests only; no doc describes them"}
+]}
