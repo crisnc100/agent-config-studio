@@ -121,12 +121,26 @@ The file's header spells out the format.
   is refused with exit 2. Each file's output is held in a temp file and
   printed whole, in run order, so the log reads like a serial run. `serial`
   files run (and print) first, one at a time: each asserts a wall-clock
-  window or changes what files beside it check (the real home). They go
-  first because a wall-clock file run after the shared files missed its
+  window or contends on something shared, and the `serial` mark names it.
+  They go first because a wall-clock file run after the shared files missed its
   window on macOS. A failure starts no new file, lets the running ones finish
   and print, names the files not run, and exits with the code of the first
   failing file in list order.
   `verify.sh` does not use it.
+- A group run gives each test file its own fresh, empty `HOME`, with
+  `CODEX_HOME`, `GROK_HOME`, `CLAUDE_CONFIG_DIR`, `ZDOTDIR` and `WT_HOME`
+  unset. A file that leaves anything in its `HOME` fails, named, with what it
+  left. The runner also snapshots the real home before and after and prints
+  differences as a "real-home note (not attributable to a test)"; notes, and
+  errors while observing, never fail the run, so a group run can pass while
+  other programs write to the real home. `--local` (what `verify.sh` runs)
+  and a test file run directly keep the inherited `HOME`; `verify.sh` checks
+  the real home itself and fails on a difference. Guard `j` in
+  `tests/guards.mjs` fails code that finds the home through the passwd
+  database (`userInfo().homedir`, `getpwuid`), which would bypass the
+  per-file `HOME`. To run the offline group as CI does:
+  `ACS_SUITE=offline node tests/run.mjs offline --jobs 4`; without
+  `ACS_SUITE`, `tests/phase1.mjs` runs live.
 - CI (`.github/workflows/ci.yml`) shows five checks. `syntax`; `guards` (the
   `guards` group); `offline` (the `offline` group with `--jobs 4`, on Node
   20.0.0, the declared minimum, with `ACS_SUITE=offline`, then the `packs`
