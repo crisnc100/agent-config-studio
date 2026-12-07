@@ -1,0 +1,11 @@
+{"rows":[
+{"behavior":"Builder pick refreshes a missing or over-an-hour-old usage snapshot before applying the reserve, and reports usageRefresh in its JSON; a failed refresh leaves the pick unchanged","files":["lib/roles.js","bin/model-id.mjs"],"docs":[{"path":"README.md","claims":[
+{"claim":"A missing or over-an-hour-old snapshot is refreshed by the picker itself","at":"lib/roles.js:685"},
+{"claim":"The one-hour age limit","at":"lib/roles.js:520"},
+{"claim":"Refresh is capped at about 20 seconds","at":"bin/model-id.mjs:46"},
+{"claim":"usageRefresh is reported in the pick JSON, and on failure carries the reason","at":"lib/roles.js:688"},
+{"claim":"On failure the pick proceeds without applying the reserve (snapshot stays stale, builderUsage reports unknown)","at":"lib/roles.js:569"}]}]},
+{"behavior":"acs install-model-id records the source checkout in usage-source.json so the installed resolver can find bin/usage.mjs","files":["bin/model-id.mjs"],"docs":[{"path":"README.md","claims":[
+{"claim":"The installed resolver refreshes usage through the checkout install-model-id was run from","at":"bin/model-id.mjs:105"},
+{"claim":"The installed resolver reads the recorded checkout","at":"bin/model-id.mjs:273"}]}]}
+]}

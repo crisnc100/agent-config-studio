@@ -668,7 +668,11 @@ model profiles and uses the first eligible member if there is no confident
 choice. A new frontend visual design preference can select an eligible
 family when the build explicitly calls for new visual direction. The
 optional cached-usage check skips a family with a current limit or less
-remaining usage than the configured reserve. Families checked under **Skip in
+remaining usage than the configured reserve. When the saved usage snapshot is
+missing or over an hour old, the picker refreshes it itself (up to about 20
+seconds) and reports `usageRefresh` in its JSON; if the refresh fails, the
+pick goes ahead without applying the reserve and `usageRefresh` says why.
+Families checked under **Skip in
 automatic picks** are saved with the role and skipped by every strategy,
 together with any per-call `--exclude` flags, while `--role builder` and
 `model-id <family>` still resolve them by name.
@@ -681,6 +685,9 @@ named builder in the lineup takes precedence. The picker also accepts
 eligible, it exits with the reasons. `model-id --role builder` still reports
 the first unpaused family in the configured order. Run `acs install-model-id`
 and `acs packs update build` to use the current resolver and build skills.
+The installed resolver refreshes usage through the checkout you ran
+`acs install-model-id` from, so run it from the trunk, not a worktree you will
+remove.
 Saving builder selection settings is refused while the installed `model-id`
 is older than this ACS, because it would stop working with them. Describe
 preserves saved builder settings when its proposal omits them.

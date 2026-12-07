@@ -41,6 +41,9 @@ import {
 } from '../lib/models.js';
 
 const args = process.argv.slice(2);
+const SELF_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const USAGE_SOURCE_FILE = path.join(SELF_ROOT, 'usage-source.json');
+const USAGE_REFRESH_TIMEOUT_MS = 20_000;
 /** The whole interface, said when a role flag is misused (the bare usage line below stays as it was). */
 const FULL_USAGE = 'usage: model-id <family|raw-id> | --table | --json | --lint [paths] | --sidecars | --install | --role <name> [--json] | --flavor <family> [--json] | --roles [--json] | --effort <family> [--role <role>[,<role>…]] [--no-alt] [--json]';
 const PICK_USAGE = 'usage: model-id --pick builder --json [--design] [--exclude <family>]… [--task-file <path>]';
@@ -94,6 +97,13 @@ async function install() {
   put('lib/models.js', fs.readFileSync(path.join(src, 'lib', 'models.js')));
   put('models.default.json', fs.readFileSync(DEFAULTS_PATH));
   put('package.json', '{ "type": "module", "private": true }\n');
+  // Record the source checkout so the installed resolver can still locate bin/usage.mjs without copying lib/usage/*.
+  // Re-running --install from the installed resolver itself keeps the recorded checkout intact.
+  const hasUsageCli = (() => { try { return fs.statSync(path.join(src, 'bin', 'usage.mjs')).isFile(); } catch { return false; } })();
+  const realSrc = fs.realpathSync(src);
+  const realResolver = (() => { try { return fs.realpathSync(resolver); } catch { return path.resolve(resolver); } })();
+  if (hasUsageCli) put('usage-source.json', `${JSON.stringify({ checkout: realSrc }, null, 2)}\n`);
+  else if (realSrc !== realResolver) fs.rmSync(path.join(resolver, 'usage-source.json'), { force: true });
 
   const launcher = path.join(studio, 'bin', 'model-id');
   const entry = path.join(resolver, 'bin', 'model-id.mjs');
@@ -255,6 +265,52 @@ function chooseWithJev(file, profiles, escape) {
   catch { return { error: 'Jev returned invalid JSON' }; }
 }
 
+function usageRefreshTimeoutMs() {
+  const raw = Number(process.env.MODEL_ID_USAGE_REFRESH_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw > 0 && raw <= USAGE_REFRESH_TIMEOUT_MS ? Math.floor(raw) : USAGE_REFRESH_TIMEOUT_MS;
+}
+
+function findUsageReader() {
+  const local = path.join(SELF_ROOT, 'bin', 'usage.mjs');
+  try { if (fs.statSync(local).isFile()) return { cli: local }; } catch {}
+  let raw;
+  try { raw = fs.readFileSync(USAGE_SOURCE_FILE, 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT') return { error: 'no usage reader checkout is recorded for this installed resolver — run: acs install-model-id' };
+    return { error: `could not read recorded usage reader checkout (${e.message})` };
+  }
+  let checkout;
+  try { checkout = JSON.parse(raw)?.checkout; } catch {
+    return { error: 'recorded usage reader checkout metadata is not valid JSON — run: acs install-model-id' };
+  }
+  if (typeof checkout !== 'string' || !path.isAbsolute(checkout) || path.resolve(checkout) !== checkout) {
+    return { error: 'recorded usage reader checkout path is invalid — run: acs install-model-id' };
+  }
+  const cli = path.join(checkout, 'bin', 'usage.mjs');
+  let st;
+  try { st = fs.statSync(cli); } catch {
+    return { error: `usage reader not found at ${cli} (the recorded checkout may have moved or been removed — run: acs install-model-id)` };
+  }
+  if (!st.isFile()) return { error: `usage reader at ${cli} is not a file — run: acs install-model-id` };
+  return { cli };
+}
+
+function refreshUsageSnapshot() {
+  const found = findUsageReader();
+  if (found.error) return { error: found.error };
+  const usageCli = found.cli;
+  const timeout = usageRefreshTimeoutMs();
+  const result = spawnSync(process.execPath, [usageCli, '--json'], {
+    stdio: 'ignore', timeout, killSignal: 'SIGKILL',
+  });
+  if (result.error?.code === 'ETIMEDOUT') {
+    const label = timeout >= 1000 ? `${Math.round(timeout / 1000)}s` : `${timeout}ms`;
+    return { error: `the usage reader timed out after ${label}` };
+  }
+  if (result.error) return { error: `the usage reader could not start (${result.error.message})` };
+  if (result.status !== 0) return { error: `the usage reader exited ${result.status ?? result.signal}` };
+  return { error: null };
+}
+
 function pickCli(argv, R) {
   const die = (why) => {
     process.stderr.write(`model-id: ${why}\n`);
@@ -279,7 +335,11 @@ function pickCli(argv, R) {
   if (!json) die('--pick builder requires --json');
   if (R.missing) die(R.missing);
   if (typeof R.pickBuilder !== 'function') die('this resolver has no builder picker — run: acs install-model-id');
-  const result = R.pickBuilder({ design, exclude, choose: (profiles) => chooseWithJev(taskFile, profiles, R.BUILDER_PICK_ESCAPE) });
+  const result = R.pickBuilder({
+    design, exclude,
+    choose: (profiles) => chooseWithJev(taskFile, profiles, R.BUILDER_PICK_ESCAPE),
+    refreshUsage: refreshUsageSnapshot,
+  });
   process.stdout.write(JSON.stringify(result, null, 2) + '\n');
   if (result.pauseError) process.stderr.write(`model-id: ${result.pauseError} — nothing is paused until it is fixed\n`);
   if (result.error) die(result.error);

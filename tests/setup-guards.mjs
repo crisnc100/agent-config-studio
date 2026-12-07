@@ -93,6 +93,7 @@ console.log('setup guards\n');
   // the bytes, and the usage CLI child's credential readers (a separate
   // process by design). Anything new fails until it is routed or listed.
   const taskSummaryRead = ['fs.readSync(fd, buffer)', 'the task picker CLI reads up to 4096 bytes from the regular summary file named explicitly by its caller, only when configured Jev needs a decision'];
+  const usageSourceRead = ["fs.readFileSync(USAGE_SOURCE_FILE, 'utf8')", 'the installed resolver reads its own usage-source.json written by --install to locate the checkout bin/usage.mjs'];
   const ALLOW = {
     'lib/agent.js': [
       ['fs.readSync(fd, chunk, 0, length, call.offset)', 'the review watcher\'s incremental transcript tail (a byte offset per file, so a long transcript is never read twice); the descriptor gets openUserFile\'s checks (a regular file, one link, not a credential) and only cleaned, length-capped step lines reach the pane log'],
@@ -188,6 +189,7 @@ console.log('setup guards\n');
     ],
     'bin/model-id': [
       taskSummaryRead,
+      usageSourceRead,
       ['fs.readFileSync(rolesSrc)', 'this checkout\'s lib/roles.js, copied out by --install'],
       ['fs.readFileSync(rolesDefaults)', 'this checkout\'s lib/roles.default.json, copied out by --install'],
       ["fs.readFileSync(path.join(src, 'bin', 'model-id.mjs'))", 'this checkout\'s resolver script, copied out by --install'],
@@ -197,6 +199,7 @@ console.log('setup guards\n');
     // The same file: bin/model-id is a symlink to it (Node 20.0 loads ESM only by extension).
     'bin/model-id.mjs': [
       taskSummaryRead,
+      usageSourceRead,
       ['fs.readFileSync(rolesSrc)', 'this checkout\'s lib/roles.js, copied out by --install'],
       ['fs.readFileSync(rolesDefaults)', 'this checkout\'s lib/roles.default.json, copied out by --install'],
       ["fs.readFileSync(path.join(src, 'bin', 'model-id.mjs'))", 'this checkout\'s resolver script, copied out by --install'],
@@ -279,6 +282,12 @@ console.log('setup guards\n');
     ['Jev: a different binary from PATH', modelId, origModelId, t => t.replace("path.join(dir, 'jev')", "path.join(dir, 'codex')")],
     ['Jev: task content appended to argv', modelId, origModelId, t => t.replace("['--json-out', '--timeout', '4']", "['--json-out', '--timeout', '4', summary]")],
     ['Jev: a second spawn outside the chooser', modelId, origModelId, t => t + "\nconst another = () => spawnSync('jev', []);\n"],
+    ['usage refresh: a PATH binary instead of process.execPath', modelId, origModelId, t => t.replace("spawnSync(process.execPath, [usageCli, '--json']", "spawnSync('node', [usageCli, '--json']")],
+    ['usage refresh: an extra flag in argv', modelId, origModelId, t => t.replace("[usageCli, '--json']", "[usageCli, '--json', '--extra']")],
+    ['usage refresh: stdio opened instead of ignored', modelId, origModelId, t => t.replace("stdio: 'ignore', timeout, killSignal: 'SIGKILL'", "stdio: 'pipe', timeout, killSignal: 'SIGKILL'")],
+    ['usage refresh: SIGKILL removed', modelId, origModelId, t => t.replace("stdio: 'ignore', timeout, killSignal: 'SIGKILL'", "stdio: 'ignore', timeout")],
+    ['usage refresh: a different script than usage.mjs', modelId, origModelId, t => t.replace("path.join(checkout, 'bin', 'usage.mjs')", "path.join(checkout, 'bin', 'other.mjs')")],
+    ['usage refresh: SELF_ROOT pointed at process.cwd()', modelId, origModelId, t => t.replace('const SELF_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));', 'const SELF_ROOT = process.cwd();')],
     ['agent: a harness binary', agent, origAgent, t => t.replace("spawnSync('cmux',", "spawnSync('codex',")],
     ['agent: another literal executable', agent, origAgent, t => t.replace("spawnSync('cmux',", "spawnSync('git',")],
     ['agent: a caller-supplied executable', agent, origAgent, t => t.replace("spawnSync('cmux',", "spawnSync(process.env.AGENT_BINARY,")],
