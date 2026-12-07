@@ -5,9 +5,11 @@ import path from 'node:path';
 import { Duplex } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
-import { createApp } from '../server.js';
-import { detectHarnesses, HARNESSES } from '../lib/harness.js';
-import { removeOnExit } from './fixtures/cleanup.mjs';
+import { removeOnExit, tempDir } from './fixtures/cleanup.mjs';
+
+process.env.HOME = fs.realpathSync(tempDir('acs-phase2a-home-'));
+const { createApp } = await import('../server.js');
+const { detectHarnesses, HARNESSES } = await import('../lib/harness.js');
 
 const ROOT = path.dirname(fileURLToPath(new URL('.', import.meta.url)));
 

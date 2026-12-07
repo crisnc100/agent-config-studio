@@ -26,6 +26,14 @@
  * tests. So is a malformed list or a listed file that is missing, before any
  * file runs.
  *
+ * Group runs (`<group>`) give each child its own empty decoy HOME (and unset
+ * CODEX_HOME, GROK_HOME, CLAUDE_CONFIG_DIR, ZDOTDIR, WT_HOME) so outside
+ * writers in the real home cannot break the run while any test that writes to
+ * its home still fails by name. The runner snapshots the real home before and
+ * after a group run and prints any differences as notes without failing.
+ * `--local` leaves HOME alone so verify.sh and tests that need the real home
+ * behave as before.
+ *
  * Node 20.0.0 runs this in CI: no API newer than that.
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -33,10 +41,106 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compareRealHomes, snapshotRealHomes } from './real-home.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const LANES = ['local', 'manual', 'helper'];
 const GROUP = /^[a-z0-9][a-z0-9-]*$/;
+const HOME_OVERRIDE_VARS = ['CODEX_HOME', 'GROK_HOME', 'CLAUDE_CONFIG_DIR', 'ZDOTDIR', 'WT_HOME'];
+
+const activeDecoys = new Set();
+function removeDecoy(dir) {
+  if (!dir) return;
+  activeDecoys.delete(dir);
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+}
+function sweepDecoys() {
+  for (const dir of [...activeDecoys]) removeDecoy(dir);
+}
+let signalExitInstalled = false;
+function installSignalExit() {
+  if (signalExitInstalled) return;
+  signalExitInstalled = true;
+  for (const [sig, n] of [['SIGINT', 2], ['SIGTERM', 15]]) {
+    process.on(sig, () => process.exit(128 + n));
+  }
+}
+
+let sweepInstalled = false;
+function ensureSweepInstalled() {
+  if (sweepInstalled) return;
+  sweepInstalled = true;
+  process.on('exit', sweepDecoys);
+  installSignalExit();
+}
+
+function createDecoyHome() {
+  ensureSweepInstalled();
+  const raw = fs.mkdtempSync(path.join(os.tmpdir(), 'acs-decoy-home-'));
+  let dir = raw;
+  try { dir = fs.realpathSync(raw); } catch {}
+  activeDecoys.add(dir);
+  return dir;
+}
+
+function childEnv(decoy) {
+  const env = { ...process.env, HOME: decoy };
+  for (const k of HOME_OVERRIDE_VARS) delete env[k];
+  return env;
+}
+
+/** Relative paths left in a decoy HOME: files, links, empty dirs, and unreadable entries. */
+function listDecoyLeaks(root, limit = 20) {
+  const found = [];
+  let total = 0;
+  const walk = (dir, prefix) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+    catch (e) {
+      total++;
+      if (found.length < limit) found.push(prefix ? `${prefix}/ (${e.code || 'unreadable'})` : `(decoy HOME unreadable: ${e.code || e.message})`);
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    if (prefix && entries.length === 0) {
+      total++;
+      if (found.length < limit) found.push(`${prefix}/`);
+      return;
+    }
+    for (const d of entries) {
+      const rel = prefix ? `${prefix}/${d.name}` : d.name;
+      if (d.isDirectory()) {
+        if (d.name === '.git') {
+          total++;
+          if (found.length < limit) found.push(`${rel}/`);
+        } else {
+          walk(path.join(dir, d.name), rel);
+        }
+      } else {
+        total++;
+        if (found.length < limit) found.push(rel);
+      }
+    }
+  };
+  walk(root, '');
+  return { found, total };
+}
+
+function formatLeaks({ found, total }) {
+  return total > found.length
+    ? `${found.join(', ')} (+${total - found.length} more)`
+    : found.join(', ');
+}
+
+function reportRealHomeNotes(before) {
+  if (!before) return;
+  const { content, names, notes } = compareRealHomes(before, snapshotRealHomes());
+  const diffs = [...content, ...names, ...notes];
+  if (!diffs.length) return;
+  console.log('\n=== real-home note (not attributable to a test; each file ran in its own decoy HOME):');
+  for (const d of diffs.slice(0, 20)) console.log(`  note ${d}`);
+  if (diffs.length > 20) console.log(`  note ... and ${diffs.length - 20} more`);
+}
 
 /**
  * Each entry: { file, line, groups, ciOnly, serial, lane, reason }. lane is 'ci' for
@@ -136,21 +240,40 @@ async function main(argv) {
   }
 
   const label = pick === '--local' ? 'local' : pick;
-  if (jobs > 1) return runSideBySide(chosen, jobs, root, label);
+  const isolated = pick !== '--local';
+  const realBefore = isolated ? snapshotRealHomes() : null;
+  if (jobs > 1) return runSideBySide(chosen, jobs, root, label, { isolated, realBefore });
   const start = performance.now();
   for (const [i, e] of chosen.entries()) {
     console.log(`\n=== ${e.file} (${i + 1}/${chosen.length})`);
+    const decoy = isolated ? createDecoyHome() : null;
     const t0 = performance.now();
-    const r = spawnSync(process.execPath, [path.join(root, e.file)], { cwd: root, stdio: 'inherit' });
+    let r, leaks;
+    try {
+      const opts = { cwd: root, stdio: 'inherit' };
+      if (decoy) opts.env = childEnv(decoy);
+      r = spawnSync(process.execPath, [path.join(root, e.file)], opts);
+      leaks = decoy && !r.error ? listDecoyLeaks(decoy) : { found: [], total: 0 };
+    } finally {
+      removeDecoy(decoy);
+    }
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     if (r.error) refuse(`could not start ${e.file}: ${r.error.message}`);
     const code = exitCode(r.status, r.signal);
-    if (code !== 0) {
-      console.log(`=== FAIL ${e.file}: exit ${r.status ?? r.signal} after ${secs}s; ${chosen.length - i - 1} file(s) not run`);
-      process.exit(code);
+    if (code !== 0 || leaks.total > 0) {
+      const why = code !== 0 && leaks.total > 0
+        ? `exit ${r.status ?? r.signal} after ${secs}s; wrote to decoy HOME: ${formatLeaks(leaks)}`
+        : code !== 0
+          ? `exit ${r.status ?? r.signal} after ${secs}s`
+          : `wrote to decoy HOME after ${secs}s: ${formatLeaks(leaks)}`;
+      console.log(`=== FAIL ${e.file}: ${why}; ${chosen.length - i - 1} file(s) not run`);
+      reportRealHomeNotes(realBefore);
+      process.exitCode = code || 1;
+      return;
     }
     console.log(`=== ok   ${e.file}: ${secs}s`);
   }
+  reportRealHomeNotes(realBefore);
   console.log(`\n=== ${label}: ${chosen.length} file(s) passed in ${((performance.now() - start) / 1000).toFixed(1)}s`);
 }
 
@@ -160,11 +283,11 @@ function deferred() {
   return { promise, resolve };
 }
 
-async function runSideBySide(chosen, jobs, root, label) {
+async function runSideBySide(chosen, jobs, root, label, { isolated = false, realBefore = null } = {}) {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acs-run-'));
   const sweep = () => { try { fs.rmSync(outDir, { recursive: true, force: true }); } catch {} };
   process.on('exit', sweep);
-  for (const [sig, n] of [['SIGINT', 2], ['SIGTERM', 15]]) process.on(sig, () => process.exit(128 + n));
+  installSignalExit();
 
   const position = new Map(chosen.map((e, i) => [e, i + 1]));
   const shared = chosen.filter((e) => !e.serial);
@@ -182,12 +305,25 @@ async function runSideBySide(chosen, jobs, root, label) {
     const e = order[k];
     const log = path.join(outDir, `${k}.log`);
     const fd = fs.openSync(log, 'w');
+    const decoy = isolated ? createDecoyHome() : null;
     const t0 = performance.now();
     return new Promise((resolve) => {
-      const done = (r) => { const secs = (performance.now() - t0) / 1000; fileSecs += secs; resolve({ e, log, secs, ...r }); };
+      let settled = false;
+      const done = (r) => {
+        if (settled) return;
+        settled = true;
+        let leaks = { found: [], total: 0 };
+        try { if (decoy && !r.error) leaks = listDecoyLeaks(decoy); }
+        finally { removeDecoy(decoy); }
+        const secs = (performance.now() - t0) / 1000;
+        fileSecs += secs;
+        resolve({ e, log, secs, leaks, ...r });
+      };
       let child;
       try {
-        child = spawn(process.execPath, [path.join(root, e.file)], { cwd: root, stdio: ['ignore', fd, fd] });
+        const opts = { cwd: root, stdio: ['ignore', fd, fd] };
+        if (decoy) opts.env = childEnv(decoy);
+        child = spawn(process.execPath, [path.join(root, e.file)], opts);
       } catch (err) {
         done({ error: err });
         return;
@@ -205,7 +341,7 @@ async function runSideBySide(chosen, jobs, root, label) {
       while (!stopped && next < to) {
         const k = next++;
         const r = await runOne(k);
-        if (r.error || exitCode(r.status, r.signal) !== 0) stopped = true;
+        if (r.error || exitCode(r.status, r.signal) !== 0 || r.leaks.total > 0) stopped = true;
         slots[k].resolve(r);
       }
     };
@@ -230,9 +366,15 @@ async function runSideBySide(chosen, jobs, root, label) {
       if (r.error) {
         console.log(`=== FAIL ${r.e.file}: could not start: ${r.error.message}`);
         failures.push({ e: r.e, code: 2 });
-      } else if (exitCode(r.status, r.signal) !== 0) {
-        console.log(`=== FAIL ${r.e.file}: exit ${r.status ?? r.signal} after ${secs}s`);
-        failures.push({ e: r.e, code: exitCode(r.status, r.signal) });
+      } else if (exitCode(r.status, r.signal) !== 0 || r.leaks.total > 0) {
+        const code = exitCode(r.status, r.signal);
+        const why = code !== 0 && r.leaks.total > 0
+          ? `exit ${r.status ?? r.signal} after ${secs}s; wrote to decoy HOME: ${formatLeaks(r.leaks)}`
+          : code !== 0
+            ? `exit ${r.status ?? r.signal} after ${secs}s`
+            : `wrote to decoy HOME after ${secs}s: ${formatLeaks(r.leaks)}`;
+        console.log(`=== FAIL ${r.e.file}: ${why}`);
+        failures.push({ e: r.e, code: code || 1 });
       } else console.log(`=== ok   ${r.e.file}: ${secs}s`);
     }
   })();
@@ -247,10 +389,12 @@ async function runSideBySide(chosen, jobs, root, label) {
   if (failures.length) {
     const first = failures.sort((a, b) => position.get(a.e) - position.get(b.e))[0];
     if (notRun.length) console.log(`\n=== ${notRun.length} file(s) not run: ${notRun.join(', ')}`);
+    reportRealHomeNotes(realBefore);
     console.log(`=== ${label}: failed after ${wall}s; first failing file in list order: ${first.e.file} (exit ${first.code})`);
     process.exitCode = first.code;
     return;
   }
+  reportRealHomeNotes(realBefore);
   console.log(`\n=== ${label}: ${chosen.length} file(s) passed in ${wall}s (--jobs ${jobs}, ${alone.length} serial; ${fileSecs.toFixed(1)}s of file time)`);
 }
 

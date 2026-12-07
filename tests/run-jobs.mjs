@@ -48,16 +48,16 @@ ${extra}
 setTimeout(() => { console.log('${name}: out 2'); log('end'); process.exit(${code}); }, ${ms});
 `;
 
-function run(suite, files, args) {
+function run(suite, files, args, extraEnv = {}) {
   const root = tree({ 'tests/SUITE': suite, ...files });
   const log = path.join(root, 'log.txt');
-  const r = spawnSync(process.execPath, [RUNNER, '--root', root, ...args], { encoding: 'utf8', env: { ...process.env, SUITE_LOG: log }, maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync(process.execPath, [RUNNER, '--root', root, ...args], { encoding: 'utf8', env: { ...process.env, SUITE_LOG: log, ...extraEnv }, maxBuffer: 64 * 1024 * 1024 });
   const t = {};
   for (const l of (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '').split('\n').filter(Boolean)) {
     const [name, what, ms] = l.split(' ');
     (t[name] ||= {})[what] = Number(ms);
   }
-  return { status: r.status, out: r.stdout + r.stderr, stdout: r.stdout, t, started: Object.keys(t) };
+  return { root, status: r.status, out: r.stdout + r.stderr, stdout: r.stdout, t, started: Object.keys(t) };
 }
 const overlap = (a, b) => a.start < b.end && b.start < a.end;
 /** The runner's lines for one file: its header through its ok/FAIL line. */
@@ -215,6 +215,76 @@ async function liveRun(args) {
 for (const args of [['g'], ['g', '--jobs', '1']]) {
   const r = await liveRun(args);
   ok(`node tests/run.mjs ${args.join(' ')}: a file's output reaches stdout while it runs`, r.code === 0 && /w: released/.test(r.out), `${r.code}\n${r.out}`);
+}
+
+console.log('\nrun.mjs decoy HOME: negative control and isolation');
+{
+  const homeLog = path.join(tempDir('acs-decoy-check-'), 'homes.txt');
+  const recordHome = (tag) => `fs.appendFileSync(process.env.HOME_LOG, '${tag} ' + process.env.HOME + '\\n');`;
+  const leakNested = `${recordHome('leaker')} fs.mkdirSync(process.env.HOME + '/.agent-config-studio', { recursive: true }); fs.writeFileSync(process.env.HOME + '/.agent-config-studio/leak.txt', 'oops');`;
+  const suite = ['tests/leaker.mjs ci:g', 'tests/after.mjs ci:g', ''].join('\n');
+  const r = run(suite, { 'tests/leaker.mjs': FILE('leaker', { extra: leakNested }), 'tests/after.mjs': FILE('after') }, ['g'], { HOME_LOG: homeLog });
+  const leakerHome = fs.readFileSync(homeLog, 'utf8').trim().split(' ').slice(1).join(' ');
+  ok('a fixture that writes into $HOME turns a serial group run red, naming the file and path', r.status === 1
+    && /=== FAIL tests\/leaker\.mjs: wrote to decoy HOME after [\d.]+s: \.agent-config-studio\/leak\.txt/.test(r.out)
+    && !r.t.after && /1 file\(s\) not run/.test(r.out), `${r.status}\n${r.out}`);
+  ok('the decoy HOME is removed after the leaking file exits', Boolean(leakerHome) && !fs.existsSync(leakerHome), leakerHome);
+}
+{
+  const homeLog = path.join(tempDir('acs-decoy-check-'), 'homes.txt');
+  const recordHome = (tag) => `fs.appendFileSync(process.env.HOME_LOG, '${tag} ' + process.env.HOME + '\\n');`;
+  const leakFile = `${recordHome('leaker')} fs.writeFileSync(process.env.HOME + '/.leaked', 'x');`;
+  const suite = ['tests/clean.mjs ci:g', 'tests/leaker.mjs ci:g', 'tests/after.mjs ci:g', ''].join('\n');
+  const r = run(suite, {
+    'tests/clean.mjs': FILE('clean', { ms: 300, extra: recordHome('clean') }),
+    'tests/leaker.mjs': FILE('leaker', { extra: leakFile }),
+    'tests/after.mjs': FILE('after'),
+  }, ['g', '--jobs', '2'], { HOME_LOG: homeLog });
+  const homes = Object.fromEntries(fs.readFileSync(homeLog, 'utf8').trim().split('\n').map((l) => {
+    const i = l.indexOf(' ');
+    return [l.slice(0, i), l.slice(i + 1)];
+  }));
+  ok('under --jobs N, a fixture that writes into $HOME turns the run red, naming the file and path', r.status === 1
+    && /=== ok {3}tests\/clean\.mjs:/.test(r.out)
+    && /=== FAIL tests\/leaker\.mjs: wrote to decoy HOME after [\d.]+s: \.leaked/.test(r.out)
+    && /first failing file in list order: tests\/leaker\.mjs \(exit 1\)/.test(r.out), `${r.status}\n${r.out}`);
+  ok('each file gets its own decoy HOME and both are removed after exit', Boolean(homes.clean) && Boolean(homes.leaker)
+    && homes.clean !== homes.leaker && !fs.existsSync(homes.clean) && !fs.existsSync(homes.leaker), JSON.stringify(homes));
+}
+{
+  const suite = 'tests/dirleak.mjs ci:g\n';
+  const r = run(suite, {
+    'tests/dirleak.mjs': FILE('dirleak', { extra: `fs.mkdirSync(process.env.HOME + '/.empty-dir');` }),
+  }, ['g']);
+  ok('an empty directory left in the decoy HOME also turns the run red', r.status === 1
+    && /=== FAIL tests\/dirleak\.mjs: wrote to decoy HOME after [\d.]+s: \.empty-dir\//.test(r.out), `${r.status}\n${r.out}`);
+}
+{
+  const checkIsolation = `
+    const vars = ['CODEX_HOME', 'GROK_HOME', 'CLAUDE_CONFIG_DIR', 'ZDOTDIR', 'WT_HOME'];
+    const left = vars.filter((k) => process.env[k] !== undefined);
+    if (left.length) { console.error('vars kept:', left.join(',')); process.exit(11); }
+    if (process.env.HOME === process.env.PARENT_HOME) { console.error('HOME not isolated'); process.exit(12); }
+    if (fs.readdirSync(process.env.HOME).length !== 0) { console.error('HOME not empty'); process.exit(13); }
+  `;
+  const env = {
+    PARENT_HOME: process.env.HOME,
+    CODEX_HOME: '/tmp/fake-codex',
+    GROK_HOME: '/tmp/fake-grok',
+    CLAUDE_CONFIG_DIR: '/tmp/fake-claude',
+    ZDOTDIR: '/tmp/fake-zsh',
+    WT_HOME: '/tmp/fake-wt',
+  };
+  for (const args of [['g'], ['g', '--jobs', '2']]) {
+    const r = run('tests/iso.mjs ci:g\n', { 'tests/iso.mjs': FILE('iso', { extra: checkIsolation }) }, args, env);
+    ok(`node tests/run.mjs ${args.join(' ')}: fresh empty decoy HOME with override vars unset`, r.status === 0, `${r.status}\n${r.out}`);
+  }
+}
+{
+  const fakeHome = fs.realpathSync(tempDir('acs-local-home-'));
+  const checkLocal = `if (process.env.HOME !== process.env.EXPECT_HOME) { console.error('HOME changed:', process.env.HOME); process.exit(14); }`;
+  const r = run('tests/loc.mjs local # needs home\n', { 'tests/loc.mjs': FILE('loc', { extra: checkLocal }) }, ['--local'], { HOME: fakeHome, EXPECT_HOME: fakeHome });
+  ok('node tests/run.mjs --local leaves HOME unchanged', r.status === 0, `${r.status}\n${r.out}`);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

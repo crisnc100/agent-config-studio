@@ -2,13 +2,27 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {
+import { tempDir } from './fixtures/cleanup.mjs';
+
+// Every write this suite makes must land in a temp dir. Capture the inherited
+// accounts.json first, then point HOME at a temp dir so any CLI spawned during
+// the run (such as codex creating ~/.codex/tmp) stays out of the caller's HOME.
+const REAL_ACCOUNTS = path.join(os.homedir(), '.agent-config-studio', 'accounts.json');
+const realAccountsBefore = (() => {
+  try { return fs.readFileSync(REAL_ACCOUNTS, 'utf8'); } catch { return null; }
+})();
+
+const tmp = tempDir('acs-seats-');
+const procHome = path.join(tmp, 'proc-home');
+fs.mkdirSync(procHome, { recursive: true });
+process.env.HOME = procHome;
+
+const {
   VENDORS, slugify, validateSeat, loadSeats, saveSeats, addSeat, removeSeat,
   detectSeats, readSeat, snapshot, createSeat, createCodexHome, uniqueSeatId, seatHomeRoot,
   moveSeatToPrivateHome,
-  shellQuote, renderSnapshot, writeSnapshot, snapshotPath, snapshot as takeSnapshot,
-} from '../lib/usage/seats.js';
-import { tempDir } from './fixtures/cleanup.mjs';
+  shellQuote, renderSnapshot, writeSnapshot, snapshotPath, snapshot: takeSnapshot,
+} = await import('../lib/usage/seats.js');
 
 let pass = 0, fail = 0;
 const ok = (name, cond, detail = '') => {
@@ -16,7 +30,6 @@ const ok = (name, cond, detail = '') => {
   else { fail++; console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ''}`); }
 };
 
-const tmp = tempDir('acs-seats-');
 const reg = () => path.join(fs.mkdtempSync(path.join(tmp, 'r-')), 'seats.json');
 const codexSeat = (id, home) => ({ id, vendor: 'codex', label: id, home: home || path.join(tmp, id) });
 
@@ -52,15 +65,6 @@ function recentRollout(home, { usedPercent = 61, windowMinutes = 10080, agoMs = 
 }
 
 console.log('\nusage/seats');
-
-// Every write this suite makes must land in a temp dir. The account-state file
-// had no such guard and a `snapshot({ seats: [] })` here pruned the user's real
-// one — a snapshot of seats that are not the registry's must never persist as
-// if they were.
-const REAL_ACCOUNTS = path.join(os.homedir(), '.agent-config-studio', 'accounts.json');
-const realAccountsBefore = (() => {
-  try { return fs.readFileSync(REAL_ACCOUNTS, 'utf8'); } catch { return null; }
-})();
 
 // --- slugs & validation ------------------------------------------------------
 ok('slugify normalises', slugify('Codex — Work Account!') === 'codex-work-account', slugify('Codex — Work Account!'));
