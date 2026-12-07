@@ -9,10 +9,12 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { agyModelsPath, detect, readCatalogs } from '../lib/models-catalog.js';
-import { createModelsState } from '../lib/models-panel.js';
-import { shapeModels } from '../lib/usage/gemini.js';
 import { tempDir, track } from './fixtures/cleanup.mjs';
+
+process.env.HOME = fs.realpathSync(tempDir('acs-models-agy-proc-'));
+const { agyModelsPath, detect, readCatalogs } = await import('../lib/models-catalog.js');
+const { createModelsState } = await import('../lib/models-panel.js');
+const { shapeModels } = await import('../lib/usage/gemini.js');
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');

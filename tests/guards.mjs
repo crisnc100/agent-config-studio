@@ -79,6 +79,12 @@ const WHY = {
     'Do not delete this guard to "cache" or "repair" a catalog — ACS reads',
     'them and never writes them.',
   ].join(' '),
+  j: [
+    'Group runs isolate each test file in its own decoy HOME by setting $HOME.',
+    'Code that resolves the home directory via userInfo().homedir or getpwuid',
+    'bypasses $HOME and reaches the real home directly, defeating the decoy.',
+    'Use os.homedir() / $HOME instead. os.userInfo().username is allowed.',
+  ].join(' '),
 };
 
 const WRITEISH = new Set([
@@ -1256,6 +1262,201 @@ function guardWorkerImports() {
          hits.join('\n') || 'ok', 'Only the user CLI may start watchable workers. The studio server and its transitive imports must never load lib/agent.js.');
 }
 
+/**
+ * Guard j — no file in server.js or lib/, bin/, tools/, packs/, public/, tests/
+ * resolves home via userInfo().homedir or getpwuid (root-level scripts such as
+ * verify.sh are outside this scan).
+ *
+ * Group runs give each test file a decoy HOME via $HOME. Reading the home
+ * directory from the passwd database bypasses $HOME and reaches the real home.
+ * os.userInfo().username is allowed (lib/usage/claude.js, tools/ask-model.mjs).
+ */
+const HOMEDIR_DIRS = ['lib', 'bin', 'tools', 'packs', 'public', 'tests'];
+const HOMEDIR_SKIP_DIRS = new Set(['node_modules', '.git']);
+const HOMEDIR_JS_RE = /\.[cm]?js$/;
+const HOMEDIR_SCRIPT_RE = /\.(sh|zsh|bash|py|rb|pl)$/;
+
+function hasShebang(abs) {
+  let fd;
+  try {
+    fd = fs.openSync(abs, 'r');
+    const buf = Buffer.alloc(2);
+    return fs.readSync(fd, buf, 0, 2, 0) === 2 && buf[0] === 0x23 && buf[1] === 0x21;
+  } catch { return false; }
+  finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
+}
+
+function listHomedirTargets() {
+  const out = [SERVER];
+  const walk = (dir) => {
+    let entries;
+    try { entries = fs.readdirSync(dir); } catch { return; }
+    for (const name of entries) {
+      const abs = path.join(dir, name);
+      const st = fs.lstatSync(abs);
+      if (st.isSymbolicLink()) continue;
+      const r = rel(abs);
+      if (st.isDirectory()) {
+        if (HOMEDIR_SKIP_DIRS.has(name) || r === path.join('public', 'vendor')) continue;
+        walk(abs);
+      } else if (st.isFile()) {
+        if (HOMEDIR_JS_RE.test(name) || HOMEDIR_SCRIPT_RE.test(name) || (!name.includes('.') && hasShebang(abs))) {
+          out.push(abs);
+        }
+      }
+    }
+  };
+  for (const d of HOMEDIR_DIRS) walk(path.join(ROOT, d));
+  return out;
+}
+
+function closingParen(src, openIdx) {
+  let depth = 0;
+  for (let i = openIdx; i < src.length; i++) {
+    const c = src[i];
+    if (c === '(') depth++;
+    else if (c === ')') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function scanTextHomedir(text, file, detail, existingHits = []) {
+  const hits = [];
+  const add = (index, msg) => {
+    const line = lineAt(text, index);
+    if (!existingHits.some((h) => h.startsWith(`${file}:${line} `))
+        && !hits.some((h) => h.startsWith(`${file}:${line} `))) {
+      hits.push(`${file}:${line} ${msg}`);
+    }
+  };
+  for (const m of text.matchAll(/\bgetpwuid\b/g)) {
+    add(m.index, `references getpwuid${detail}`);
+  }
+  for (const re of [
+    /\buserInfo\s*\([^)]*\)\s*(?:\?\.|\.)\s*homedir\b/g,
+    /\buserInfo\s*\([^)]*\)\s*(?:\?\.)?\[\s*\\?['"`]homedir\\?['"`]\s*\]/g,
+    /\{[^}]*\bhomedir\b[^}]*\}\s*=[^;\n]*\buserInfo\s*\(/g,
+  ]) {
+    for (const m of text.matchAll(re)) {
+      add(m.index, `references userInfo().homedir${detail}`);
+    }
+  }
+  // Catch userInfo() stored in a variable and then read via .homedir, ['homedir'],
+  // or destructuring, including inside node -e strings and shell scripts.
+  // Exclude `.homedir(` so os.homedir() beside os.userInfo().username still passes.
+  const call = /\buserInfo\s*\(/.exec(text);
+  if (call) {
+    const offset = call.index + call[0].length;
+    const tail = text.slice(offset);
+    for (const re of [
+      /(?:\?\.|\.)\s*homedir\b(?!\s*\()/g,
+      /(?:\?\.)?\[\s*\\?['"`]homedir\\?['"`]\s*\]/g,
+      /\{[^}]*\bhomedir\b[^}]*\}\s*=(?!\s*(?:await\s+)?(?:require|import)\s*\()/g,
+    ]) {
+      for (const m of tail.matchAll(re)) {
+        add(offset + m.index, `accesses homedir after userInfo()${detail}`);
+      }
+    }
+  }
+  return hits;
+}
+
+function scanHomedirBypass(src, file, { isJs = true, skipLiterals = false } = {}) {
+  const hits = [];
+  if (isJs) {
+    const { code, kept } = tokenizeJs(src);
+    for (const m of code.matchAll(/\bgetpwuid\b/g)) {
+      hits.push(`${file}:${lineAt(code, m.index)} uses getpwuid`);
+    }
+    for (const m of code.matchAll(/\buserInfo\b/g)) {
+      const idx = m.index;
+      const before = code.slice(Math.max(0, idx - 120), idx);
+      const afterName = code.slice(idx + m[0].length);
+      if (/\bimport\s*\{[^}]*$/.test(before) && !/^\s*as\b/.test(afterName)) continue;
+      const callMatch = /^\s*\(/.exec(afterName);
+      if (!callMatch) {
+        hits.push(`${file}:${lineAt(code, idx)} references userInfo without immediate .username access`);
+        continue;
+      }
+      const openIdx = idx + m[0].length + callMatch[0].length - 1;
+      const closeIdx = closingParen(code, openIdx);
+      const after = closeIdx === -1 ? '' : code.slice(closeIdx + 1);
+      if (/^\s*(?:\?\.|\.)\s*username\b/.test(after)) continue;
+      if (/(?:const|let|var)\s*\{\s*username(?:\s*:\s*[A-Za-z_$][\w$]*)?\s*\}\s*=\s*(?:[A-Za-z_$][\w$.]*\??\.)?$/.test(before)) continue;
+      hits.push(`${file}:${lineAt(code, idx)} calls userInfo() for something other than .username`);
+    }
+    if (!skipLiterals) {
+      hits.push(...scanTextHomedir(kept, file, ' in a literal', hits));
+    }
+  } else {
+    const stripped = src.split('\n').map((line) => (line.trimStart().startsWith('#') ? '' : line)).join('\n');
+    hits.push(...scanTextHomedir(stripped, file, ''));
+  }
+  return hits;
+}
+
+function guardJ() {
+  const planted = [
+    ['const h = os.userInfo().homedir;', true, true],
+    ['const h = userInfo()?.homedir;', true, true],
+    ["const h = os.userInfo()['homedir'];", true, true],
+    ['const { homedir } = os.userInfo();', true, true],
+    ['const u = os.userInfo(); const h = u.homedir;', true, true],
+    ['const fn = os.userInfo; fn().homedir;', true, true],
+    ['import { userInfo as ui } from "node:os"; ui().homedir;', true, true],
+    ['getpwuid(process.getuid());', true, true],
+    ["execFileSync('python3', ['-c', 'import pwd; print(pwd.getpwuid(0).pw_dir)']);", true, true],
+    ["execFileSync('node', ['-e', 'console.log(os.userInfo().homedir)']);", true, true],
+    ['execFileSync(\'node\', [\'-e\', \'const u=require("node:os").userInfo(); console.log(u.homedir)\']);', true, true],
+    ['execFileSync(\'node\', [\'-e\', \'const u=require("node:os").userInfo(); console.log(u["homedir"])\']);', true, true],
+    ['execFileSync(\'node\', [\'-e\', \'const u=require("node:os").userInfo(); const { homedir } = u; console.log(homedir)\']);', true, true],
+    ['execFileSync(\'node\', [\'-e\', \'const { homedir } = require("node:os").userInfo(); console.log(homedir)\']);', true, true],
+    ['python3 -c "import pwd; print(pwd.getpwuid(0).pw_dir)"', false, true],
+    ['node -e \'const u = require("node:os").userInfo(); console.log(u.homedir)\'', false, true],
+    ['node -e \'\nconst u = require("node:os").userInfo();\nconst { homedir } = u;\nconsole.log(homedir);\n\'', false, true],
+    ['const u = os.userInfo().username;', true, false],
+    ['const u = userInfo()?.username;', true, false],
+    ['import { userInfo } from "node:os"; const u = userInfo().username;', true, false],
+    ['const { username } = os.userInfo();', true, false],
+    ['const u = os.userInfo().username; const h = os.homedir();', true, false],
+    ['execFileSync(\'node\', [\'-e\', \'const u=require("node:os").userInfo(); console.log(u.username)\']);', true, false],
+    ['node -e \'const u = require("node:os").userInfo(); console.log(u.username)\'', false, false],
+    ['// os.userInfo().homedir and getpwuid in a comment', true, false],
+    ['# getpwuid in a shell comment', false, false],
+  ];
+  const selfFails = [];
+  for (const [sample, isJs, wantHit] of planted) {
+    const got = scanHomedirBypass(sample, '<planted>', { isJs }).length > 0;
+    if (got !== wantHit) selfFails.push(`planted (${wantHit ? 'must catch' : 'must allow'}): ${sample}`);
+  }
+  assert(selfFails.length === 0, 'guard j: homedir-bypass detector catches planted bypasses and allows .username',
+         selfFails.join('\n') || 'ok', WHY.j);
+
+  const hits = [];
+  const scanned = new Set();
+  for (const abs of listHomedirTargets()) {
+    const r = rel(abs);
+    const buf = fs.readFileSync(abs);
+    if (buf.includes(0)) continue;
+    scanned.add(r);
+    const isJs = HOMEDIR_JS_RE.test(r);
+    hits.push(...scanHomedirBypass(buf.toString('utf8'), r, { isJs, skipLiterals: r === 'tests/guards.mjs' }));
+  }
+  for (const expected of ['lib/usage/claude.js', 'bin/acs', 'server.js']) {
+    if (!scanned.has(expected)) hits.push(`guard j did not scan ${expected}`);
+  }
+  for (const d of HOMEDIR_DIRS) {
+    if (fs.existsSync(path.join(ROOT, d)) && ![...scanned].some((f) => f.startsWith(`${d}${path.sep}`))) {
+      hits.push(`guard j scanned no files under ${d}/`);
+    }
+  }
+  assert(hits.length === 0, 'guard j: server.js and lib/bin/tools/packs/public/tests do not bypass $HOME via userInfo().homedir or getpwuid',
+         hits.join('\n') || 'ok', WHY.j);
+}
+
 async function main() {
   console.log('guards — static security properties this branch established\n');
   guardA();
@@ -1267,6 +1468,7 @@ async function main() {
   guardG();
   guardH();
   guardI();
+  guardJ();
   const harnesses = await guardCRuntime();
   await guardD(harnesses);
   console.log(`\n${passed} passed, ${failed} failed`);

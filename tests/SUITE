@@ -53,7 +53,7 @@ tests/usage-identity.mjs                              ci:offline
 tests/usage-processes.mjs                             ci:offline
 tests/usage-accounts.mjs                              ci:offline
 tests/usage-shell.mjs                                 ci:offline
-tests/usage-seats.mjs                                 ci:offline serial             # starts the real codex CLI when one is on PATH, which creates ~/.codex/tmp under the real HOME when absent; real-home checks running beside it fail when that appears
+tests/usage-seats.mjs                                 ci:offline
 tests/usage-routes.mjs                                ci:offline
 # Refresh coalesces into one child and says when it did not refresh (temp HOME).
 tests/usage-refresh.mjs                               ci:offline
@@ -79,7 +79,7 @@ tests/skills.mjs                                      ci:offline
 tests/phase1.mjs                                      ci:offline
 # Assist containment, fail-closed: fake CLIs, a real server, temp HOME.
 tests/assist-containment.mjs                          ci:offline serial             # wall clock: a fake CLI's grandchild writes 1.5 s after a bad init; under load the group kill lands after it
-tests/phase2a.mjs                                     ci:offline serial             # writes ~/.agent-config-studio/history (git init, baseline commit) into the real home when absent, via GET /api/registry with the real HOME; real-home checks in files running beside it fail when it appears
+tests/phase2a.mjs                                     ci:offline
 tests/zip.mjs                                         local                         # cross-checks every archive with macOS ditto, which Linux lacks
 tests/export.mjs                                      ci:offline
 tests/skill-usage.mjs                                 local                         # reads the real ~/.claude/projects at start (line 44); a CI runner has none
