@@ -7,7 +7,15 @@ import { fileURLToPath } from 'node:url';
 
 import { removeOnExit, tempDir } from './fixtures/cleanup.mjs';
 
-process.env.HOME = fs.realpathSync(tempDir('acs-phase2a-home-'));
+const tempHome = fs.realpathSync(tempDir('acs-phase2a-home-'));
+// Deterministic CLI fixtures inside tempHome/.local/bin so detectHarnesses()
+// exercises every harness row without reading or depending on the real home.
+const fakeBin = path.join(tempHome, '.local', 'bin');
+fs.mkdirSync(fakeBin, { recursive: true });
+for (const name of ['claude', 'grok']) {
+  fs.writeFileSync(path.join(fakeBin, name), `#!/bin/sh\necho "${name} 0.0.0-test"\n`, { mode: 0o755 });
+}
+process.env.HOME = tempHome;
 const { createApp } = await import('../server.js');
 const { detectHarnesses, HARNESSES } = await import('../lib/harness.js');
 
@@ -254,6 +262,8 @@ async function main() {
 
   await check('payload lists only currently detected harnesses', async () => {
     const live = await detectHarnesses();
+    const expected = Object.keys(HARNESSES).sort();
+    eq(JSON.stringify(live.map((h) => h.id).sort()), JSON.stringify(expected), 'detected fixture harness ids');
     const { streamTurn } = mockStreamTurn();
     const srv = await listen(createApp({ streamTurn }));
     try {
@@ -261,8 +271,7 @@ async function main() {
       eq(r.status, 200, 'registry status');
       assert(Array.isArray(r.json?.harnesses), 'missing harnesses array');
       const got = r.json.harnesses.map((h) => h.id).sort();
-      const want = live.map((h) => h.id).sort();
-      eq(JSON.stringify(got), JSON.stringify(want), 'harness ids');
+      eq(JSON.stringify(got), JSON.stringify(expected), 'harness ids');
       for (const h of r.json.harnesses) {
         assert(Object.hasOwn(HARNESSES, h.id), `payload includes unknown id ${h.id}`);
         assert(live.some((d) => d.id === h.id), `payload includes undetected ${h.id}`);
@@ -272,8 +281,8 @@ async function main() {
         eq(JSON.stringify(modelIds), JSON.stringify(descIds), `${h.id} models`);
         eq(h.defaultModel, desc.defaultModel, `${h.id} defaultModel`);
       }
-      if (live.some((h) => h.id === 'claude')) eq(r.json.defaultHarness, 'claude', 'defaultHarness');
-      assert(!r.json.harnesses.some((h) => h.id === 'codex') || live.some((d) => d.id === 'codex'),
+      eq(r.json.defaultHarness, 'claude', 'defaultHarness');
+      assert(!r.json.harnesses.some((h) => h.id === 'codex'),
         'codex appeared without being detected');
     } finally {
       await srv.close();

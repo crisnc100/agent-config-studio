@@ -132,14 +132,33 @@ function formatLeaks({ found, total }) {
     : found.join(', ');
 }
 
-function reportRealHomeNotes(before) {
-  if (!before) return;
-  const { content, names, notes } = compareRealHomes(before, snapshotRealHomes());
-  const diffs = [...content, ...names, ...notes];
+function observeRealHomes() {
+  try {
+    return { snap: snapshotRealHomes(), error: null };
+  } catch (e) {
+    return { snap: null, error: e };
+  }
+}
+
+function printRealHomeNotes(diffs) {
   if (!diffs.length) return;
   console.log('\n=== real-home note (not attributable to a test; each file ran in its own decoy HOME):');
   for (const d of diffs.slice(0, 20)) console.log(`  note ${d}`);
   if (diffs.length > 20) console.log(`  note ... and ${diffs.length - 20} more`);
+}
+
+function reportRealHomeNotes(before) {
+  if (!before) return;
+  if (before.error) {
+    printRealHomeNotes([`real-home observation skipped (before-snapshot error: ${before.error.code || before.error.message || before.error})`]);
+    return;
+  }
+  try {
+    const { content, names, notes } = compareRealHomes(before.snap, snapshotRealHomes());
+    printRealHomeNotes([...content, ...names, ...notes]);
+  } catch (e) {
+    printRealHomeNotes([`real-home observation incomplete (after-snapshot error: ${e.code || e.message || e})`]);
+  }
 }
 
 /**
@@ -241,7 +260,7 @@ async function main(argv) {
 
   const label = pick === '--local' ? 'local' : pick;
   const isolated = pick !== '--local';
-  const realBefore = isolated ? snapshotRealHomes() : null;
+  const realBefore = isolated ? observeRealHomes() : null;
   if (jobs > 1) return runSideBySide(chosen, jobs, root, label, { isolated, realBefore });
   const start = performance.now();
   for (const [i, e] of chosen.entries()) {

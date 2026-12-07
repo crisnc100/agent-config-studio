@@ -1209,7 +1209,9 @@ function guardWorkerImports() {
 }
 
 /**
- * Guard j — no source or test resolves home via userInfo().homedir or getpwuid.
+ * Guard j — no file in server.js or lib/, bin/, tools/, packs/, public/, tests/
+ * resolves home via userInfo().homedir or getpwuid (root-level scripts such as
+ * verify.sh are outside this scan).
  *
  * Group runs give each test file a decoy HOME via $HOME. Reading the home
  * directory from the passwd database bypasses $HOME and reaches the real home.
@@ -1267,6 +1269,47 @@ function closingParen(src, openIdx) {
   return -1;
 }
 
+function scanTextHomedir(text, file, detail, existingHits = []) {
+  const hits = [];
+  const add = (index, msg) => {
+    const line = lineAt(text, index);
+    if (!existingHits.some((h) => h.startsWith(`${file}:${line} `))
+        && !hits.some((h) => h.startsWith(`${file}:${line} `))) {
+      hits.push(`${file}:${line} ${msg}`);
+    }
+  };
+  for (const m of text.matchAll(/\bgetpwuid\b/g)) {
+    add(m.index, `references getpwuid${detail}`);
+  }
+  for (const re of [
+    /\buserInfo\s*\([^)]*\)\s*(?:\?\.|\.)\s*homedir\b/g,
+    /\buserInfo\s*\([^)]*\)\s*(?:\?\.)?\[\s*\\?['"`]homedir\\?['"`]\s*\]/g,
+    /\{[^}]*\bhomedir\b[^}]*\}\s*=[^;\n]*\buserInfo\s*\(/g,
+  ]) {
+    for (const m of text.matchAll(re)) {
+      add(m.index, `references userInfo().homedir${detail}`);
+    }
+  }
+  // Catch userInfo() stored in a variable and then read via .homedir, ['homedir'],
+  // or destructuring, including inside node -e strings and shell scripts.
+  // Exclude `.homedir(` so os.homedir() beside os.userInfo().username still passes.
+  const call = /\buserInfo\s*\(/.exec(text);
+  if (call) {
+    const offset = call.index + call[0].length;
+    const tail = text.slice(offset);
+    for (const re of [
+      /(?:\?\.|\.)\s*homedir\b(?!\s*\()/g,
+      /(?:\?\.)?\[\s*\\?['"`]homedir\\?['"`]\s*\]/g,
+      /\{[^}]*\bhomedir\b[^}]*\}\s*=(?!\s*(?:await\s+)?(?:require|import)\s*\()/g,
+    ]) {
+      for (const m of tail.matchAll(re)) {
+        add(offset + m.index, `accesses homedir after userInfo()${detail}`);
+      }
+    }
+  }
+  return hits;
+}
+
 function scanHomedirBypass(src, file, { isJs = true, skipLiterals = false } = {}) {
   const hits = [];
   if (isJs) {
@@ -1292,34 +1335,11 @@ function scanHomedirBypass(src, file, { isJs = true, skipLiterals = false } = {}
       hits.push(`${file}:${lineAt(code, idx)} calls userInfo() for something other than .username`);
     }
     if (!skipLiterals) {
-      for (const m of kept.matchAll(/\bgetpwuid\b/g)) {
-        const line = lineAt(kept, m.index);
-        if (!hits.some((h) => h.startsWith(`${file}:${line} `))) {
-          hits.push(`${file}:${line} references getpwuid in a literal`);
-        }
-      }
-      for (const re of [
-        /\buserInfo\s*\([^)]*\)\s*(?:\?\.|\.)\s*homedir\b/g,
-        /\buserInfo\s*\([^)]*\)\s*(?:\?\.)?\[\s*['"`]homedir['"`]\s*\]/g,
-        /\{[^}]*\bhomedir\b[^}]*\}\s*=\s*(?:[A-Za-z_$][\w$.]*\??\.)?userInfo\s*\(/g,
-      ]) {
-        for (const m of kept.matchAll(re)) {
-          const line = lineAt(kept, m.index);
-          if (!hits.some((h) => h.startsWith(`${file}:${line} `))) {
-            hits.push(`${file}:${line} references userInfo().homedir in a literal`);
-          }
-        }
-      }
+      hits.push(...scanTextHomedir(kept, file, ' in a literal', hits));
     }
   } else {
-    src.split('\n').forEach((line, i) => {
-      if (line.trimStart().startsWith('#')) return;
-      if (/\bgetpwuid\b/.test(line)) hits.push(`${file}:${i + 1} references getpwuid`);
-      if (/\buserInfo\s*\([^)]*\)\s*(?:\?\.|\.)\s*homedir\b/.test(line)
-          || /\buserInfo\s*\([^)]*\)\s*(?:\?\.)?\[\s*['"`]homedir['"`]\s*\]/.test(line)) {
-        hits.push(`${file}:${i + 1} references userInfo().homedir`);
-      }
-    });
+    const stripped = src.split('\n').map((line) => (line.trimStart().startsWith('#') ? '' : line)).join('\n');
+    hits.push(...scanTextHomedir(stripped, file, ''));
   }
   return hits;
 }
@@ -1336,11 +1356,20 @@ function guardJ() {
     ['getpwuid(process.getuid());', true, true],
     ["execFileSync('python3', ['-c', 'import pwd; print(pwd.getpwuid(0).pw_dir)']);", true, true],
     ["execFileSync('node', ['-e', 'console.log(os.userInfo().homedir)']);", true, true],
+    ['execFileSync(\'node\', [\'-e\', \'const u=require("node:os").userInfo(); console.log(u.homedir)\']);', true, true],
+    ['execFileSync(\'node\', [\'-e\', \'const u=require("node:os").userInfo(); console.log(u["homedir"])\']);', true, true],
+    ['execFileSync(\'node\', [\'-e\', \'const u=require("node:os").userInfo(); const { homedir } = u; console.log(homedir)\']);', true, true],
+    ['execFileSync(\'node\', [\'-e\', \'const { homedir } = require("node:os").userInfo(); console.log(homedir)\']);', true, true],
     ['python3 -c "import pwd; print(pwd.getpwuid(0).pw_dir)"', false, true],
+    ['node -e \'const u = require("node:os").userInfo(); console.log(u.homedir)\'', false, true],
+    ['node -e \'\nconst u = require("node:os").userInfo();\nconst { homedir } = u;\nconsole.log(homedir);\n\'', false, true],
     ['const u = os.userInfo().username;', true, false],
     ['const u = userInfo()?.username;', true, false],
     ['import { userInfo } from "node:os"; const u = userInfo().username;', true, false],
     ['const { username } = os.userInfo();', true, false],
+    ['const u = os.userInfo().username; const h = os.homedir();', true, false],
+    ['execFileSync(\'node\', [\'-e\', \'const u=require("node:os").userInfo(); console.log(u.username)\']);', true, false],
+    ['node -e \'const u = require("node:os").userInfo(); console.log(u.username)\'', false, false],
     ['// os.userInfo().homedir and getpwuid in a comment', true, false],
     ['# getpwuid in a shell comment', false, false],
   ];
@@ -1370,7 +1399,7 @@ function guardJ() {
       hits.push(`guard j scanned no files under ${d}/`);
     }
   }
-  assert(hits.length === 0, 'guard j: no source or test bypasses $HOME via userInfo().homedir or getpwuid',
+  assert(hits.length === 0, 'guard j: server.js and lib/bin/tools/packs/public/tests do not bypass $HOME via userInfo().homedir or getpwuid',
          hits.join('\n') || 'ok', WHY.j);
 }
 

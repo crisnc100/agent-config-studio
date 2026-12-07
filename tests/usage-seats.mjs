@@ -14,7 +14,16 @@ const realAccountsBefore = (() => {
 
 const tmp = tempDir('acs-seats-');
 const procHome = path.join(tmp, 'proc-home');
-fs.mkdirSync(procHome, { recursive: true });
+// Seed accounts.json inside procHome so any code path that writes to the
+// process default ~/.agent-config-studio/accounts.json (e.g. persistAccounts
+// forced on for caller-supplied seats) mutates this file and fails the check.
+const PROC_ACCOUNTS = path.join(procHome, '.agent-config-studio', 'accounts.json');
+const procAccountsBefore = JSON.stringify({
+  version: 1,
+  seats: { 'preexisting-seat': { fingerprint: '0123456789ab', since: 1700000000000 } },
+}, null, 2) + '\n';
+fs.mkdirSync(path.dirname(PROC_ACCOUNTS), { recursive: true });
+fs.writeFileSync(PROC_ACCOUNTS, procAccountsBefore);
 process.env.HOME = procHome;
 
 const {
@@ -619,7 +628,9 @@ ok('vendor list is the three harnesses and gemini', VENDORS.join(',') === 'claud
 
   await snapshot({ seats: [{ id: 'x', vendor: 'codex', label: 'X', home }],
                    snapshotFile: path.join(dir, 's.json') });
-  ok('an explicit seat list writes no account state at all', !fs.existsSync(acct));
+  ok('an explicit seat list writes no account state at all',
+     !fs.existsSync(acct) && fs.readFileSync(PROC_ACCOUNTS, 'utf8') === procAccountsBefore,
+     fs.existsSync(acct) ? 'wrote explicit accountsFile' : 'modified default accounts.json in procHome');
 
   await snapshot({ seats: [{ id: 'x', vendor: 'codex', label: 'X', home }],
                    snapshotFile: path.join(dir, 's.json'), accountsFile: acct });
@@ -791,6 +802,11 @@ function defaultGrokHomePath() {
   ok('...with its age', Number.isFinite(g?.readingAge));
 }
 
+{
+  const procAfter = (() => { try { return fs.readFileSync(PROC_ACCOUNTS, 'utf8'); } catch { return null; } })();
+  ok('the process-home accounts.json is byte-identical after this run', procAfter === procAccountsBefore,
+     procAfter === null ? 'it vanished' : 'it changed');
+}
 fs.rmSync(tmp, { recursive: true, force: true });
 {
   const after = (() => { try { return fs.readFileSync(REAL_ACCOUNTS, 'utf8'); } catch { return null; } })();

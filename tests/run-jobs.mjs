@@ -287,5 +287,58 @@ console.log('\nrun.mjs decoy HOME: negative control and isolation');
   ok('node tests/run.mjs --local leaves HOME unchanged', r.status === 0, `${r.status}\n${r.out}`);
 }
 
+console.log('\nrun.mjs real-home observation: errors stay notes and never change exit status');
+{
+  const fakeRealHome = fs.realpathSync(tempDir('acs-obs-home-'));
+  const flaky = path.join(fakeRealHome, '.agent-config-studio', 'flaky.tmp');
+  fs.mkdirSync(path.dirname(flaky), { recursive: true });
+  fs.writeFileSync(flaky, 'transient');
+  const faultScript = path.join(tempDir('acs-obs-fault-'), 'fault.cjs');
+  fs.writeFileSync(faultScript, `
+const fs = require('node:fs');
+const target = process.env.FAULT_FILE;
+const onCall = Number(process.env.FAULT_CALL || '2');
+let seen = 0;
+const orig = fs.readFileSync;
+fs.readFileSync = function patchedReadFileSync(p, ...rest) {
+  if (p === target && ++seen === onCall) {
+    const err = new Error('ENOENT: no such file or directory, open ' + p);
+    err.code = 'ENOENT';
+    throw err;
+  }
+  return orig.call(this, p, ...rest);
+};
+`);
+  const runWithFault = (files, args, faultCall) => {
+    const root = tree({ 'tests/SUITE': 'tests/a.mjs ci:g\n', ...files });
+    const log = path.join(root, 'log.txt');
+    const r = spawnSync(process.execPath, ['--require', faultScript, RUNNER, '--root', root, ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, HOME: fakeRealHome, SUITE_LOG: log, FAULT_FILE: flaky, FAULT_CALL: String(faultCall) },
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    return { status: r.status, out: r.stdout + r.stderr };
+  };
+
+  for (const args of [['g'], ['g', '--jobs', '2']]) {
+    const r = runWithFault({ 'tests/a.mjs': FILE('a') }, args, 2);
+    ok(`node tests/run.mjs ${args.join(' ')}: after-snapshot ENOENT stays a note and exits 0`,
+       r.status === 0 && /=== real-home note/.test(r.out) && /after-snapshot error: ENOENT/.test(r.out),
+       `${r.status}\n${r.out}`);
+  }
+  {
+    const r = runWithFault({ 'tests/a.mjs': FILE('a', { code: 7 }) }, ['g'], 2);
+    ok('after-snapshot ENOENT preserves a failing test exit code and still prints the note',
+       r.status === 7 && /=== real-home note/.test(r.out) && /after-snapshot error: ENOENT/.test(r.out),
+       `${r.status}\n${r.out}`);
+  }
+  {
+    const r = runWithFault({ 'tests/a.mjs': FILE('a') }, ['g'], 1);
+    ok('before-snapshot ENOENT stays a note and exits 0',
+       r.status === 0 && /=== real-home note/.test(r.out) && /before-snapshot error: ENOENT/.test(r.out),
+       `${r.status}\n${r.out}`);
+  }
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
