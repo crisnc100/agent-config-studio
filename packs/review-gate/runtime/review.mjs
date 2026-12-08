@@ -1676,7 +1676,8 @@ function gitBytes(argv, what) {
 }
 // { base, head, cap, text, sha, read: [[path, state at base, state at head]], unread: [[path, reason]], files, states }.
 // A state is "mode blob" as treeStates gives it, null for an absent file. scope: pathspecs from the top, or null.
-function buildSections(base, head, scope = null, cap = DIFF_CAP) {
+// first: paths (Set) sorted ahead of sectionRank so cited files fit before uncited ones when the cap binds.
+function buildSections(base, head, scope = null, cap = DIFF_CAP, first = null) {
   const range = `${base} ${head}${sliceSuffix(scope)}`
   const fields = nulNames(gitBytes([...RAW_DIFF, base, head, ...pathspec(scope)], `git diff --raw ${range}`), `git diff --raw ${range}`)
   const before = treeStates(base), after = treeStates(head), states = new Map()
@@ -1709,7 +1710,7 @@ function buildSections(base, head, scope = null, cap = DIFF_CAP) {
     // Content lines carry a +, - or space prefix, so only git itself can write this line.
     if (/^(?:Binary files .* differ|GIT binary patch)$/m.test(text)) return { path, why: unreadable }
     return { path, text }
-  }).sort((a, b) => sectionRank(a.path) - sectionRank(b.path) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+  }).sort((a, b) => (first?.has(a.path) ? 0 : 1) - (first?.has(b.path) ? 0 : 1) || sectionRank(a.path) - sectionRank(b.path) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
   const parts = [], read = [], unread = []
   let used = 0
   for (const { path, why, text } of sections) {
@@ -1740,7 +1741,7 @@ const diffBlock = (sections) => `${sections.text}${sections.unread.length
 const manifestOf = (sections, role) => ({ v: 1, role, base: sections.base, head: sections.head, read: sections.read, unread: sections.unread,
   promptSha256: sections.sha, cap: sections.cap })
 // buildSections over exactly these paths; none gives an empty block (no pathspec would mean the whole diff).
-const sectionsFor = (base, head, paths) => paths.length ? buildSections(base, head, paths.map((p) => `:(top,literal)${p}`))
+const sectionsFor = (base, head, paths, first = null) => paths.length ? buildSections(base, head, paths.map((p) => `:(top,literal)${p}`), DIFF_CAP, first)
   : { base, head, cap: DIFF_CAP, text: '', sha: sha256(''), read: [], unread: [], files: [], states: new Map() }
 // What the size cap left out, for the console and the report: null when every text section fit.
 function capNote(sections) {
@@ -3650,7 +3651,7 @@ function checkFixed(review, r, check, statuses) {
     }
     if (missing.length)
       throw new Error(`Fixed ${f.id}: the fix check did not read ${missing.join(', ')}; only a file whose change it read can show the fix, and a file too big ` +
-        'for its prompt stays unread. Dispute it (reject it with a REFUTED dispute) or have the operator waive it')
+        'for its prompt stays unread. Run a fresh review at the tip (code-review rule 8), which is handed this unclosed review\'s open findings, or have the operator waive it')
   }
 }
 // The exact paths a finding cites, as its quotes were checked: its main place and every instance. None for an unlocated,
@@ -4228,8 +4229,9 @@ async function fixCheck(id) {
   const inSlice = SLICE && new Set([...sliceFiles(original), ...filesBetween(base, head, SLICE)])
   const readBefore = new Set((original.manifest?.read || []).map((t) => JSON.stringify(t)))
   const unread = changesBetween(base, head).filter(([p, s0, s1]) => (!inSlice || inSlice.has(p)) && !coverageExempt(p) && !readBefore.has(tripleKey(p, s0, s1)))
-  const scope = [...new Set([...unread.map(([p]) => p), ...targets.flatMap((f) => findingPaths(original, f))])].sort()
-  const sections = sectionsFor(base, head, scope)
+  const cited = new Set(targets.flatMap((f) => findingPaths(original, f)))
+  const scope = [...new Set([...unread.map(([p]) => p), ...cited])].sort()
+  const sections = sectionsFor(base, head, scope, cited)
   // The fix diff only shows what moved; for a slice whose fix landed outside its paths, it shows the whole branch's.
   let fixScope = SLICE
   let fix = buildSections(original.head, head, fixScope, Math.max(DIFF_CAP - sections.text.length, 1))
@@ -4248,7 +4250,8 @@ async function fixCheck(id) {
     : hasFlag('--code-only') ? { required: false, status: 'not-asked', reason: 'code-only run' }
     : owed.length ? { required: true, why: `files no security pass read in their current state: ${listed(owed)}` }
     : { required: false, status: 'not-required', reason: 'no file the security pass owes changed since a security pass read it' }
-  const securitySections = securityNeeded.required ? sectionsFor(base, head, owed) : null
+  const securityCited = new Set(targets.filter((f) => f.source === 'security').flatMap((f) => findingPaths(original, f)))
+  const securitySections = securityNeeded.required ? sectionsFor(base, head, owed, securityCited) : null
   const securityPlan = beginSecurity({ stats: fixStats, diff: securitySections ? diffBlock(securitySections) : '', diffBase: base, need: securityNeeded })
   const started = Date.now()
   const range = `${diffRange(base)} -- <each file changed since review ${original.id} that it did not read, and each file the findings below cite>`
