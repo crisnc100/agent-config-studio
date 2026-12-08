@@ -175,8 +175,8 @@ if (hasFlag('--gate')) {
 // ever adds tracked files and links. Env and the home configs always count.
 let gateConfigError
 const COMMAND_KEYS = ['verifyCmd', 'classifier', 'base']
-// watch opens a pane in your terminal: a branch you check out must not turn it on.
-const OWN_FILE_KEYS = [...COMMAND_KEYS, 'coverageExempt', 'coverageExemptDefaults', 'grokMcpAllow', 'watch']
+// watch opens a pane in your terminal: a branch you check out must not turn it on, nor lift the limit that stops a hung close.
+const OWN_FILE_KEYS = [...COMMAND_KEYS, 'coverageExempt', 'coverageExemptDefaults', 'grokMcpAllow', 'watch', 'testTimeoutMinutes']
 // Set when the repo file failed that check: its `pick` may name a family, never a command to run.
 let REPO_PICK_UNTRUSTED = false
 // Whether the loaded config may turn crossFamily off: the home config, or a repo file git doesn't track.
@@ -815,6 +815,77 @@ if (BASE && !hasFlag('--gate') && !BASE_RE.test(BASE))
 const blankCommand = (value) => value == null || !String(value).trim()
 const VERIFY_CMD = EVAL_MODE || blankCommand(cfg('REVIEW_VERIFY_CMD', 'verifyCmd', '')) ? '' : cfg('REVIEW_VERIFY_CMD', 'verifyCmd', '')
 let VERIFY_RESULT = null
+// The full offline suite takes 10-20 minutes on a loaded Mac; the limit only has to catch a run that will never end.
+const TEST_TIMEOUT_DEFAULT_MINUTES = 45
+const testLimitMinutes = () => {
+  const raw = cfg('REVIEW_TEST_TIMEOUT_MINUTES', 'testTimeoutMinutes', TEST_TIMEOUT_DEFAULT_MINUTES)
+  const minutes = Number(raw)
+  if (Number.isFinite(minutes) && minutes > 0 && String(raw).trim() !== '') return minutes
+  const where = process.env.REVIEW_TEST_TIMEOUT_MINUTES != null ? 'REVIEW_TEST_TIMEOUT_MINUTES' : 'config testTimeoutMinutes'
+  console.warn(`⚠ ${where} ${JSON.stringify(raw)} is not a positive number of minutes; using ${TEST_TIMEOUT_DEFAULT_MINUTES}`)
+  return TEST_TIMEOUT_DEFAULT_MINUTES
+}
+const minutesText = (minutes) => minutes >= 1 ? `${+minutes.toFixed(2)} min` : `${+(minutes * 60).toFixed(1)} s`
+const settle = (ms) => new Promise((done) => setTimeout(done, ms))
+// The command runs as its own process group so a timeout or Ctrl-C stops everything it started: killing only the shell
+// leaves its children running (a hung close on Docket sat at 0% CPU for hours). Both streams go to one log file as they
+// arrive, so a watcher can tail it and a failure on stdout is never hidden behind warnings on stderr. stdin is
+// /dev/null: a test that waits for input finishes instead of hanging.
+async function runLimited(command, label) {
+  const minutes = testLimitMinutes()
+  const dir = mkdtempSync(join(tmpdir(), 'review-tests-'))
+  const log = join(dir, `${label}.log`)
+  const fd = openSync(log, 'w')
+  console.log(`Test output log: ${log}`)
+  let child
+  try {
+    child = spawnFile(command, { shell: true, detached: true, stdio: ['ignore', fd, fd] })
+  } catch (error) {
+    closeSync(fd)
+    return { error, log, minutes }
+  } finally {
+    if (child) closeSync(fd)
+  }
+  const group = child.pid
+  const alive = () => {
+    try { process.kill(-group, 0); return true } catch (e) { return e.code === 'EPERM' }
+  }
+  const stopGroup = async () => {
+    try { process.kill(-group, 'SIGTERM') } catch {}
+    for (let t = Date.now(); alive() && Date.now() - t < 5000; ) await settle(50)
+    if (!alive()) return
+    try { process.kill(-group, 'SIGKILL') } catch {}
+    for (let t = Date.now(); alive() && Date.now() - t < 2000; ) await settle(50)
+  }
+  const onSignal = (signal) => {
+    try { process.kill(-group, 'SIGTERM') } catch {}
+    process.exit(128 + (signal === 'SIGINT' ? 2 : 15))
+  }
+  process.on('SIGINT', onSignal)
+  process.on('SIGTERM', onSignal)
+  let timedOut = false, stopping = null
+  // setTimeout fires at once past 2^31-1 ms (about 24 days), so a huge limit is held there.
+  const timer = setTimeout(() => { timedOut = true; stopping = stopGroup() }, Math.min(minutes * 60_000, 2 ** 31 - 1))
+  const result = await new Promise((done) => {
+    child.once('error', (error) => done({ error }))
+    child.once('close', (status, signal) => done({ status, signal }))
+  })
+  clearTimeout(timer)
+  if (stopping) await stopping
+  process.off('SIGINT', onSignal)
+  process.off('SIGTERM', onSignal)
+  return { ...result, timedOut, log, minutes }
+}
+const logTail = (log, count) => {
+  try {
+    return readFileSync(log, 'utf8').replace(/\n$/, '').split('\n').slice(-count).join('\n')
+  } catch (e) {
+    return `(could not read ${log}: ${e.code || e.message})`
+  }
+}
+const limitedExit = (r) => r.error ? `spawn error: ${r.error.message}`
+  : r.timedOut ? `timed out after ${minutesText(r.minutes)}; the command and every process it started were stopped (testTimeoutMinutes or REVIEW_TEST_TIMEOUT_MINUTES changes the limit)`
+    : r.status === null ? `killed by ${r.signal}` : `exit ${r.status}`
 // Chars of diff inlined into a reviewer prompt. REVIEW_TEST_DIFF_CAP (tests only) can only lower it: a smaller cap reads
 // fewer sections, so it can never make a pass count for more than it read.
 const FULL_DIFF_CAP = 120_000
@@ -1956,15 +2027,16 @@ function verifierPrompt(block, findings, vendor, range = `${diffRange(DIFF_BASE)
 
 // Runs the repo's own gate (if configured) before the reviewer, so the model spends its
 // reasoning on judgment rather than re-deriving whether the branch compiles.
-function runVerify() {
+async function runVerify() {
   if (!VERIFY_CMD) return null
   console.log(`▶ verify · ${VERIFY_CMD}`)
-  const r = spawnSync(VERIFY_CMD, { shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-  const output = `${r.stdout || ''}\n${r.stderr || ''}`.trim()
-  const passed = !r.error && r.status === 0
-  // r.status is null when the shell itself couldn't be spawned — say that, not "exit null".
-  const exit = r.error ? `spawn error: ${r.error.message}` : `exit ${r.status}`
-  console.log(passed ? '  ✓ passed\n' : `  ✖ failed (${exit}) — fed to the reviewer as context\n`)
+  const r = await runLimited(VERIFY_CMD, 'verify')
+  let output = ''
+  try { output = readFileSync(r.log, 'utf8').trim() } catch {}
+  const passed = !r.error && !r.timedOut && r.status === 0
+  const exit = limitedExit(r)
+  if (passed) rmSync(dirname(r.log), { recursive: true, force: true })
+  console.log(passed ? '  ✓ passed\n' : `  ✖ failed (${exit}) — fed to the reviewer as context; full output: ${r.log}\n`)
   return { cmd: VERIFY_CMD, passed, exit, tail: output.slice(-4000) }
 }
 
@@ -3594,8 +3666,11 @@ async function closeReview(id) {
   const { unseen } = judged
   let tests = null
   if (command) {
-    const r = spawnSync(command, { shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-    if (r.error || r.status !== 0) throw new Error(`Tests failed at HEAD: ${r.error?.message || r.stderr || r.stdout || `exit ${r.status}`}`)
+    const r = await runLimited(command, 'close-tests')
+    if (r.error || r.timedOut || r.status !== 0)
+      throw new Error(`Tests failed at HEAD${r.timedOut ? `: ${limitedExit(r)}` : ` (${limitedExit(r)})`}. Last 40 lines of output:\n` +
+        `${logTail(r.log, 40)}\nFull output (stdout and stderr): ${r.log}`)
+    rmSync(dirname(r.log), { recursive: true, force: true })
     tests = { cmd: command, passed: true }
   }
   const tier = await mergeTier({ review, reviews, statuses, files: scope.map(([p]) => p), judged, noTests, head })
@@ -5575,7 +5650,7 @@ function startWatch(kind) {
         (SLICE ? '' : sliceHint(stats)),
     )
 
-  VERIFY_RESULT = runVerify()
+  VERIFY_RESULT = await runVerify()
 
   // The security pass, when required, starts now (the diff, context and verify result are known) and runs beside the
   // code reviewer; its findings join this record once both are done.
