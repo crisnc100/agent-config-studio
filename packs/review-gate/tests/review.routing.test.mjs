@@ -35,6 +35,7 @@ if (${JSON.stringify(name)} === 'grok' && a[0] === 'inspect') {
 const schema = a.includes('--output-schema') ? fs.readFileSync(a[a.indexOf('--output-schema')+1],'utf8') : a[a.indexOf('--json-schema')+1]
 const scores = schema.includes('"scores"')
 const prompt = a.includes('--output-schema') ? a.at(-1) : ${JSON.stringify(name)} === 'claude' ? fs.readFileSync(0, 'utf8') : a[1]
+if (${JSON.stringify(name)} === 'claude' && (!a.includes('-p') || (a[a.indexOf('-p')+1] !== undefined && !a[a.indexOf('-p')+1].startsWith('-')) || !prompt)) { console.error('claude stub: expected -p and non-empty stdin'); process.exit(2) }
 const seen = fs.existsSync('src/a.js') ? fs.readFileSync('src/a.js', 'utf8') : null
 if (!scores) fs.writeFileSync(path.join(${JSON.stringify(CALLS)}, ${JSON.stringify(name)} + '-' + process.pid + '.json'), JSON.stringify({ start: Date.now(), prompt, cwd: process.cwd(), seen, ...seenEnv() }))
 Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.STUB_SLEEP_${name.toUpperCase()} || 0))

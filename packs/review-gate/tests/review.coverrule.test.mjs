@@ -36,6 +36,7 @@ const a = process.argv.slice(2), cli = path.basename(process.argv[1])
 if (a[0] === 'mcp') { console.log('[]'); process.exit(0) }
 const schema = a.includes('--output-schema') ? fs.readFileSync(a[a.indexOf('--output-schema')+1],'utf8') : a[a.indexOf('--json-schema')+1]
 const prompt = cli === 'codex' ? a.at(-1) : cli === 'claude' ? fs.readFileSync(0, 'utf8') : a[a.indexOf('-p')+1]
+if (cli === 'claude' && (!a.includes('-p') || (a[a.indexOf('-p')+1] !== undefined && !a[a.indexOf('-p')+1].startsWith('-')) || !prompt)) { console.error('claude stub: expected -p and non-empty stdin'); process.exit(2) }
 const kind = schema.includes('"scores"') ? 'scores' : schema.includes('"verdicts"') ? 'verdicts' : prompt.includes(${JSON.stringify(MARKER)}) ? 'security' : 'code'
 fs.writeFileSync(path.join(${JSON.stringify(CALLS)}, process.pid + '-' + Date.now() + '.json'), JSON.stringify({ kind, prompt }))
 const reply = kind === 'scores' ? '{"scores":[]}' : kind === 'verdicts' ? '{"verdicts":[]}'
@@ -181,7 +182,7 @@ test('x5 grouped instances: a fixed status needs every changed instance path in 
   const check = fixCheck(r.id, { REVIEW_TEST_DIFF_CAP: '1500' })
   assert.ok(check.manifest.unread.some(([p, why]) => p === 'src/huge.js' && why === 'oversize'), JSON.stringify(check.manifest.unread))
   const refusedOversize = close(r.id, { f1: fixed })
-  refused(refusedOversize, /Fixed f1: the fix check did not read src\/huge\.js \(oversize\).*fresh review at the tip.*rule 8.*open findings.*waive/s)
+  refused(refusedOversize, /Fixed f1: the fix check did not read src\/huge\.js \(oversize\).*fresh review at the tip without --code-only.*\/pr-review.*rule 8.*open findings.*waive/s)
   assert.doesNotMatch(refusedOversize.out, /dispute/i)
   assert.equal(records().filter((e) => e.type === 'close').length, 0)
 })
@@ -526,7 +527,7 @@ test('a blocking fix-check finding marked fixed is refused: defer it and slice; 
   assert.ok(check.manifest.unread.some(([p, why]) => p === 'src/b.js' && why === 'capped'), JSON.stringify(check.manifest.unread))
   const deferX1 = { x1: { status: 'deferred', reason: 'next PR' } }
   const refusedCapped = close(r.id, { f1: fixed, ...deferX1 })
-  refused(refusedCapped, /Fixed f1: the fix check did not read src\/b\.js \(capped\).*fresh review at the tip.*rule 8.*open findings.*waive/s)
+  refused(refusedCapped, /Fixed f1: the fix check did not read src\/b\.js \(capped\).*fresh review at the tip without --code-only.*\/pr-review.*rule 8.*open findings.*waive/s)
   assert.doesNotMatch(refusedCapped.out, /dispute/i)
   // With f1 settled by a REFUTED from another family, the fix-check finding's own refusal shows.
   appendFileSync(LOG, `${JSON.stringify({ type: 'dispute', ts: new Date().toISOString(), review: r.id, finding: 'f1', verdict: 'REFUTED', verifier: 'opus', family: 'sol' })}\n`)
@@ -730,6 +731,6 @@ test('unread cited file refusal names rule 8 fresh review at the tip with open f
   const check = fixCheck(r.id, { REVIEW_TEST_DIFF_CAP: '1500' })
   assert.ok(check.manifest.unread.some(([p, why]) => p === 'src/huge.js' && why === 'oversize'), JSON.stringify(check.manifest.unread))
   const res = close(r.id, { f1: fixed })
-  refused(res, /Fixed f1: the fix check did not read src\/huge\.js \(oversize\).*fresh review at the tip.*rule 8.*open findings/s)
+  refused(res, /Fixed f1: the fix check did not read src\/huge\.js \(oversize\).*fresh review at the tip without --code-only.*\/pr-review.*rule 8.*open findings/s)
   assert.doesNotMatch(res.out, /dispute/i)
 })

@@ -24,7 +24,9 @@ const fs = require('node:fs'), path = require('node:path')
 const a = process.argv.slice(2)
 if (a[0] === 'mcp') { console.log('[]'); process.exit(0) } // codex mcp list: no MCP servers, never recorded
 const schema = a.includes('--output-schema') ? fs.readFileSync(a[a.indexOf('--output-schema')+1],'utf8') : a[a.indexOf('--json-schema')+1]
-const prompt = a.includes('--output-schema') ? a.at(-1) : path.basename(process.argv[1]) === 'claude' ? fs.readFileSync(0, 'utf8') : a[1]
+const cli = path.basename(process.argv[1])
+const prompt = a.includes('--output-schema') ? a.at(-1) : cli === 'claude' ? fs.readFileSync(0, 'utf8') : a[1]
+if (cli === 'claude' && (!a.includes('-p') || (a[a.indexOf('-p')+1] !== undefined && !a[a.indexOf('-p')+1].startsWith('-')) || !prompt)) { console.error('claude stub: expected -p and non-empty stdin'); process.exit(2) }
 fs.writeFileSync(path.join(${JSON.stringify(CALLS)}, process.pid+'-'+Date.now()+'.json'), JSON.stringify({prompt}))
 const reply = schema.includes('"scores"') ? '{"scores":[]}' : (process.env.STUB_FINDINGS || '{"findings":[]}')
 if (a.includes('-o')) fs.writeFileSync(a[a.indexOf('-o')+1], reply)

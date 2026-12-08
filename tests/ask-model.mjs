@@ -97,6 +97,7 @@ if (${J(name)} === 'codex') {
   if (mode === 'fail') { process.stderr.write('codex: boom\\n'); process.exit(1); }
   process.stdout.write(answer + '\\n');
 } else if (${J(name)} === 'claude') {
+  if (!a.includes('-p') || (a[a.indexOf('-p') + 1] !== undefined && !a[a.indexOf('-p') + 1].startsWith('-')) || !stdinText) { console.error('claude stub: expected -p and non-empty stdin'); process.exit(2); }
   if (mode === 'garbage') { process.stdout.write('not json'); process.exit(0); }
   const out = (o) => process.stdout.write(JSON.stringify(process.env.STUB_VERBOSE
     ? [{ type: 'system', subtype: 'init', model }, { type: 'assistant', message: { content: [{ type: 'text', text: 'thinking' }] } }, o] : o));
@@ -225,7 +226,7 @@ console.log('\nask-model: an empty effort passes no effort flag');
   const unset = ['opus', 'astra', 'grok'].filter((f) => !ROLES.flavor[f]?.effort);
   ok('precondition: opus, astra and grok have no flavor effort in the defaults', unset.length === 3, unset.join());
   const c = ask(['--family', 'opus']);
-  ok('claude: no --effort', c.code === 0 && same(c.argv, CLAUDE_RO(IDS.opus, '')) && / effort none, /.test(c.err), show(c));
+  ok('claude: no --effort', c.code === 0 && same(c.argv, CLAUDE_RO(IDS.opus, '')) && c.calls[0]?.stdin === 'pipe' && c.calls[0]?.stdinText === PROMPT && / effort none, /.test(c.err), show(c));
   const x = ask(['--family', 'astra']);
   ok('codex: no -c at all (the stub rejects an empty one, as codex does)', x.code === 0 && same(x.argv, CODEX(IDS.astra, '')), show(x));
   const g = ask(['--family', 'grok', '--cwd', WORK]);
@@ -250,7 +251,7 @@ console.log('\nask-model: roles and families');
   const o = ask(['--role', 'advisor', '--effort', 'low'], { home });
   ok('--effort wins over the role\'s', o.code === 0 && same(o.argv, CODEX(IDS.sol, 'low')), show(o));
   const f = ask(['--family', 'fable'], { home });
-  ok('--family: the family\'s flavor effort', f.code === 0 && same(f.argv, CLAUDE_RO(IDS.fable, 'max')), show(f));
+  ok('--family: the family\'s flavor effort', f.code === 0 && same(f.argv, CLAUDE_RO(IDS.fable, 'max')) && f.calls[0]?.stdin === 'pipe' && f.calls[0]?.stdinText === PROMPT, show(f));
   const nr = ask(['--role', 'nobody']);
   ok('an unknown role: exit 64, says why, calls nothing', nr.code === 64 && /unknown role "nobody"/.test(nr.err) && nr.calls.length === 0, show(nr));
   const nf = ask(['--family', 'opuss']);
@@ -390,8 +391,8 @@ console.log('\nask-model: model-id --install');
   const shPath = [STUBS, ...SYSTEM, path.join(home, '.local', 'bin')].join(':');
   fs.writeFileSync(LOG, '');
   const sh = spawnSync('/bin/sh', ['-c', `ask-model --family fable --effort high --prompt-file '${PF}'`], { encoding: 'utf8', env: { HOME: home, PATH: shPath, STUB_LOG: LOG } });
-  const argv = JSON.parse(fs.readFileSync(LOG, 'utf8').split('\n')[0] || '{}').argv;
-  ok('/bin/sh -c "ask-model …" through the link, with no node on PATH', sh.status === 0 && sh.stdout === `answer from ${IDS.fable}\n` && same(argv, CLAUDE_RO(IDS.fable, 'high')), J(sh));
+  const shCall = JSON.parse(fs.readFileSync(LOG, 'utf8').split('\n')[0] || '{}');
+  ok('/bin/sh -c "ask-model …" through the link, with no node on PATH', sh.status === 0 && sh.stdout === `answer from ${IDS.fable}\n` && same(shCall.argv, CLAUDE_RO(IDS.fable, 'high')) && shCall.stdin === 'pipe' && shCall.stdinText === PROMPT, J(sh));
 
   fs.writeFileSync(launcher, src.replace(/^NODE=.*$/m, "NODE='/nonexistent/node'"));
   const noNode = spawnSync('/bin/sh', ['-c', `ask-model --family fable --prompt-file '${PF}'`], { encoding: 'utf8', env: { HOME: home, PATH: shPath, STUB_LOG: LOG, MODEL_ID_BREW_NODE: '/nonexistent/node' } });
@@ -856,7 +857,8 @@ console.log('\nask-model: --schema');
 
   const c = sc(['--family', 'fable', '--effort', 'high'], { STUB_STRUCTURED: J(good), STUB_ANSWER: 'prose the model also wrote' });
   ok('claude: --json-schema with the schema\'s JSON, after the other flags, MCP still off',
-     c.code === 0 && same(c.argv, [...CLAUDE_RO(IDS.fable, 'high').slice(0, 7), '--json-schema', J(VERDICT), ...CLAUDE_RO(IDS.fable, 'high').slice(7)]), show(c));
+     c.code === 0 && same(c.argv, [...CLAUDE_RO(IDS.fable, 'high').slice(0, 7), '--json-schema', J(VERDICT), ...CLAUDE_RO(IDS.fable, 'high').slice(7)])
+     && c.calls[0]?.stdin === 'pipe' && c.calls[0]?.stdinText === PROMPT, show(c));
   ok('claude: stdout is only the structured_output, as JSON', c.out === `${J(good, null, 2)}\n` && JSON.parse(c.out).verdict === 'PASS', show(c));
   const x = sc(['--family', 'sol', '--effort', 'xhigh'], { STUB_ANSWER: J(good) });
   ok('codex: --output-schema with the file\'s absolute path, before the prompt',

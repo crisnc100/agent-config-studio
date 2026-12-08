@@ -39,12 +39,13 @@ if (a[0] === 'mcp') { console.log('[]'); process.exit(0) }
 if (cli === 'claude' && process.env.STUB_CLAUDE_EARLY_EXIT) { console.error('early exit before reading stdin'); process.exit(3) }
 const schema = a.includes('--output-schema') ? fs.readFileSync(a[a.indexOf('--output-schema')+1],'utf8') : a[a.indexOf('--json-schema')+1]
 const prompt = cli === 'codex' ? a.at(-1) : cli === 'claude' ? fs.readFileSync(0, 'utf8') : a[a.indexOf('-p')+1]
+if (cli === 'claude' && (!a.includes('-p') || (a[a.indexOf('-p')+1] !== undefined && !a[a.indexOf('-p')+1].startsWith('-')) || !prompt)) { console.error('claude stub: expected -p and non-empty stdin'); process.exit(2) }
 const model = cli === 'codex' ? (a.find((x) => x.startsWith('model=')) || '').slice(6) : a[a.indexOf(cli === 'claude' ? '--model' : '-m')+1]
 const kind = schema.includes('"scores"') ? 'scores' : schema.includes('"verdicts"') ? 'verdicts' : prompt.includes(${JSON.stringify(MARKER)}) ? 'security' : 'code'
 const start = Date.now()
 const sleep = Number(process.env[kind === 'security' ? 'STUB_SEC_SLEEP_MS' : 'STUB_CODE_SLEEP_MS'] || 0)
 if (sleep && (kind === 'security' || kind === 'code')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, sleep)
-fs.appendFileSync(${JSON.stringify(CALLS)}, JSON.stringify({ cli, model, kind, start, end: Date.now(), argv: a, prompt }) + '\\n')
+fs.appendFileSync(${JSON.stringify(CALLS)}, JSON.stringify({ cli, model, kind, start, end: Date.now(), argv: a, prompt, stdin: cli === 'claude' ? prompt : null }) + '\\n')
 if (kind === 'security' && (process.env.STUB_SEC_FAIL || '').split(',').includes(cli)) { console.error('quota exhausted'); process.exit(3) }
 const reply = kind === 'scores' ? '{"scores":[]}' : kind === 'verdicts' ? '{"verdicts":[]}'
   : kind === 'security' ? (process.env.STUB_SEC_FINDINGS || '{"findings":[]}') : (process.env.STUB_FINDINGS || '{"findings":[]}')
@@ -686,12 +687,12 @@ test('claude prompts go on stdin, never argv, including prompts over 122,880 byt
   const r = reviewed({ REVIEW_REVIEWER: 'opus', REVIEW_CLAUDE_MODEL: 'opus', STUB_SECURITY_ROLE: 'fable',
     STUB_FINDINGS: findings(finding()), STUB_SEC_FINDINGS: findings(SEC) }, ['--plan', plan])
   const claudeCalls = calls().filter((c) => c.cli === 'claude')
-  assert.equal(claudeCalls.length, 2, 'code review and security pass both ran on claude')
+  assert.deepEqual(claudeCalls.map((c) => c.kind).sort(), ['code', 'security'], 'code review and security pass both ran on claude')
   for (const c of claudeCalls) {
     assert.ok(c.argv.includes('-p'), JSON.stringify(c.argv))
-    assert.ok(c.prompt.length > 122_880, `${c.kind} prompt length ${c.prompt.length} must exceed 122880`)
-    assert.ok(c.prompt.includes('BIG-PROMPT-END-122880'), `${c.kind} stdin holds full diff`)
-    assert.ok(c.prompt.includes('PLAN-MARKER-122880'), `${c.kind} stdin holds plan`)
+    assert.ok(c.stdin.length > 122_880, `${c.kind} stdin prompt length ${c.stdin.length} must exceed 122880`)
+    assert.ok(c.stdin.includes('BIG-PROMPT-END-122880'), `${c.kind} stdin holds full diff`)
+    assert.ok(c.stdin.includes('PLAN-MARKER-122880'), `${c.kind} stdin holds plan`)
     assert.ok(c.argv.every((arg) => arg.length < 10_000 && !arg.includes('BIG-PROMPT-END-122880') && !arg.includes('PLAN-MARKER-122880')),
       `${c.kind}: no argv element may carry the prompt`)
   }
@@ -702,9 +703,11 @@ test('claude prompts go on stdin, never argv, including prompts over 122,880 byt
   allowed(script(['--dispute', r2.record.id, 'f1', '--reason', `intended ${'r'.repeat(20_000)}`, '--evidence', 'src/app.ts:1']))
   const disputeCall = calls().find((c) => c.cli === 'claude' && c.kind === 'verdicts')
   assert.ok(disputeCall, JSON.stringify(calls().map((c) => [c.cli, c.kind])))
-  assert.ok(disputeCall.prompt.length > 122_880, `dispute prompt length ${disputeCall.prompt.length} must exceed 122880`)
-  assert.ok(disputeCall.prompt.includes('BIG-PROMPT-END-122880'))
-  assert.ok(disputeCall.argv.every((arg) => arg.length < 10_000 && !arg.includes('BIG-PROMPT-END-122880')), 'dispute: no argv element carries the prompt')
+  assert.ok(disputeCall.argv.includes('-p'), JSON.stringify(disputeCall.argv))
+  assert.ok(disputeCall.stdin.length > 122_880, `dispute stdin prompt length ${disputeCall.stdin.length} must exceed 122880`)
+  assert.ok(disputeCall.stdin.includes('BIG-PROMPT-END-122880'), 'dispute stdin holds full diff')
+  assert.ok(disputeCall.stdin.includes(`intended ${'r'.repeat(20_000)}`), 'dispute stdin holds full reason')
+  assert.ok(disputeCall.argv.every((arg) => arg.length < 10_000 && !arg.includes('BIG-PROMPT-END-122880') && !arg.includes('r'.repeat(100))), 'dispute: no argv element carries the prompt')
   // Early exit without reading stdin on a >122,880-byte prompt fails cleanly instead of crashing with EPIPE.
   const failed = script(['--code-only', '--plan', plan], { REVIEW_REVIEWER: 'opus', REVIEW_CLAUDE_MODEL: 'opus', STUB_CLAUDE_EARLY_EXIT: '1' })
   assert.notEqual(failed.status, 0, failed.out)

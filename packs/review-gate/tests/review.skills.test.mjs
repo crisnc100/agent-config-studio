@@ -38,6 +38,7 @@ if (${J(name)} === 'codex' && a[0] === 'mcp') { console.log('[]'); process.exit(
 if (${J(name)} === 'grok' && a[0] === 'inspect') { console.log(JSON.stringify({ mcpServers: [], plugins: [] })); process.exit(0) }
 const seq = fs.readdirSync(${J(ARGV)}).length
 const stdin = ${J(name)} === 'claude' ? fs.readFileSync(0, 'utf8') : ''
+if (${J(name)} === 'claude' && (!a.includes('-p') || (a[a.indexOf('-p') + 1] !== undefined && !a[a.indexOf('-p') + 1].startsWith('-')) || !stdin)) { console.error('claude stub: expected -p and non-empty stdin'); process.exit(2) }
 fs.writeFileSync(path.join(${J(ARGV)}, '${name}-' + String(seq).padStart(3, '0') + '.json'), JSON.stringify({ argv: a, stdin }))
 const model = a[a.indexOf(${J(name)} === 'claude' ? '--model' : '-m') + 1]
 console.log(${J(name)} === 'codex' ? 'stub answer' : JSON.stringify({ type: 'result', is_error: false, result: 'stub answer', text: 'stub answer', modelUsage: { [model]: {} } }))
@@ -107,8 +108,11 @@ function effortIn(cli, argv) {
 const modelIn = (cli, argv) => argv[argv.indexOf(cli === 'claude' ? '--model' : '-m') + 1]
 const promptOf = (cli, argv) => (cli === 'claude' ? argv.stdin : cli === 'codex' ? argv.at(-1) : argv[argv.indexOf('-p') + 1])
 function assertPromptSent(cli, argv, text, label) {
-  assert.ok(promptOf(cli, argv).includes(text), `${label}: prompt carries ${J(text)}`)
-  if (cli === 'claude') assert.ok(!argv.some((a) => a.includes(text)), `${label}: claude prompt stays off argv`)
+  assert.equal(promptOf(cli, argv), text, `${label}: prompt equals ${J(text)}`)
+  if (cli === 'claude') {
+    assert.ok(argv.includes('-p'), `${label}: claude has -p`)
+    assert.ok(!argv.some((a) => a.includes(text)), `${label}: claude prompt stays off argv`)
+  }
 }
 /** The CLI an id runs on, stated here rather than read from the router under test. */
 const cliOf = (id) => ({ claude: 'claude', gpt: 'codex', grok: 'grok', gemini: 'agy' })[id.split('-')[0]]
@@ -270,7 +274,11 @@ for (const harness of ['claude', 'codex']) {
         roles(doc)
         const calls = run(shell, `${fill(invoke).replace(/^METHOD=advisor/m, `METHOD=${method}`)}\n`)
         const argv = expectEfforts(shell, label, calls, family, expected)
-        assertPromptSent(cliOf(models[family]), argv, 'THE CONTRACT', `${shell} ${label}`)
+        const cli = cliOf(models[family])
+        const expectedPrompt = readFileSync(join(WORK, 'advisor-prompt.md'), 'utf8')
+        assert.ok(expectedPrompt.includes('THE CONTRACT'), `${shell} ${label}: advisor prompt carries the contract`)
+        assertPromptSent(cli, argv, expectedPrompt, `${shell} ${label}`)
+        if (cli === 'claude') assert.ok(!argv.some((a) => a.includes('THE CONTRACT')), `${shell} ${label}: claude contract stays off argv`)
       }
     }
   })
@@ -558,7 +566,7 @@ test('manifests: the skills state the coverage rule, the fix check\'s reads and 
       'Binary, oversize and submodule changes are named as not read and make the tier HIGH; they never block the push.',
       "A blocking or protected finding marked fixed needs the review's one fix check",
       'or whose files are back at their base state (the fix landed in another file, or restored them), needs only the asking',
-      "A cited file too big for the fix check's prompt stays unread: run a fresh review at the tip (rule 8), which is handed the unclosed review's open findings, or have the operator waive that finding.",
+      "A cited file too big for the fix check's prompt stays unread: run a fresh review at the tip without --code-only (as /pr-review runs it; rule 8), which is handed the unclosed review's open findings, or have the operator waive that finding.",
       'no later pass reads a fix to an `x…` finding, so `fixed` on a blocking or protected one is refused; fix it, defer it, and slice its files at the tip.']) assert.ok(text.includes(phrase), `${f}: ${phrase}`)
   }
   for (const f of SKILLS('pr-review')) {
