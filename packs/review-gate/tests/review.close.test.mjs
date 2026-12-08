@@ -31,7 +31,9 @@ const a = process.argv.slice(2)
 if (a[0] === 'mcp') { console.log('[]'); process.exit(0) } // codex mcp list: no MCP servers, never recorded
 if (a[0] === 'inspect') { console.log(JSON.stringify({ mcpServers: [], plugins: [] })); process.exit(0) } // grok inspect: no MCP servers, never recorded
 const schema = a.includes('--output-schema') ? fs.readFileSync(a[a.indexOf('--output-schema')+1],'utf8') : a[a.indexOf('--json-schema')+1]
-const prompt = a.includes('--output-schema') ? a.at(-1) : a[1]
+const cli = path.basename(process.argv[1])
+const prompt = a.includes('--output-schema') ? a.at(-1) : cli === 'claude' ? fs.readFileSync(0, 'utf8') : a[1]
+if (cli === 'claude' && (!a.includes('-p') || (a[a.indexOf('-p')+1] !== undefined && !a[a.indexOf('-p')+1].startsWith('-')) || !prompt)) { console.error('claude stub: expected -p and non-empty stdin'); process.exit(2) }
 fs.writeFileSync(path.join(${JSON.stringify(CALLS)}, process.pid+'.json'), JSON.stringify({a,prompt,schema:JSON.parse(schema),cwd:process.cwd(),code:fs.readFileSync('a.js','utf8')}))
 if (process.env.STUB_FAIL || schema.includes('\"scores\"') && process.env.STUB_SCORE_FAIL) process.exit(1)
 if (process.env.STUB_BLOCK_LOG) fs.mkdirSync(path.join(process.env.HOME,'.agent-config-studio','review-log','review-log.jsonl'),{recursive:true})

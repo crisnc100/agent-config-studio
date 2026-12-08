@@ -74,6 +74,7 @@ writeFileSync(a[a.indexOf('-o') + 1], reply)
 stub(
   'claude',
   `${record('claude')}
+writeFileSync(require('node:path').join(${JSON.stringify(ARGV)}, 'stdin-claude-' + process.pid + '.txt'), require('node:fs').readFileSync(0, 'utf8'))
 const a = process.argv.slice(2)
 ${answer("a[a.indexOf('--json-schema') + 1]")}
 // The real CLI shape with --json-schema: the object in structured_output, result its text.
@@ -463,10 +464,13 @@ test('verify=second-opinion: another vendor checks HIGH/MEDIUM; REFUTED moves to
   assert.equal(r.status, 0, r.out)
   assert.match(r.stdout, /▶ second opinion · opus \(claude · claude-stub-opus-id · high\) on 2 HIGH\/MEDIUM/)
   const [vargv] = argvOf('claude')
+  const [vstdin] = readdirSync(ARGV).filter((f) => f.startsWith('stdin-claude-')).map((f) => readFileSync(join(ARGV, f), 'utf8'))
   assertClaudeReadOnly(vargv)
   assert.match(vargv[vargv.indexOf('--json-schema') + 1], /verdicts/)
-  assert.match(vargv[1], /\[1\] MEDIUM a\.js:3 — returns n, not the sum/)
-  assert.ok(!vargv[1].includes('padding comments'), 'LOW findings are not sent')
+  assert.ok(vargv.includes('-p'))
+  assert.match(vstdin, /\[1\] MEDIUM a\.js:3 — returns n, not the sum/)
+  assert.ok(!vstdin.includes('padding comments'), 'LOW findings are not sent')
+  assert.ok(!vargv.some((a) => a.includes('returns n, not the sum') || a.includes('padding comments')), 'prompt is not on argv')
   const out = findingsJson(r.stdout)
   assert.deepEqual(out.secondOpinion, { family: 'opus', model: 'claude-stub-opus-id' })
   assert.deepEqual(out.findings.map((f) => [f.issue, f.secondOpinion?.verdict]), [

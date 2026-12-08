@@ -1,0 +1,5 @@
+{"rows":[
+{"behavior":"Fix check sorts finding-cited files ahead of the size cap","files":["packs/review-gate/runtime/review.mjs"],"none":"internal ordering; its comment at review.mjs:1679 is the only home"},
+{"behavior":"Refusal for an unread cited file names a fresh tip review instead of --dispute","files":["packs/review-gate/runtime/review.mjs"],"none":"message text lives in the code (review.mjs:3657); the SKILL.md copies are untouchable and the brief lists them"},
+{"behavior":"Claude-family prompts go on stdin, not argv","files":["packs/review-gate/runtime/review.mjs","tools/ask-model.mjs"],"docs":[{"path":"RUNBOOK.md","claims":[{"claim":"claude gets its prompt on stdin (cmux shim refuses an argument over 122,880 bytes)","at":"packs/review-gate/runtime/review.mjs:2814"},{"claim":"ask-model passes claude's prompt as stdin input","at":"tools/ask-model.mjs:2199"},{"claim":"codex keeps stdin from /dev/null","at":"tools/ask-model.mjs:1484"}]}]}
+]}

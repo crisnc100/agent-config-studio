@@ -1,0 +1,14 @@
+{
+  "mode": "pr",
+  "purpose": "Stop two review-gate dead ends that ended in the operator's --waive: (1) the one fix check skipped big cited files because it ranked tests last, so a genuinely fixed finding could not close; (2) Claude-family CLI calls passed the prompt as a command-line argument, which cmux's claude shim refuses above 122,880 bytes, so disputes and security passes on big diffs failed.",
+  "mechanism": "packs/review-gate/runtime/review.mjs: buildSections takes an optional `first` Set of paths that sort ahead of sectionRank before the size cap is applied; sectionsFor passes it through. fixCheck passes the asked findings' cited paths (findingPaths) as `first` for the code manifest, and the security findings' cited paths for securitySections. Files pushed past the cap stay `capped` as before. checkFixed's refusal for a cited file the fix check did not read now tells the agent to run a fresh review at the tip without --code-only (as /pr-review runs it; code-review rule 8), which is handed the unclosed review's open findings, or the operator's waive; it no longer suggests --dispute (a dispute judges the original snapshot). spawnAsync takes an optional `input`; when given, stdin is a pipe and the input is written with stdin.end, with an error listener so an early child exit cannot raise EPIPE. runClaude no longer puts the prompt after -p; it passes it as input. tools/ask-model.mjs: argvFor's claude branch drops the prompt from argv; run() takes an optional `input` and pipes it; main passes the prompt as input only for vendor claude. codex, grok and agy argv and stdin are unchanged. Both code-review skill copies (claude and codex) carry the new refusal guidance.",
+  "decisions": "A cited set bigger than the cap on its own stays out of scope: it exits through the fresh tip review (seen 0 times in 230 logged fix checks). Rejected: letting a tip slice satisfy `fixed` (an oversize file is unreadable to a slice too), making --dispute judge the tip (REFUTED means never real and feeds refutedBy), and passing hunks or per-file passes (breaks the whole-section rule manifests rely on). Stdin only for claude: codex, grok and agy are not behind the cmux cap.",
+  "readers": "RUNBOOK.md and docs/ → maintainers of ACS and the review gate; code comments → the next maintainer; README → users.",
+  "base": "main",
+  "docMap": [
+    {"behavior": "Fix check sorts finding-cited files ahead of the size cap (code and security manifests)", "docs": []},
+    {"behavior": "Refusal for an unread cited file names a fresh tip review without --code-only instead of --dispute", "docs": ["packs/review-gate/skills/claude/code-review/SKILL.md", "packs/review-gate/skills/codex/code-review/SKILL.md"]},
+    {"behavior": "Claude-family prompts go to the claude CLI on stdin, not argv, in review.mjs and ask-model", "docs": ["RUNBOOK.md"]}
+  ],
+  "untouchable": ["packs/review-gate/tests/**", "tests/**", "builds/fixcheck-stdin/plan.md"]
+}

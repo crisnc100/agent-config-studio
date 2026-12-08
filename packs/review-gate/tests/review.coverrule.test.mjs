@@ -35,7 +35,8 @@ const fs = require('node:fs'), path = require('node:path')
 const a = process.argv.slice(2), cli = path.basename(process.argv[1])
 if (a[0] === 'mcp') { console.log('[]'); process.exit(0) }
 const schema = a.includes('--output-schema') ? fs.readFileSync(a[a.indexOf('--output-schema')+1],'utf8') : a[a.indexOf('--json-schema')+1]
-const prompt = cli === 'codex' ? a.at(-1) : a[a.indexOf('-p')+1]
+const prompt = cli === 'codex' ? a.at(-1) : cli === 'claude' ? fs.readFileSync(0, 'utf8') : a[a.indexOf('-p')+1]
+if (cli === 'claude' && (!a.includes('-p') || (a[a.indexOf('-p')+1] !== undefined && !a[a.indexOf('-p')+1].startsWith('-')) || !prompt)) { console.error('claude stub: expected -p and non-empty stdin'); process.exit(2) }
 const kind = schema.includes('"scores"') ? 'scores' : schema.includes('"verdicts"') ? 'verdicts' : prompt.includes(${JSON.stringify(MARKER)}) ? 'security' : 'code'
 fs.writeFileSync(path.join(${JSON.stringify(CALLS)}, process.pid + '-' + Date.now() + '.json'), JSON.stringify({ kind, prompt }))
 const reply = kind === 'scores' ? '{"scores":[]}' : kind === 'verdicts' ? '{"verdicts":[]}'
@@ -168,7 +169,7 @@ test('x4 a filed protected finding marked fixed needs the fix check to have aske
   closed(r.id, { f1: fixed })
 })
 
-test('x5 grouped instances: a fixed status needs every changed instance path in the fix check\'s read list; an oversize one is refused, naming dispute or waive', () => {
+test('x5 grouped instances: a fixed status needs every changed instance path in the fix check\'s read list; an oversize one is refused, naming fresh tip review or waive', () => {
   const pad = (n) => Array.from({ length: n }, (_, i) => `export const p${i} = ${i}`).join('\n') + '\n'
   commit({ 'src/huge.js': 'export const huge = 1\n' })
   const grouped = { ...ONE, instances: [
@@ -180,7 +181,9 @@ test('x5 grouped instances: a fixed status needs every changed instance path in 
   commit({ 'src/one.js': 'export const one = 3\n', 'src/two.js': 'export const two = 3\n', 'src/huge.js': pad(200) })
   const check = fixCheck(r.id, { REVIEW_TEST_DIFF_CAP: '1500' })
   assert.ok(check.manifest.unread.some(([p, why]) => p === 'src/huge.js' && why === 'oversize'), JSON.stringify(check.manifest.unread))
-  refused(close(r.id, { f1: fixed }), /Fixed f1: the fix check did not read src\/huge\.js \(oversize\).*dispute.*waive/s)
+  const refusedOversize = close(r.id, { f1: fixed })
+  refused(refusedOversize, /Fixed f1: the fix check did not read src\/huge\.js \(oversize\).*fresh review at the tip without --code-only.*\/pr-review.*rule 8.*open findings.*waive/s)
+  assert.doesNotMatch(refusedOversize.out, /dispute/i)
   assert.equal(records().filter((e) => e.type === 'close').length, 0)
 })
 
@@ -512,7 +515,7 @@ test('a gitlink replaced by a binary file is unreadable: the push goes through a
   allowed(push('HEAD:refs/heads/unsub'))
 })
 
-test('a blocking fix-check finding marked fixed is refused: defer it and slice; a cited path the fix check capped is refused, naming dispute or waive', () => {
+test('a blocking fix-check finding marked fixed is refused: defer it and slice; a cited path the fix check capped is refused, naming fresh tip review or waive', () => {
   const pad = (n, name) => Array.from({ length: n }, (_, i) => `export const ${name}${i} = ${i}`).join('\n') + '\n'
   commit({ 'src/a.js': 'export const a = 1\n', 'src/b.js': 'export const b = 1\n' })
   const grouped = scored({ issue: 'a and b are wrong', file: 'src/a.js', line: '1', quote: 'export const a = 1',
@@ -523,7 +526,9 @@ test('a blocking fix-check finding marked fixed is refused: defer it and slice; 
   const check = fixCheck(r.id, { REVIEW_TEST_DIFF_CAP: '1500', STUB_FINDINGS: JSON.stringify({ findings: [x1] }) })
   assert.ok(check.manifest.unread.some(([p, why]) => p === 'src/b.js' && why === 'capped'), JSON.stringify(check.manifest.unread))
   const deferX1 = { x1: { status: 'deferred', reason: 'next PR' } }
-  refused(close(r.id, { f1: fixed, ...deferX1 }), /Fixed f1: the fix check did not read src\/b\.js \(capped\).*dispute.*waive/s)
+  const refusedCapped = close(r.id, { f1: fixed, ...deferX1 })
+  refused(refusedCapped, /Fixed f1: the fix check did not read src\/b\.js \(capped\).*fresh review at the tip without --code-only.*\/pr-review.*rule 8.*open findings.*waive/s)
+  assert.doesNotMatch(refusedCapped.out, /dispute/i)
   // With f1 settled by a REFUTED from another family, the fix-check finding's own refusal shows.
   appendFileSync(LOG, `${JSON.stringify({ type: 'dispute', ts: new Date().toISOString(), review: r.id, finding: 'f1', verdict: 'REFUTED', verifier: 'opus', family: 'sol' })}\n`)
   const rejectF1 = { f1: { status: 'rejected', reason: 'a and b are meant', evidence: 'src/a.js:1', response: 'intentional' } }
@@ -667,4 +672,65 @@ test('code s1: a fix-check head that is gone counts none of its review\'s triple
   allowed(push())
   writeFileSync(LOG, records().map((e) => JSON.stringify(e.id === check.id ? { ...e, head: 'f'.repeat(40) } : e)).join('\n') + '\n')
   blocked(push('HEAD:refs/heads/feat2'), /uncovered: docs\/three\.md, src\/two\.js/)
+})
+
+test('fix check reads cited test file ahead of a larger uncited logic file: fixed closes, logic file is capped and unseen', () => {
+  const pad = (n, name) => Array.from({ length: n }, (_, i) => `export const ${name}${i} = ${i}`).join('\n') + '\n'
+  commit({ 'tests/one.test.js': 'export const t = 1\n', 'src/big.js': 'export const big = 1\n' })
+  const onTest = scored({ issue: 'test assertion is wrong', file: 'tests/one.test.js', line: '1', quote: 'export const t = 1' })
+  const r = review({ STUB_FINDINGS: JSON.stringify({ findings: [onTest] }) })
+  commit({ 'tests/one.test.js': pad(20, 't'), 'src/big.js': pad(40, 'big') })
+  const check = fixCheck(r.id, { REVIEW_TEST_DIFF_CAP: '1500' })
+  assert.ok(check.manifest.read.some(([p]) => p === 'tests/one.test.js'), JSON.stringify(check.manifest))
+  assert.ok(check.manifest.unread.some(([p, why]) => p === 'src/big.js' && why === 'capped'), JSON.stringify(check.manifest.unread))
+  const c = closed(r.id, { f1: fixed }, 'partial')
+  assert.deepEqual(c.unseen, ['src/big.js'])
+  blocked(push(), /uncovered: src\/big\.js/)
+  closed(review({ REVIEW_PATHS: 'src/big.js' }).id, {})
+  allowed(push())
+})
+
+test('fix check reads security-cited files first in the security manifest too: fixed closes, uncited logic file is capped and unseen', () => {
+  const pad = (n, name) => Array.from({ length: n }, (_, i) => `export const ${name}${i} = ${i}`).join('\n') + '\n'
+  homeConfig({ security: { run: 'always' } })
+  commit({ 'tests/sec.test.js': 'export const sec = 1\n', 'src/big.js': 'export const big = 1\n' })
+  const secFinding = scored({ issue: 'test leaks secret', file: 'tests/sec.test.js', line: '1', quote: 'export const sec = 1', protected: true })
+  const r = review({ STUB_SEC_FINDINGS: JSON.stringify({ findings: [secFinding] }) })
+  assert.equal(r.security.status, 'ran')
+  commit({ 'tests/sec.test.js': pad(20, 'sec'), 'src/big.js': pad(40, 'big') })
+  const check = fixCheck(r.id, { REVIEW_TEST_DIFF_CAP: '1500' })
+  assert.equal(check.security.status, 'ran')
+  assert.ok(check.security.manifest.read.some(([p]) => p === 'tests/sec.test.js'), JSON.stringify(check.security.manifest))
+  assert.ok(check.security.manifest.unread.some(([p, why]) => p === 'src/big.js' && why === 'capped'), JSON.stringify(check.security.manifest.unread))
+  assert.ok(check.manifest.read.some(([p]) => p === 'tests/sec.test.js'), JSON.stringify(check.manifest))
+  assert.ok(check.manifest.unread.some(([p, why]) => p === 'src/big.js' && why === 'capped'), JSON.stringify(check.manifest.unread))
+  const c = closed(r.id, { s1: fixed }, 'partial')
+  assert.deepEqual(c.unseen, ['src/big.js'])
+
+  // Under security.run=required, a security-cited logic file beats an uncited riskPaths file (rank 0).
+  git('checkout', '-q', 'main'); git('checkout', '-qb', 'sec-req')
+  homeConfig({ security: { run: 'required' } })
+  commit({ 'src/sec.js': 'export const sec = 1\n', 'src/auth/big.js': 'export const auth = 1\n' })
+  const secLogic = scored({ issue: 'sec leaks token', file: 'src/sec.js', line: '1', quote: 'export const sec = 1', protected: true })
+  const r2 = review({ STUB_SEC_FINDINGS: JSON.stringify({ findings: [secLogic] }) })
+  commit({ 'src/sec.js': pad(20, 'sec'), 'src/auth/big.js': pad(40, 'auth') })
+  const check2 = fixCheck(r2.id, { REVIEW_TEST_DIFF_CAP: '1500' })
+  assert.equal(check2.security.status, 'ran')
+  assert.ok(check2.security.manifest.read.some(([p]) => p === 'src/sec.js'), JSON.stringify(check2.security.manifest))
+  assert.ok(check2.security.manifest.unread.some(([p, why]) => p === 'src/auth/big.js' && why === 'capped'), JSON.stringify(check2.security.manifest.unread))
+  const c2 = closed(r2.id, { s1: fixed }, 'partial')
+  assert.deepEqual(c2.unseen, ['src/auth/big.js'])
+})
+
+test('unread cited file refusal names rule 8 fresh review at the tip with open findings, and never suggests --dispute', () => {
+  const pad = (n) => Array.from({ length: n }, (_, i) => `export const p${i} = ${i}`).join('\n') + '\n'
+  commit({ 'src/huge.js': 'export const huge = 1\n' })
+  const onHuge = scored({ issue: 'huge is wrong', file: 'src/huge.js', line: '1', quote: 'export const huge = 1' })
+  const r = review({ STUB_FINDINGS: JSON.stringify({ findings: [onHuge] }) })
+  commit({ 'src/huge.js': pad(200) })
+  const check = fixCheck(r.id, { REVIEW_TEST_DIFF_CAP: '1500' })
+  assert.ok(check.manifest.unread.some(([p, why]) => p === 'src/huge.js' && why === 'oversize'), JSON.stringify(check.manifest.unread))
+  const res = close(r.id, { f1: fixed })
+  refused(res, /Fixed f1: the fix check did not read src\/huge\.js \(oversize\).*fresh review at the tip without --code-only.*\/pr-review.*rule 8.*open findings/s)
+  assert.doesNotMatch(res.out, /dispute/i)
 })

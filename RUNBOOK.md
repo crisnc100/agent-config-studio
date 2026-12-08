@@ -353,8 +353,9 @@ never reads it, so new data cannot break it.
   links `~/.local/bin/ask-model`. `acs` names the copy as stale when it
   differs from `tools/ask-model.mjs`.
 - The argv per CLI is the advisor skill's and the review runtime's: claude
-  with `--tools` and `--strict-mcp-config`, codex `exec --sandbox read-only`
-  with stdin from /dev/null, grok with the review runtime's tool and MCP
+  with `--tools` and `--strict-mcp-config` and its prompt on stdin (cmux's
+  claude shim refuses an argument over 122,880 bytes), codex `exec --sandbox
+  read-only` with stdin from /dev/null, grok with the review runtime's tool and MCP
   flags plus `--output-format json` (and `--allow Bash` under
   `--investigate`: headless grok refuses an unapproved call and still exits
   0). Proof: `modelUsage` must hold the resolved id, for claude and grok;
