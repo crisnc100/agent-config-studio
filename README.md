@@ -7,6 +7,8 @@ CLIs on your machine — Claude Code, Codex and Grok — in one place, rendered
 properly: instructions (`CLAUDE.md`, `AGENTS.md`), skills, MCP servers, hooks,
 settings, the models they use, and your subscription headroom.
 
+https://github.com/user-attachments/assets/5af592f0-0129-40a2-9e77-7dbcd76f2706
+
 ## Get started
 
 ### What you need
