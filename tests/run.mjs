@@ -2,7 +2,7 @@
  * Runs the test files tests/SUITE puts in one group, or (--local) everything
  * ./verify.sh owns, in list order, one process per file.
  *
- *   node tests/run.mjs <group> | --local  [--list] [--jobs N] [--root <dir>]
+ *   node tests/run.mjs <group> | --local  [--list] [--jobs N] [--file-timeout S] [--root <dir>]
  *
  * --list prints the files it would run, in order, and runs nothing. --root
  * points at another tree holding tests/SUITE (tests/suite-coverage.mjs and
@@ -21,6 +21,12 @@
  * A failed run sets the exit code and returns rather than calling
  * process.exit(), which would drop output still queued for a slow stdout.
  *
+ * Each file runs as its own process group with stdin from /dev/null (a
+ * test that reads stdin finishes rather than waiting on the terminal), and
+ * has --file-timeout S seconds (or ACS_TEST_FILE_TIMEOUT; default 600) to
+ * finish. A file past its limit is stopped with every process it started and
+ * fails the run like any failing file. Ctrl-C on the runner stops them too.
+ *
  * A selection that names no file is refused, never a pass: a
  * typo in a group name in ci.yml must turn the job red, not green with zero
  * tests. So is a malformed list or a listed file that is missing, before any
@@ -36,7 +42,7 @@
  *
  * Node 20.0.0 runs this in CI: no API newer than that.
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -48,6 +54,75 @@ export const LANES = ['local', 'manual', 'helper'];
 const GROUP = /^[a-z0-9][a-z0-9-]*$/;
 const HOME_OVERRIDE_VARS = ['CODEX_HOME', 'GROK_HOME', 'CLAUDE_CONFIG_DIR', 'ZDOTDIR', 'WT_HOME'];
 
+const DEFAULT_FILE_TIMEOUT_SECS = 600;
+
+// Each running file's process group, stopped when the runner exits: a detached group no longer gets the terminal's Ctrl-C.
+const activeGroups = new Set();
+function groupAlive(pid) {
+  try { process.kill(-pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+const settle = (ms) => new Promise((res) => setTimeout(res, ms));
+async function stopGroup(pid, graceMs = 5000) {
+  try { process.kill(-pid, 'SIGTERM'); } catch {}
+  for (const t = Date.now(); groupAlive(pid) && Date.now() - t < graceMs;) await settle(50);
+  if (!groupAlive(pid)) return;
+  try { process.kill(-pid, 'SIGKILL'); } catch {}
+  for (const t = Date.now(); groupAlive(pid) && Date.now() - t < 2000;) await settle(50);
+}
+let groupSweepInstalled = false;
+function ensureGroupSweep() {
+  if (groupSweepInstalled) return;
+  groupSweepInstalled = true;
+  // Reached with groups still running only on an exit no signal led to; nothing can be awaited here, so no grace.
+  process.on('exit', () => { for (const pid of activeGroups) { try { process.kill(-pid, 'SIGKILL'); } catch {} } });
+  installSignalExit();
+}
+// A stopped runner stops its groups before it exits, escalating to SIGKILL, since nothing else can reach a detached
+// group. The grace is shorter than review.mjs's 5 s, so a close that stops this runner on its deadline sees it finish
+// before the close's own SIGKILL lands on it.
+const SIGNAL_GRACE_MS = 2000;
+const stopAllGroups = () => Promise.all([...activeGroups].map((pid) => stopGroup(pid, SIGNAL_GRACE_MS)));
+
+/**
+ * Runs one test file to completion or to its limit. Resolves { status, signal,
+ * timedOut } or { error }; a timed-out file resolves only once its whole group
+ * is gone.
+ */
+function runFile(root, file, { stdout, stderr, env, limitSecs }) {
+  ensureGroupSweep();
+  return new Promise((resolve) => {
+    let child;
+    const opts = { cwd: root, stdio: ['ignore', stdout, stderr], detached: true };
+    if (env) opts.env = env;
+    try {
+      child = spawn(process.execPath, [path.join(root, file)], opts);
+    } catch (error) {
+      resolve({ error });
+      return;
+    }
+    let settled = false;
+    let stopping = null;
+    const pid = child.pid;
+    if (pid) activeGroups.add(pid);
+    // setTimeout fires at once past 2^31-1 ms (about 24 days), so a huge limit is held there.
+    const timer = setTimeout(() => { stopping = stopGroup(pid); }, Math.min(limitSecs * 1000, 2 ** 31 - 1));
+    const done = async (r) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (stopping) await stopping;
+      activeGroups.delete(pid);
+      resolve({ ...r, timedOut: !!stopping });
+    };
+    child.once('error', (error) => done({ error }));
+    child.once('close', (status, signal) => done({ status, signal }));
+  });
+}
+// 124 is timeout(1)'s exit code for a command it stopped.
+const TIMED_OUT = 124;
+const secsText = (s) => (s >= 60 && s % 60 === 0 ? `${s / 60} min` : `${s} s`);
+const timeoutWhy = (limitSecs, secs) => `timed out after ${secsText(limitSecs)} (ran ${secs}s); stopped it and every process it started (--file-timeout or ACS_TEST_FILE_TIMEOUT changes the limit)`;
+
 const activeDecoys = new Set();
 function removeDecoy(dir) {
   if (!dir) return;
@@ -58,11 +133,16 @@ function sweepDecoys() {
   for (const dir of [...activeDecoys]) removeDecoy(dir);
 }
 let signalExitInstalled = false;
+let signalStopping = false;
 function installSignalExit() {
   if (signalExitInstalled) return;
   signalExitInstalled = true;
   for (const [sig, n] of [['SIGINT', 2], ['SIGTERM', 15]]) {
-    process.on(sig, () => process.exit(128 + n));
+    process.on(sig, () => {
+      if (signalStopping) return;
+      signalStopping = true;
+      stopAllGroups().then(() => process.exit(128 + n));
+    });
   }
 }
 
@@ -220,6 +300,12 @@ async function main(argv) {
   let root = path.join(HERE, '..');
   let list = false;
   let jobs = 1;
+  let limitSecs = DEFAULT_FILE_TIMEOUT_SECS;
+  const parseLimit = (v, from) => {
+    if (!/^[0-9]*\.?[0-9]+$/.test(v || '') || !(Number(v) > 0)) refuse(`${from} needs a positive number of seconds, got ${v === undefined ? 'nothing' : `"${v}"`}`);
+    return Number(v);
+  };
+  if (process.env.ACS_TEST_FILE_TIMEOUT != null && process.env.ACS_TEST_FILE_TIMEOUT !== '') limitSecs = parseLimit(process.env.ACS_TEST_FILE_TIMEOUT, 'ACS_TEST_FILE_TIMEOUT');
   const picks = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -228,13 +314,15 @@ async function main(argv) {
       const n = argv[++i];
       if (!/^[1-9][0-9]*$/.test(n || '')) refuse(`--jobs needs a positive whole number, got ${n === undefined ? 'nothing' : `"${n}"`}`);
       jobs = Number(n);
+    } else if (a === '--file-timeout') {
+      limitSecs = parseLimit(argv[++i], '--file-timeout');
     } else if (a === '--root') {
       if (!argv[i + 1]) refuse('--root needs a folder');
       root = path.resolve(argv[++i]);
     } else if (a === '--local' || !a.startsWith('-')) picks.push(a);
     else refuse(`unknown option ${a}`);
   }
-  if (picks.length !== 1) refuse('usage: node tests/run.mjs <group> | --local  [--list] [--jobs N] [--root <dir>]');
+  if (picks.length !== 1) refuse('usage: node tests/run.mjs <group> | --local  [--list] [--jobs N] [--file-timeout S] [--root <dir>]');
   const pick = picks[0];
 
   const suitePath = path.join(root, 'tests', 'SUITE');
@@ -261,7 +349,7 @@ async function main(argv) {
   const label = pick === '--local' ? 'local' : pick;
   const isolated = pick !== '--local';
   const realBefore = isolated ? observeRealHomes() : null;
-  if (jobs > 1) return runSideBySide(chosen, jobs, root, label, { isolated, realBefore });
+  if (jobs > 1) return runSideBySide(chosen, jobs, root, label, { isolated, realBefore, limitSecs });
   const start = performance.now();
   for (const [i, e] of chosen.entries()) {
     console.log(`\n=== ${e.file} (${i + 1}/${chosen.length})`);
@@ -269,18 +357,18 @@ async function main(argv) {
     const t0 = performance.now();
     let r, leaks;
     try {
-      const opts = { cwd: root, stdio: 'inherit' };
-      if (decoy) opts.env = childEnv(decoy);
-      r = spawnSync(process.execPath, [path.join(root, e.file)], opts);
+      r = await runFile(root, e.file, { stdout: 'inherit', stderr: 'inherit', env: decoy ? childEnv(decoy) : null, limitSecs });
       leaks = decoy && !r.error ? listDecoyLeaks(decoy) : { found: [], total: 0 };
     } finally {
       removeDecoy(decoy);
     }
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     if (r.error) refuse(`could not start ${e.file}: ${r.error.message}`);
-    const code = exitCode(r.status, r.signal);
+    const code = r.timedOut ? TIMED_OUT : exitCode(r.status, r.signal);
     if (code !== 0 || leaks.total > 0) {
-      const why = code !== 0 && leaks.total > 0
+      const why = r.timedOut
+        ? `${timeoutWhy(limitSecs, secs)}${leaks.total > 0 ? `; wrote to decoy HOME: ${formatLeaks(leaks)}` : ''}`
+        : code !== 0 && leaks.total > 0
         ? `exit ${r.status ?? r.signal} after ${secs}s; wrote to decoy HOME: ${formatLeaks(leaks)}`
         : code !== 0
           ? `exit ${r.status ?? r.signal} after ${secs}s`
@@ -302,7 +390,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-async function runSideBySide(chosen, jobs, root, label, { isolated = false, realBefore = null } = {}) {
+async function runSideBySide(chosen, jobs, root, label, { isolated = false, realBefore = null, limitSecs = DEFAULT_FILE_TIMEOUT_SECS } = {}) {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acs-run-'));
   const sweep = () => { try { fs.rmSync(outDir, { recursive: true, force: true }); } catch {} };
   process.on('exit', sweep);
@@ -326,31 +414,15 @@ async function runSideBySide(chosen, jobs, root, label, { isolated = false, real
     const fd = fs.openSync(log, 'w');
     const decoy = isolated ? createDecoyHome() : null;
     const t0 = performance.now();
-    return new Promise((resolve) => {
-      let settled = false;
-      const done = (r) => {
-        if (settled) return;
-        settled = true;
-        let leaks = { found: [], total: 0 };
-        try { if (decoy && !r.error) leaks = listDecoyLeaks(decoy); }
-        finally { removeDecoy(decoy); }
-        const secs = (performance.now() - t0) / 1000;
-        fileSecs += secs;
-        resolve({ e, log, secs, leaks, ...r });
-      };
-      let child;
-      try {
-        const opts = { cwd: root, stdio: ['ignore', fd, fd] };
-        if (decoy) opts.env = childEnv(decoy);
-        child = spawn(process.execPath, [path.join(root, e.file)], opts);
-      } catch (err) {
-        done({ error: err });
-        return;
-      } finally {
-        fs.closeSync(fd);
-      }
-      child.once('error', (err) => done({ error: err }));
-      child.once('close', (status, signal) => done({ status, signal }));
+    const running = runFile(root, e.file, { stdout: fd, stderr: fd, env: decoy ? childEnv(decoy) : null, limitSecs });
+    fs.closeSync(fd);
+    return running.then((r) => {
+      let leaks = { found: [], total: 0 };
+      try { if (decoy && !r.error) leaks = listDecoyLeaks(decoy); }
+      finally { removeDecoy(decoy); }
+      const secs = (performance.now() - t0) / 1000;
+      fileSecs += secs;
+      return { e, log, secs, leaks, ...r };
     });
   }
 
@@ -360,7 +432,7 @@ async function runSideBySide(chosen, jobs, root, label, { isolated = false, real
       while (!stopped && next < to) {
         const k = next++;
         const r = await runOne(k);
-        if (r.error || exitCode(r.status, r.signal) !== 0 || r.leaks.total > 0) stopped = true;
+        if (r.error || r.timedOut || exitCode(r.status, r.signal) !== 0 || r.leaks.total > 0) stopped = true;
         slots[k].resolve(r);
       }
     };
@@ -385,9 +457,11 @@ async function runSideBySide(chosen, jobs, root, label, { isolated = false, real
       if (r.error) {
         console.log(`=== FAIL ${r.e.file}: could not start: ${r.error.message}`);
         failures.push({ e: r.e, code: 2 });
-      } else if (exitCode(r.status, r.signal) !== 0 || r.leaks.total > 0) {
-        const code = exitCode(r.status, r.signal);
-        const why = code !== 0 && r.leaks.total > 0
+      } else if (r.timedOut || exitCode(r.status, r.signal) !== 0 || r.leaks.total > 0) {
+        const code = r.timedOut ? TIMED_OUT : exitCode(r.status, r.signal);
+        const why = r.timedOut
+          ? `${timeoutWhy(limitSecs, secs)}${r.leaks.total > 0 ? `; wrote to decoy HOME: ${formatLeaks(r.leaks)}` : ''}`
+          : code !== 0 && r.leaks.total > 0
           ? `exit ${r.status ?? r.signal} after ${secs}s; wrote to decoy HOME: ${formatLeaks(r.leaks)}`
           : code !== 0
             ? `exit ${r.status ?? r.signal} after ${secs}s`

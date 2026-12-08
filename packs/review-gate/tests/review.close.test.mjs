@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -200,6 +200,99 @@ test('1.5 configured verifyCmd runs on close; no test command needs logged nonem
   const passed = close(r.id)
   assert.equal(passed.status, 0, passed.out)
   assert.deepEqual(lines().at(-1).tests, { cmd: 'true', passed: true })
+})
+const gone = (pid) => { try { process.kill(pid, 0); return false } catch (e) { return e.code === 'ESRCH' } }
+const logPathIn = (out) => out.match(/Test output log: (\S+)/)?.[1]
+test('1.5 a close whose tests outlast the time limit fails saying so, and stops every process the command started', () => {
+  const r = review({ STUB_FINDINGS: '{"findings":[]}' })
+  const before = lines()
+  const pidFile = join(ROOT, 'sleeper.pid')
+  rmSync(pidFile, { force: true })
+  const t0 = Date.now()
+  const result = close(r.id, {}, ['--test-cmd', `sleep 60 & echo $! > ${pidFile}; echo started; wait`], { REVIEW_TEST_TIMEOUT_MINUTES: '0.02' })
+  assert.ok(Date.now() - t0 < 25000, `the close waited ${Date.now() - t0} ms`)
+  assert.notEqual(result.status, 0, result.out)
+  assert.match(result.out, /Tests failed at HEAD: timed out after 1\.2 s/)
+  assert.match(result.out, /started/)
+  const pid = Number(readFileSync(pidFile, 'utf8'))
+  assert.ok(pid > 0 && gone(pid), `the background sleep ${pid} the test command started is still running`)
+  assert.deepEqual(lines(), before)
+  // A test command that finishes inside the limit still passes.
+  const passed = close(r.id, {}, ['--test-cmd', 'true'], { REVIEW_TEST_TIMEOUT_MINUTES: '0.5' })
+  assert.equal(passed.status, 0, passed.out)
+})
+test('1.5 a close timeout over tests/run.mjs leaves no test running, even one that ignores SIGTERM', () => {
+  const r = review({ STUB_FINDINGS: '{"findings":[]}' })
+  const runner = join(dirname(SCRIPT), '..', '..', '..', 'tests', 'run.mjs')
+  const fixture = join(ROOT, 'runner-fixture')
+  rmSync(fixture, { recursive: true, force: true })
+  mkdirSync(join(fixture, 'tests'), { recursive: true })
+  const pidFile = join(ROOT, 'stubborn.pid')
+  rmSync(pidFile, { force: true })
+  writeFileSync(join(fixture, 'tests', 'SUITE'), 'tests/stubborn.mjs ci:g\n')
+  writeFileSync(join(fixture, 'tests', 'stubborn.mjs'),
+    `import fs from 'node:fs'\nprocess.on('SIGTERM', () => {})\nfs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))\nsetInterval(() => {}, 1000)\n`)
+  const result = close(r.id, {}, ['--test-cmd', `${JSON.stringify(process.execPath)} ${JSON.stringify(runner)} g --root ${JSON.stringify(fixture)}`], { REVIEW_TEST_TIMEOUT_MINUTES: '0.05' })
+  assert.notEqual(result.status, 0, result.out)
+  assert.match(result.out, /Tests failed at HEAD: timed out after 3 s/)
+  const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0
+  const alive = pid > 0 && !gone(pid)
+  if (alive) try { process.kill(pid, 'SIGKILL') } catch {}
+  assert.ok(pid > 0 && !alive, `the test ${pid} the runner started outlived the close`)
+})
+for (const [kind, onTerm] of [['ignores SIGTERM', '() => {}'], ['exits 0 on SIGTERM', '() => process.exit(0)']]) {
+  test(`1.5 a close stopped by SIGTERM while its test ${kind} stops the test, exits 143 and records nothing`, async () => {
+    const r = review({ STUB_FINDINGS: '{"findings":[]}' })
+    const before = lines()
+    const pidFile = join(ROOT, 'interrupted.pid')
+    rmSync(pidFile, { force: true })
+    const test = `process.on('SIGTERM', ${onTerm}); require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`
+    const child = spawn(process.execPath, [SCRIPT, '--close', r.id, '--status', status({}), '--test-cmd', `${JSON.stringify(process.execPath)} -e ${JSON.stringify(test)}`],
+      { cwd: REPO, env: environment(), stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    child.stdout.on('data', (d) => { out += d })
+    child.stderr.on('data', (d) => { out += d })
+    const guard = setTimeout(() => child.kill('SIGKILL'), 25000)
+    const started = setInterval(() => { if (existsSync(pidFile) && readFileSync(pidFile, 'utf8')) { clearInterval(started); child.kill('SIGTERM') } }, 50)
+    const code = await new Promise((res) => child.on('exit', (c, sig) => res(c ?? sig)))
+    clearTimeout(guard)
+    clearInterval(started)
+    child.stdout.destroy()
+    child.stderr.destroy()
+    const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0
+    const alive = pid > 0 && !gone(pid)
+    if (alive) try { process.kill(pid, 'SIGKILL') } catch {}
+    assert.ok(pid > 0 && !alive, `the test ${pid} outlived the close:\n${out}`)
+    assert.equal(code, 143, out)
+    assert.deepEqual(lines(), before)
+  })
+}
+test('1.5 a failed close shows the last lines of stdout and stderr together, and names the log that holds both', () => {
+  const r = review({ STUB_FINDINGS: '{"findings":[]}' })
+  const result = close(r.id, {}, ['--test-cmd', 'echo "warning: deprecated thing" >&2; for i in $(seq 1 100); do echo line-$i; done; echo "not ok 7 the real failure"; exit 1'])
+  assert.notEqual(result.status, 0)
+  assert.match(result.out, /Tests failed at HEAD \(exit 1\)/)
+  assert.match(result.out, /not ok 7 the real failure/)
+  assert.match(result.out, /line-100\b/)
+  assert.doesNotMatch(result.out, /line-50\b/)
+  const log = logPathIn(result.stdout)
+  assert.ok(log, `no log path printed at the start:\n${result.out}`)
+  assert.ok(!resolve(log).startsWith(realpathSync(REPO)) && !resolve(log).startsWith(REPO), `the log ${log} is inside the work tree`)
+  assert.ok(result.stderr.includes(log), 'the failure does not name the log')
+  const text = readFileSync(log, 'utf8')
+  assert.match(text, /warning: deprecated thing/)
+  assert.match(text, /line-1\n[\s\S]*not ok 7 the real failure/)
+})
+test('1.5 the close never hands its test command a stdin to wait on', () => {
+  const r = review({ STUB_FINDINGS: '{"findings":[]}' })
+  const result = close(r.id, {}, ['--test-cmd', 'cat > /dev/null; true'], { REVIEW_TEST_TIMEOUT_MINUTES: '0.2' })
+  assert.equal(result.status, 0, result.out)
+})
+test('1.5 an unusable testTimeoutMinutes is named and the default used', () => {
+  const r = review({ STUB_FINDINGS: '{"findings":[]}' })
+  const result = close(r.id, {}, ['--test-cmd', 'true'], { REVIEW_TEST_TIMEOUT_MINUTES: 'soon' })
+  assert.equal(result.status, 0, result.out)
+  assert.match(result.out, /REVIEW_TEST_TIMEOUT_MINUTES "soon" is not a positive number of minutes; using 45/)
 })
 test('1.6 clean reviews remain open until close runs tests and records exact closeHead', () => {
   const r = review({ STUB_FINDINGS: '{"findings":[]}' })

@@ -217,6 +217,73 @@ for (const args of [['g'], ['g', '--jobs', '1']]) {
   ok(`node tests/run.mjs ${args.join(' ')}: a file's output reaches stdout while it runs`, r.code === 0 && /w: released/.test(r.out), `${r.code}\n${r.out}`);
 }
 
+console.log('\nrun.mjs: a file past its time limit is stopped with its children; stdin is never waited on');
+{
+  const gone = (pid) => { try { process.kill(pid, 0); return false; } catch (e) { return e.code === 'ESRCH'; } };
+  // The hung file starts a grandchild that would outlive it, as a server or a CLI child does.
+  const hung = `import fs from 'node:fs';
+import { spawn } from 'node:child_process';
+const kid = spawn('sleep', ['60'], { stdio: 'ignore' });
+fs.writeFileSync(process.env.KID_PID, String(kid.pid));
+console.log('hung: started');
+setTimeout(() => {}, 60000);
+`;
+  for (const [args, env] of [[['g', '--file-timeout', '1'], {}], [['g', '--jobs', '2'], { ACS_TEST_FILE_TIMEOUT: '1' }]]) {
+    const kidPid = path.join(tempDir('acs-run-kid-'), 'kid.pid');
+    const suite = ['tests/hung.mjs ci:g', 'tests/after.mjs ci:g', ''].join('\n');
+    const t0 = Date.now();
+    const r = run(suite, { 'tests/hung.mjs': hung, 'tests/after.mjs': FILE('after', { ms: 3000 }) }, args, { KID_PID: kidPid, ...env });
+    const secs = (Date.now() - t0) / 1000;
+    const pid = fs.existsSync(kidPid) ? Number(fs.readFileSync(kidPid, 'utf8')) : 0;
+    ok(`node tests/run.mjs ${args.join(' ')}: a file past its limit fails the run, named with the limit`, r.status !== 0 && secs < 20
+      && /=== FAIL tests\/hung\.mjs: timed out after 1 s/.test(r.out) && /hung: started/.test(r.out), `${r.status} ${secs}s\n${r.out}`);
+    ok(`node tests/run.mjs ${args.join(' ')}: the child the hung file started is stopped too`, pid > 0 && gone(pid), `pid ${pid}`);
+  }
+  {
+    const r = run('tests/a.mjs ci:g\n', { 'tests/a.mjs': FILE('a') }, ['g', '--file-timeout', 'soon']);
+    ok('a --file-timeout that is not a positive number of seconds is refused', r.status === 2 && /--file-timeout needs a positive number of seconds/.test(r.out), `${r.status}\n${r.out}`);
+  }
+  // A stopped runner must not leave a test behind, even one that ignores SIGTERM in a group of its own.
+  const stubborn = `import fs from 'node:fs';
+process.on('SIGTERM', () => {});
+fs.writeFileSync(process.env.KID_PID, String(process.pid));
+setInterval(() => {}, 1000);
+`;
+  for (const args of [['g'], ['g', '--jobs', '2']]) {
+    const root = tree({ 'tests/SUITE': 'tests/stubborn.mjs ci:g\n', 'tests/stubborn.mjs': stubborn });
+    const kidPid = path.join(root, 'kid.pid');
+    const child = spawn(process.execPath, [RUNNER, '--root', root, ...args], { env: { ...process.env, KID_PID: kidPid }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { out += d; });
+    const guard = setTimeout(() => child.kill('SIGKILL'), 20000);
+    const started = setInterval(() => { if (fs.existsSync(kidPid) && fs.readFileSync(kidPid, 'utf8')) { clearInterval(started); child.kill('SIGTERM'); } }, 50);
+    // 'exit', not 'close': in a serial run a surviving test holds the runner's stdout pipe open.
+    const code = await new Promise((res) => child.on('exit', (c, sig) => res(c ?? sig)));
+    clearTimeout(guard);
+    clearInterval(started);
+    child.stdout.destroy();
+    child.stderr.destroy();
+    const pid = fs.existsSync(kidPid) ? Number(fs.readFileSync(kidPid, 'utf8')) : 0;
+    const alive = pid > 0 && !gone(pid);
+    if (alive) { try { process.kill(pid, 'SIGKILL'); } catch {} }
+    ok(`node tests/run.mjs ${args.join(' ')}: SIGTERM on the runner stops a test that ignores SIGTERM before the runner exits`, code === 143 && pid > 0 && !alive, `exit ${code}, pid ${pid}${alive ? ' still running' : ''}\n${out}`);
+  }
+  // The runner's own stdin stays open and silent, as a terminal's does: a file that reads it must still finish.
+  const reader = `process.stdin.resume();\nprocess.stdin.on('end', () => { console.log('reader: saw end'); process.exit(0); });\n`;
+  for (const args of [['g'], ['g', '--jobs', '2']]) {
+    const root = tree({ 'tests/SUITE': 'tests/reader.mjs ci:g\n', 'tests/reader.mjs': reader });
+    const child = spawn(process.execPath, [RUNNER, '--root', root, ...args], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { out += d; });
+    const guard = setTimeout(() => child.kill('SIGKILL'), 15000);
+    const code = await new Promise((res) => child.on('close', (c) => res(c)));
+    clearTimeout(guard);
+    ok(`node tests/run.mjs ${args.join(' ')}: a file that reads stdin finishes instead of waiting on the runner's`, code === 0 && /reader: saw end/.test(out), `${code}\n${out}`);
+  }
+}
+
 console.log('\nrun.mjs decoy HOME: negative control and isolation');
 {
   const homeLog = path.join(tempDir('acs-decoy-check-'), 'homes.txt');

@@ -117,6 +117,15 @@ The file's header spells out the format.
   runs; `--list` prints the files without running them. It runs one file at a
   time with its output live, stops at the first failing file with that file's
   exit code, and refuses a group with no files.
+- Each test file runs as its own process group with stdin from `/dev/null`
+  (a test that reads stdin ends instead of waiting), serial or under
+  `--jobs`. A file gets `--file-timeout S` seconds, or `ACS_TEST_FILE_TIMEOUT`
+  (default 600; anything but a positive number is refused with exit 2). Past
+  the limit the runner sends the group SIGTERM, then SIGKILL after 5 s, prints
+  `=== FAIL <file>: timed out after ...` and counts the file as failed with
+  exit code 124. Ctrl-C or SIGTERM on
+  the runner stops every running group the same way (SIGKILL after 2 s) and
+  exits 128+signal.
 - `--jobs N` runs up to N files at once; anything but a positive whole number
   is refused with exit 2. Each file's output is held in a temp file and
   printed whole, in run order, so the log reads like a serial run. `serial`
