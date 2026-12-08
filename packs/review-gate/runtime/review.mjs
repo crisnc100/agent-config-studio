@@ -175,7 +175,7 @@ if (hasFlag('--gate')) {
 // ever adds tracked files and links. Env and the home configs always count.
 let gateConfigError
 const COMMAND_KEYS = ['verifyCmd', 'classifier', 'base']
-// watch opens a pane in your terminal: a branch you check out must not turn it on, nor lift the limit that stops a hung close.
+// watch opens a pane in your terminal, and testTimeoutMinutes bounds the close: a branch you check out must not turn the one on or lift the other.
 const OWN_FILE_KEYS = [...COMMAND_KEYS, 'coverageExempt', 'coverageExemptDefaults', 'grokMcpAllow', 'watch', 'testTimeoutMinutes']
 // Set when the repo file failed that check: its `pick` may name a family, never a command to run.
 let REPO_PICK_UNTRUSTED = false
@@ -827,10 +827,10 @@ const testLimitMinutes = () => {
 }
 const minutesText = (minutes) => minutes >= 1 ? `${+minutes.toFixed(2)} min` : `${+(minutes * 60).toFixed(1)} s`
 const settle = (ms) => new Promise((done) => setTimeout(done, ms))
-// The command runs as its own process group so a timeout or Ctrl-C stops everything it started: killing only the shell
-// leaves its children running (a hung close on Docket sat at 0% CPU for hours). Both streams go to one log file as they
-// arrive, so a watcher can tail it and a failure on stdout is never hidden behind warnings on stderr. stdin is
-// /dev/null: a test that waits for input finishes instead of hanging.
+// The command runs as its own process group so a timeout or Ctrl-C stops everything it started; killing only the shell
+// would leave its children running. Both streams go to one log file as they arrive, so a watcher can tail it and a
+// failure on stdout is never hidden behind warnings on stderr. stdin is /dev/null: a test that waits for input ends
+// instead of hanging.
 async function runLimited(command, label) {
   const minutes = testLimitMinutes()
   const dir = mkdtempSync(join(tmpdir(), 'review-tests-'))
