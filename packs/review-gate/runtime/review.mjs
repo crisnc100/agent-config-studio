@@ -3655,7 +3655,7 @@ function checkFixed(review, r, check, statuses) {
     }
     if (missing.length)
       throw new Error(`Fixed ${f.id}: the fix check did not read ${missing.join(', ')}; only a file whose change it read can show the fix, and a file too big ` +
-        'for its prompt stays unread. Run a fresh review at the tip (code-review rule 8), which is handed this unclosed review\'s open findings, or have the operator waive it')
+        'for its prompt stays unread. Run a fresh review at the tip without --code-only (as /pr-review runs it; code-review rule 8), which is handed this unclosed review\'s open findings, or have the operator waive it')
   }
 }
 // The exact paths a finding cites, as its quotes were checked: its main place and every instance. None for an unlocated,
