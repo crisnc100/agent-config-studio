@@ -1,0 +1,5 @@
+{
+  "f1": { "status": "fixed" },
+  "f2": { "status": "fixed" },
+  "x1": { "status": "deferred", "reason": "LOW 7/100 hardening note: no known CLI closes stdin early and still exits 0; filed for a later PR" }
+}
