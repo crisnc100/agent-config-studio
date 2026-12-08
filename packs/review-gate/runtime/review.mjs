@@ -828,7 +828,8 @@ const testLimitMinutes = () => {
 const minutesText = (minutes) => minutes >= 1 ? `${+minutes.toFixed(2)} min` : `${+(minutes * 60).toFixed(1)} s`
 const settle = (ms) => new Promise((done) => setTimeout(done, ms))
 // The command runs as its own process group so a timeout or Ctrl-C stops everything it started; killing only the shell
-// would leave its children running. Both streams go to one log file as they arrive, so a watcher can tail it and a
+// would leave its children running. A signal never returns: once the group is gone the process exits 128+n, so an
+// interrupted run is never read as a result and nothing is recorded. Both streams go to one log file as they arrive, so a watcher can tail it and a
 // failure on stdout is never hidden behind warnings on stderr. stdin is /dev/null: a test that waits for input ends
 // instead of hanging.
 async function runLimited(command, label) {
@@ -857,15 +858,15 @@ async function runLimited(command, label) {
     try { process.kill(-group, 'SIGKILL') } catch {}
     for (let t = Date.now(); alive() && Date.now() - t < 2000; ) await settle(50)
   }
-  let signalled = false
+  let timedOut = false, stopping = null, signalExit = null
   const onSignal = (signal) => {
-    if (signalled) return
-    signalled = true
-    stopGroup().then(() => process.exit(128 + (signal === 'SIGINT' ? 2 : 15)))
+    if (signalExit !== null) return
+    signalExit = 128 + (signal === 'SIGINT' ? 2 : 15)
+    stopping = stopGroup()
+    stopping.then(() => process.exit(signalExit))
   }
   process.on('SIGINT', onSignal)
   process.on('SIGTERM', onSignal)
-  let timedOut = false, stopping = null
   // setTimeout fires at once past 2^31-1 ms (about 24 days), so a huge limit is held there.
   const timer = setTimeout(() => { timedOut = true; stopping = stopGroup() }, Math.min(minutes * 60_000, 2 ** 31 - 1))
   const result = await new Promise((done) => {
@@ -874,6 +875,11 @@ async function runLimited(command, label) {
   })
   clearTimeout(timer)
   if (stopping) await stopping
+  // A signal during either wait replaced `stopping` with its own stop: wait for that one, then exit.
+  if (signalExit !== null) {
+    await stopping
+    process.exit(signalExit)
+  }
   process.off('SIGINT', onSignal)
   process.off('SIGTERM', onSignal)
   return { ...result, timedOut, log, minutes }

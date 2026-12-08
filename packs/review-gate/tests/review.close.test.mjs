@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -240,6 +240,33 @@ test('1.5 a close timeout over tests/run.mjs leaves no test running, even one th
   if (alive) try { process.kill(pid, 'SIGKILL') } catch {}
   assert.ok(pid > 0 && !alive, `the test ${pid} the runner started outlived the close`)
 })
+for (const [kind, onTerm] of [['ignores SIGTERM', '() => {}'], ['exits 0 on SIGTERM', '() => process.exit(0)']]) {
+  test(`1.5 a close stopped by SIGTERM while its test ${kind} stops the test, exits 143 and records nothing`, async () => {
+    const r = review({ STUB_FINDINGS: '{"findings":[]}' })
+    const before = lines()
+    const pidFile = join(ROOT, 'interrupted.pid')
+    rmSync(pidFile, { force: true })
+    const test = `process.on('SIGTERM', ${onTerm}); require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`
+    const child = spawn(process.execPath, [SCRIPT, '--close', r.id, '--status', status({}), '--test-cmd', `${JSON.stringify(process.execPath)} -e ${JSON.stringify(test)}`],
+      { cwd: REPO, env: environment(), stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    child.stdout.on('data', (d) => { out += d })
+    child.stderr.on('data', (d) => { out += d })
+    const guard = setTimeout(() => child.kill('SIGKILL'), 25000)
+    const started = setInterval(() => { if (existsSync(pidFile) && readFileSync(pidFile, 'utf8')) { clearInterval(started); child.kill('SIGTERM') } }, 50)
+    const code = await new Promise((res) => child.on('exit', (c, sig) => res(c ?? sig)))
+    clearTimeout(guard)
+    clearInterval(started)
+    child.stdout.destroy()
+    child.stderr.destroy()
+    const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0
+    const alive = pid > 0 && !gone(pid)
+    if (alive) try { process.kill(pid, 'SIGKILL') } catch {}
+    assert.ok(pid > 0 && !alive, `the test ${pid} outlived the close:\n${out}`)
+    assert.equal(code, 143, out)
+    assert.deepEqual(lines(), before)
+  })
+}
 test('1.5 a failed close shows the last lines of stdout and stderr together, and names the log that holds both', () => {
   const r = review({ STUB_FINDINGS: '{"findings":[]}' })
   const result = close(r.id, {}, ['--test-cmd', 'echo "warning: deprecated thing" >&2; for i in $(seq 1 100); do echo line-$i; done; echo "not ok 7 the real failure"; exit 1'])
