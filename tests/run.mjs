@@ -62,9 +62,9 @@ function groupAlive(pid) {
   try { process.kill(-pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 const settle = (ms) => new Promise((res) => setTimeout(res, ms));
-async function stopGroup(pid) {
+async function stopGroup(pid, graceMs = 5000) {
   try { process.kill(-pid, 'SIGTERM'); } catch {}
-  for (const t = Date.now(); groupAlive(pid) && Date.now() - t < 5000;) await settle(50);
+  for (const t = Date.now(); groupAlive(pid) && Date.now() - t < graceMs;) await settle(50);
   if (!groupAlive(pid)) return;
   try { process.kill(-pid, 'SIGKILL'); } catch {}
   for (const t = Date.now(); groupAlive(pid) && Date.now() - t < 2000;) await settle(50);
@@ -73,9 +73,15 @@ let groupSweepInstalled = false;
 function ensureGroupSweep() {
   if (groupSweepInstalled) return;
   groupSweepInstalled = true;
-  process.on('exit', () => { for (const pid of activeGroups) { try { process.kill(-pid, 'SIGTERM'); } catch {} } });
+  // Reached with groups still running only on an exit no signal led to; nothing can be awaited here, so no grace.
+  process.on('exit', () => { for (const pid of activeGroups) { try { process.kill(-pid, 'SIGKILL'); } catch {} } });
   installSignalExit();
 }
+// A stopped runner stops its groups before it exits, escalating to SIGKILL, since nothing else can reach a detached
+// group. The grace is shorter than review.mjs's 5 s, so a close that stops this runner on its deadline sees it finish
+// before the close's own SIGKILL lands on it.
+const SIGNAL_GRACE_MS = 2000;
+const stopAllGroups = () => Promise.all([...activeGroups].map((pid) => stopGroup(pid, SIGNAL_GRACE_MS)));
 
 /**
  * Runs one test file to completion or to its limit. Resolves { status, signal,
@@ -127,11 +133,16 @@ function sweepDecoys() {
   for (const dir of [...activeDecoys]) removeDecoy(dir);
 }
 let signalExitInstalled = false;
+let signalStopping = false;
 function installSignalExit() {
   if (signalExitInstalled) return;
   signalExitInstalled = true;
   for (const [sig, n] of [['SIGINT', 2], ['SIGTERM', 15]]) {
-    process.on(sig, () => process.exit(128 + n));
+    process.on(sig, () => {
+      if (signalStopping) return;
+      signalStopping = true;
+      stopAllGroups().then(() => process.exit(128 + n));
+    });
   }
 }
 

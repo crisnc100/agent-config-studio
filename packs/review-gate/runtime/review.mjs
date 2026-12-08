@@ -857,9 +857,11 @@ async function runLimited(command, label) {
     try { process.kill(-group, 'SIGKILL') } catch {}
     for (let t = Date.now(); alive() && Date.now() - t < 2000; ) await settle(50)
   }
+  let signalled = false
   const onSignal = (signal) => {
-    try { process.kill(-group, 'SIGTERM') } catch {}
-    process.exit(128 + (signal === 'SIGINT' ? 2 : 15))
+    if (signalled) return
+    signalled = true
+    stopGroup().then(() => process.exit(128 + (signal === 'SIGINT' ? 2 : 15)))
   }
   process.on('SIGINT', onSignal)
   process.on('SIGTERM', onSignal)

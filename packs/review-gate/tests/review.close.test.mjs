@@ -221,6 +221,25 @@ test('1.5 a close whose tests outlast the time limit fails saying so, and stops 
   const passed = close(r.id, {}, ['--test-cmd', 'true'], { REVIEW_TEST_TIMEOUT_MINUTES: '0.5' })
   assert.equal(passed.status, 0, passed.out)
 })
+test('1.5 a close timeout over tests/run.mjs leaves no test running, even one that ignores SIGTERM', () => {
+  const r = review({ STUB_FINDINGS: '{"findings":[]}' })
+  const runner = join(dirname(SCRIPT), '..', '..', '..', 'tests', 'run.mjs')
+  const fixture = join(ROOT, 'runner-fixture')
+  rmSync(fixture, { recursive: true, force: true })
+  mkdirSync(join(fixture, 'tests'), { recursive: true })
+  const pidFile = join(ROOT, 'stubborn.pid')
+  rmSync(pidFile, { force: true })
+  writeFileSync(join(fixture, 'tests', 'SUITE'), 'tests/stubborn.mjs ci:g\n')
+  writeFileSync(join(fixture, 'tests', 'stubborn.mjs'),
+    `import fs from 'node:fs'\nprocess.on('SIGTERM', () => {})\nfs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))\nsetInterval(() => {}, 1000)\n`)
+  const result = close(r.id, {}, ['--test-cmd', `${JSON.stringify(process.execPath)} ${JSON.stringify(runner)} g --root ${JSON.stringify(fixture)}`], { REVIEW_TEST_TIMEOUT_MINUTES: '0.05' })
+  assert.notEqual(result.status, 0, result.out)
+  assert.match(result.out, /Tests failed at HEAD: timed out after 3 s/)
+  const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0
+  const alive = pid > 0 && !gone(pid)
+  if (alive) try { process.kill(pid, 'SIGKILL') } catch {}
+  assert.ok(pid > 0 && !alive, `the test ${pid} the runner started outlived the close`)
+})
 test('1.5 a failed close shows the last lines of stdout and stderr together, and names the log that holds both', () => {
   const r = review({ STUB_FINDINGS: '{"findings":[]}' })
   const result = close(r.id, {}, ['--test-cmd', 'echo "warning: deprecated thing" >&2; for i in $(seq 1 100); do echo line-$i; done; echo "not ok 7 the real failure"; exit 1'])
