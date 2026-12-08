@@ -168,7 +168,7 @@ test('x4 a filed protected finding marked fixed needs the fix check to have aske
   closed(r.id, { f1: fixed })
 })
 
-test('x5 grouped instances: a fixed status needs every changed instance path in the fix check\'s read list; an oversize one is refused, naming dispute or waive', () => {
+test('x5 grouped instances: a fixed status needs every changed instance path in the fix check\'s read list; an oversize one is refused, naming fresh tip review or waive', () => {
   const pad = (n) => Array.from({ length: n }, (_, i) => `export const p${i} = ${i}`).join('\n') + '\n'
   commit({ 'src/huge.js': 'export const huge = 1\n' })
   const grouped = { ...ONE, instances: [
@@ -180,7 +180,9 @@ test('x5 grouped instances: a fixed status needs every changed instance path in 
   commit({ 'src/one.js': 'export const one = 3\n', 'src/two.js': 'export const two = 3\n', 'src/huge.js': pad(200) })
   const check = fixCheck(r.id, { REVIEW_TEST_DIFF_CAP: '1500' })
   assert.ok(check.manifest.unread.some(([p, why]) => p === 'src/huge.js' && why === 'oversize'), JSON.stringify(check.manifest.unread))
-  refused(close(r.id, { f1: fixed }), /Fixed f1: the fix check did not read src\/huge\.js \(oversize\).*dispute.*waive/s)
+  const refusedOversize = close(r.id, { f1: fixed })
+  refused(refusedOversize, /Fixed f1: the fix check did not read src\/huge\.js \(oversize\).*fresh review at the tip.*rule 8.*open findings.*waive/s)
+  assert.doesNotMatch(refusedOversize.out, /dispute/i)
   assert.equal(records().filter((e) => e.type === 'close').length, 0)
 })
 
@@ -512,7 +514,7 @@ test('a gitlink replaced by a binary file is unreadable: the push goes through a
   allowed(push('HEAD:refs/heads/unsub'))
 })
 
-test('a blocking fix-check finding marked fixed is refused: defer it and slice; a cited path the fix check capped is refused, naming dispute or waive', () => {
+test('a blocking fix-check finding marked fixed is refused: defer it and slice; a cited path the fix check capped is refused, naming fresh tip review or waive', () => {
   const pad = (n, name) => Array.from({ length: n }, (_, i) => `export const ${name}${i} = ${i}`).join('\n') + '\n'
   commit({ 'src/a.js': 'export const a = 1\n', 'src/b.js': 'export const b = 1\n' })
   const grouped = scored({ issue: 'a and b are wrong', file: 'src/a.js', line: '1', quote: 'export const a = 1',
@@ -523,7 +525,9 @@ test('a blocking fix-check finding marked fixed is refused: defer it and slice; 
   const check = fixCheck(r.id, { REVIEW_TEST_DIFF_CAP: '1500', STUB_FINDINGS: JSON.stringify({ findings: [x1] }) })
   assert.ok(check.manifest.unread.some(([p, why]) => p === 'src/b.js' && why === 'capped'), JSON.stringify(check.manifest.unread))
   const deferX1 = { x1: { status: 'deferred', reason: 'next PR' } }
-  refused(close(r.id, { f1: fixed, ...deferX1 }), /Fixed f1: the fix check did not read src\/b\.js \(capped\).*dispute.*waive/s)
+  const refusedCapped = close(r.id, { f1: fixed, ...deferX1 })
+  refused(refusedCapped, /Fixed f1: the fix check did not read src\/b\.js \(capped\).*fresh review at the tip.*rule 8.*open findings.*waive/s)
+  assert.doesNotMatch(refusedCapped.out, /dispute/i)
   // With f1 settled by a REFUTED from another family, the fix-check finding's own refusal shows.
   appendFileSync(LOG, `${JSON.stringify({ type: 'dispute', ts: new Date().toISOString(), review: r.id, finding: 'f1', verdict: 'REFUTED', verifier: 'opus', family: 'sol' })}\n`)
   const rejectF1 = { f1: { status: 'rejected', reason: 'a and b are meant', evidence: 'src/a.js:1', response: 'intentional' } }

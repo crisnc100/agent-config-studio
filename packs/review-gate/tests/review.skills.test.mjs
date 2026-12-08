@@ -558,7 +558,7 @@ test('manifests: the skills state the coverage rule, the fix check\'s reads and 
       'Binary, oversize and submodule changes are named as not read and make the tier HIGH; they never block the push.',
       "A blocking or protected finding marked fixed needs the review's one fix check",
       'or whose files are back at their base state (the fix landed in another file, or restored them), needs only the asking',
-      "A cited file too big for the fix check's prompt stays unread: dispute or waive that finding.",
+      "A cited file too big for the fix check's prompt stays unread: run a fresh review at the tip (rule 8), which is handed the unclosed review's open findings, or have the operator waive that finding.",
       'no later pass reads a fix to an `x…` finding, so `fixed` on a blocking or protected one is refused; fix it, defer it, and slice its files at the tip.']) assert.ok(text.includes(phrase), `${f}: ${phrase}`)
   }
   for (const f of SKILLS('pr-review')) {
