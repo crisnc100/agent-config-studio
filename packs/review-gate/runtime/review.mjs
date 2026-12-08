@@ -2766,9 +2766,9 @@ function runAgy(m, prompt, schema) {
   }
 }
 
-function spawnAsync(cmd, args) {
+function spawnAsync(cmd, args, input) {
   return new Promise((resolve, reject) => {
-    const c = spawn(cmd, args, { maxBuffer: 64 * 1024 * 1024 })
+    const c = spawn(cmd, args, { stdio: [input !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 })
     let out = ''
     let err = ''
     if (MODEL_DEADLINE) {
@@ -2789,6 +2789,10 @@ function spawnAsync(cmd, args) {
       try { const wrap = JSON.parse(out); if (wrap?.is_error && wrap.result != null) said = ` · ${String(wrap.result).slice(0, 300)}` } catch { /* not its JSON */ }
       reject(new Error(`${cmd} exited ${code}: ${String(err).slice(0, 300)}${said}`))
     })
+    if (input !== undefined) {
+      c.stdin.on('error', () => {})
+      c.stdin.end(input)
+    }
   })
 }
 
@@ -2807,9 +2811,9 @@ function parseClaude(stdout) {
 }
 
 async function runClaude(m, prompt, schema, role) {
+  // Prompt goes on stdin rather than argv: cmux's claude shim rejects arguments over 122,880 bytes.
   const out = await spawnAsync('claude', [
     '-p',
-    prompt,
     '--model',
     m.id,
     '--effort',
@@ -2830,7 +2834,7 @@ async function runClaude(m, prompt, schema, role) {
     'user',
     '--append-system-prompt',
     `You are a precise ${role}. Report only real defects; do not invent issues.`,
-  ])
+  ], prompt)
   const result = parseClaude(out)
   // The model Claude reports it ran as: kept for eval records only.
   if (!EVAL_MODE) return { result }

@@ -37,7 +37,8 @@ const a = process.argv.slice(2)
 if (${J(name)} === 'codex' && a[0] === 'mcp') { console.log('[]'); process.exit(0) }
 if (${J(name)} === 'grok' && a[0] === 'inspect') { console.log(JSON.stringify({ mcpServers: [], plugins: [] })); process.exit(0) }
 const seq = fs.readdirSync(${J(ARGV)}).length
-fs.writeFileSync(path.join(${J(ARGV)}, '${name}-' + String(seq).padStart(3, '0') + '.json'), JSON.stringify(a))
+const stdin = ${J(name)} === 'claude' ? fs.readFileSync(0, 'utf8') : ''
+fs.writeFileSync(path.join(${J(ARGV)}, '${name}-' + String(seq).padStart(3, '0') + '.json'), JSON.stringify({ argv: a, stdin }))
 const model = a[a.indexOf(${J(name)} === 'claude' ? '--model' : '-m') + 1]
 console.log(${J(name)} === 'codex' ? 'stub answer' : JSON.stringify({ type: 'result', is_error: false, result: 'stub answer', text: 'stub answer', modelUsage: { [model]: {} } }))
 `, 0o755)
@@ -86,7 +87,11 @@ function run(shell, script) {
   assert.equal(r.error, undefined, String(r.error))
   assert.doesNotMatch(r.stderr, /jq: error|command not found|bad substitution|parse error|unknown (role|model family)/, `${shell}:\n${r.stderr}`)
   const calls = { claude: [], codex: [], grok: [] }
-  for (const name of readdirSync(ARGV).sort()) calls[name.split('-')[0]].push(JSON.parse(readFileSync(join(ARGV, name), 'utf8')))
+  for (const name of readdirSync(ARGV).sort()) {
+    const { argv, stdin } = JSON.parse(readFileSync(join(ARGV, name), 'utf8'))
+    argv.stdin = stdin
+    calls[name.split('-')[0]].push(argv)
+  }
   return calls
 }
 /** The effort an argv passes: its value, null when the flag is left out. An empty value is returned as ''. */
@@ -100,6 +105,11 @@ function effortIn(cli, argv) {
   return argv.includes(flag) ? argv[argv.indexOf(flag) + 1] ?? '' : null
 }
 const modelIn = (cli, argv) => argv[argv.indexOf(cli === 'claude' ? '--model' : '-m') + 1]
+const promptOf = (cli, argv) => (cli === 'claude' ? argv.stdin : cli === 'codex' ? argv.at(-1) : argv[argv.indexOf('-p') + 1])
+function assertPromptSent(cli, argv, text, label) {
+  assert.ok(promptOf(cli, argv).includes(text), `${label}: prompt carries ${J(text)}`)
+  if (cli === 'claude') assert.ok(!argv.some((a) => a.includes(text)), `${label}: claude prompt stays off argv`)
+}
 /** The CLI an id runs on, stated here rather than read from the router under test. */
 const cliOf = (id) => ({ claude: 'claude', gpt: 'codex', grok: 'grok', gemini: 'agy' })[id.split('-')[0]]
 /** The one model call a snippet made: on `cli`, and on no other CLI. */
@@ -131,10 +141,11 @@ test('build (codex): the Bounce runs on bounce-prompt.md and the Grade on grade-
         const id = models[JSON.parse(spawnSync(join(BIN, 'model-id'), ['--role', role, '--json'], { env: { HOME, PATH }, encoding: 'utf8' }).stdout).family]
         const ask = asks.find((line) => line.includes(`--role ${role} `))
         assert.match(ask, new RegExp(`# GATE=${gate}$`), `the ${role} line is the ${gate}`)
-        const argv = onlyCall(run(shell, `${fill(setup.replace(/^GATE=bounce/m, `GATE=${gate}`))}\n${fill(ask)}\n`), cliOf(id), `${shell} ${gate} ${J(doc)}`)
-        assert.ok(argv.includes(own), `${shell} ${gate} sends its own prompt: ${argv.join(' ')}`)
-        assert.ok(!argv.includes(other), `${shell} ${gate} never sends the other gate's prompt`)
-        assert.equal(modelIn(cliOf(id), argv), id, `${shell} ${gate} runs the ${role} role's model`)
+        const cli = cliOf(id)
+        const argv = onlyCall(run(shell, `${fill(setup.replace(/^GATE=bounce/m, `GATE=${gate}`))}\n${fill(ask)}\n`), cli, `${shell} ${gate} ${J(doc)}`)
+        assertPromptSent(cli, argv, own, `${shell} ${gate}`)
+        assert.ok(!promptOf(cli, argv).includes(other) && !argv.includes(other), `${shell} ${gate} never sends the other gate's prompt`)
+        assert.equal(modelIn(cli, argv), id, `${shell} ${gate} runs the ${role} role's model`)
       }
     }
   }
@@ -153,9 +164,11 @@ test('build (claude): its gates send their own prompt files through ask-model, s
         const id = models[JSON.parse(spawnSync(join(BIN, 'model-id'), ['--role', role, '--json'], { env: { HOME, PATH }, encoding: 'utf8' }).stdout).family]
         const ask = asks.find((line) => line.startsWith(`ask-model --role ${role} `))
         assert.match(ask, new RegExp(`# ${gate}$`), `the ${role} line is the ${gate}`)
-        const argv = onlyCall(run(shell, `${fill(ask)}\n`), cliOf(id), `${shell} ${gate} ${J(doc)}`)
-        assert.ok(argv.includes(own) && !argv.includes(other), `${shell} ${gate} sends its own prompt only: ${argv.join(' ')}`)
-        assert.equal(modelIn(cliOf(id), argv), id, `${shell} ${gate} runs the ${role} role's model`)
+        const cli = cliOf(id)
+        const argv = onlyCall(run(shell, `${fill(ask)}\n`), cli, `${shell} ${gate} ${J(doc)}`)
+        assertPromptSent(cli, argv, own, `${shell} ${gate}`)
+        assert.ok(!promptOf(cli, argv).includes(other) && !argv.includes(other), `${shell} ${gate} sends its own prompt only: ${argv.join(' ')}`)
+        assert.equal(modelIn(cli, argv), id, `${shell} ${gate} runs the ${role} role's model`)
       }
     }
   }
@@ -233,7 +246,7 @@ for (const harness of ['claude', 'codex']) {
       for (const [label, doc, family, expected] of cases) {
         roles(doc)
         const argv = expectEfforts(shell, label, run(shell, `${fill(ask, { '<family>': family })}\n`), family, expected)
-        assert.ok(argv.includes('THE PROMPT'), `${shell} ${label}: the prompt file is what the model gets`)
+        assertPromptSent(cliOf(models[family]), argv, 'THE PROMPT', `${shell} ${label}`)
       }
     }
   })
@@ -257,7 +270,7 @@ for (const harness of ['claude', 'codex']) {
         roles(doc)
         const calls = run(shell, `${fill(invoke).replace(/^METHOD=advisor/m, `METHOD=${method}`)}\n`)
         const argv = expectEfforts(shell, label, calls, family, expected)
-        assert.ok(argv.some((a) => a.includes('THE CONTRACT')), `${shell} ${label}: the contract is in the prompt`)
+        assertPromptSent(cliOf(models[family]), argv, 'THE CONTRACT', `${shell} ${label}`)
       }
     }
   })
@@ -282,10 +295,12 @@ for (const harness of ['claude', 'codex']) {
         const role = JSON.parse(spawnSync(join(BIN, 'model-id'), ['--role', 'advisor', '--json'], { env: { HOME, PATH }, encoding: 'utf8' }).stdout)
         assert.equal(role.altEffort, expected ?? '', `${label}: the roles give this altEffort`)
         const id = models[role.alt]
-        const argv = onlyCall(run(shell, `${setup}${fill(swap)}\n`), cliOf(id), `${shell} ${label}`)
-        assert.equal(effortIn(cliOf(id), argv), expected, `${shell} ${label}: ${argv.join(' ')}`)
-        assert.equal(modelIn(cliOf(id), argv), id, `${shell} ${label}: the second opinion's model`)
-        assert.ok(argv.includes('THE GRADE PROMPT') && !argv.includes('THE BOUNCE PROMPT'), `${shell} ${label}: the Grade's prompt only`)
+        const cli = cliOf(id)
+        const argv = onlyCall(run(shell, `${setup}${fill(swap)}\n`), cli, `${shell} ${label}`)
+        assert.equal(effortIn(cli, argv), expected, `${shell} ${label}: ${argv.join(' ')}`)
+        assert.equal(modelIn(cli, argv), id, `${shell} ${label}: the second opinion's model`)
+        assertPromptSent(cli, argv, 'THE GRADE PROMPT', `${shell} ${label}`)
+        assert.ok(!promptOf(cli, argv).includes('THE BOUNCE PROMPT') && !argv.includes('THE BOUNCE PROMPT'), `${shell} ${label}: the Grade's prompt only`)
       }
     }
   })
@@ -410,7 +425,7 @@ for (const harness of ['claude', 'codex']) {
           const label = `${shell} ${name} ${J(doc)}`
           const argv = onlyCall(run(shell, `${setup}${fill(line)}\n`), cliOf(id), label)
           assert.equal(modelIn(cliOf(id), argv), id, `${label}: the role's model`)
-          assert.ok(argv.includes('THE GRADE PROMPT'), `${label}: the Grade's prompt`)
+          assertPromptSent(cliOf(id), argv, 'THE GRADE PROMPT', label)
           if (cliOf(id) === 'codex') assert.equal(argv[argv.indexOf('--output-schema') + 1], installed, `${label}: codex gets the file`)
           else assert.deepEqual(JSON.parse(argv[argv.indexOf('--json-schema') + 1]), schema, `${label}: the schema's JSON`)
         }

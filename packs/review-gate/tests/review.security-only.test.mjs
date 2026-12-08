@@ -42,7 +42,7 @@ const fs = require('node:fs')
 const a = process.argv.slice(2), cli = require('node:path').basename(process.argv[1])
 if (a[0] === 'mcp') { console.log('[]'); process.exit(0) }
 const schema = a.includes('--output-schema') ? fs.readFileSync(a[a.indexOf('--output-schema')+1],'utf8') : a[a.indexOf('--json-schema')+1]
-const prompt = cli === 'codex' ? a.at(-1) : a[a.indexOf('-p')+1]
+const prompt = cli === 'codex' ? a.at(-1) : cli === 'claude' ? fs.readFileSync(0, 'utf8') : a[a.indexOf('-p')+1]
 const kind = schema.includes('"scores"') ? 'scores' : schema.includes('"verdicts"') ? 'verdicts' : prompt.includes(${JSON.stringify(MARKER)}) ? 'security' : 'code'
 fs.appendFileSync(${JSON.stringify(CALLS)}, JSON.stringify({ cli, kind, prompt }) + '\\n')
 const reply = kind === 'scores' ? '{"scores":[]}' : kind === 'verdicts' ? '{"verdicts":[]}'

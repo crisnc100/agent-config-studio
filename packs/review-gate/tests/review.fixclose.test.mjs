@@ -24,7 +24,7 @@ const fs = require('node:fs'), path = require('node:path')
 const a = process.argv.slice(2)
 if (a[0] === 'mcp') { console.log('[]'); process.exit(0) } // codex mcp list: no MCP servers, never recorded
 const schema = a.includes('--output-schema') ? fs.readFileSync(a[a.indexOf('--output-schema')+1],'utf8') : a[a.indexOf('--json-schema')+1]
-const prompt = a.includes('--output-schema') ? a.at(-1) : a[1]
+const prompt = a.includes('--output-schema') ? a.at(-1) : path.basename(process.argv[1]) === 'claude' ? fs.readFileSync(0, 'utf8') : a[1]
 fs.writeFileSync(path.join(${JSON.stringify(CALLS)}, process.pid+'-'+Date.now()+'.json'), JSON.stringify({prompt}))
 const reply = schema.includes('"scores"') ? '{"scores":[]}'
   : schema.includes('"verdicts"') ? '{"verdicts":[{"index":0,"verdict":"REFUTED","evidence":"src/one.js:1 intended"}]}'

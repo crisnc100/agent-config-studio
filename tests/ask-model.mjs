@@ -44,8 +44,12 @@ const fs = require('node:fs');
 const a = process.argv.slice(2);
 const val = (...f) => { const i = a.findIndex((x) => f.includes(x)); return i === -1 ? undefined : a[i + 1]; };
 const st = fs.fstatSync(0);
+if (${J(name)} === 'claude' && process.env.STUB_EARLY_EXIT) { process.stderr.write('claude: early exit\\n'); process.exit(1); }
+const piped = st.isFIFO() || st.isSocket();
+const stdinText = ${J(name)} === 'claude' && piped ? fs.readFileSync(0, 'utf8') : null;
 fs.appendFileSync(process.env.STUB_LOG, JSON.stringify({ name: ${J(name)}, argv: a, cwd: process.cwd(),
-  stdin: st.isFIFO() ? 'pipe' : st.isCharacterDevice() ? 'chardev' : st.isFile() ? 'file' : 'other',
+  stdin: piped ? 'pipe' : st.isCharacterDevice() ? 'chardev' : st.isFile() ? 'file' : 'other',
+  stdinText,
   mcpEnv: [process.env.GROK_CLAUDE_MCPS_ENABLED ?? null, process.env.GROK_CURSOR_MCPS_ENABLED ?? null],
   home: process.env.HOME ?? null, grokHome: process.env.GROK_HOME ?? null,
   homeEntries: (() => { try { return fs.readdirSync(process.env.HOME).length; } catch { return null; } })() }) + '\\n');
@@ -164,7 +168,7 @@ fs.readFileSync = function (p, ...rest) {
 const on = (env) => ({ NODE_OPTIONS: `--require=${PRELOAD}`, TEMP: tmp, TMP: tmp, ...env });
 const LANDLOCK = on({ FAKE_PLATFORM: 'linux', FAKE_LSM: 'lockdown,capability,landlock,yama\n' });
 
-const CLAUDE_RO = (id, effort) => ['-p', PROMPT, '--model', id, ...(effort ? ['--effort', effort] : []), '--output-format', 'json',
+const CLAUDE_RO = (id, effort) => ['-p', '--model', id, ...(effort ? ['--effort', effort] : []), '--output-format', 'json',
   '--dangerously-skip-permissions', '--tools', 'Read,Grep,Glob', '--strict-mcp-config', '--setting-sources', 'user'];
 const CODEX = (id, effort) => ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-m', id,
   ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), PROMPT];
@@ -183,10 +187,10 @@ console.log('\nask-model: each CLI\'s argv');
 const WORK = mk('work');
 {
   const r = ask(['--family', 'fable', '--effort', 'high']);
-  ok('claude: exact argv, read-only tools, no MCP', r.code === 0 && same(r.argv, CLAUDE_RO(IDS.fable, 'high')), show(r));
+  ok('claude: exact argv, read-only tools, no MCP, prompt off argv', r.code === 0 && same(r.argv, CLAUDE_RO(IDS.fable, 'high')), show(r));
   ok('claude: the answer on stdout, one label line on stderr',
      r.out === `answer from ${IDS.fable}\n` && r.err === `ask-model: fable (${IDS.fable}, effort high, read-only)\n`, show(r));
-  ok('claude: stdin is /dev/null, one call', r.calls.length === 1 && r.calls[0].stdin === 'chardev', show(r));
+  ok('claude: stdin is a pipe carrying the prompt, one call', r.calls.length === 1 && r.calls[0].stdin === 'pipe' && r.calls[0].stdinText === PROMPT, show(r));
 
   const c = ask(['--family', 'sol', '--effort', 'xhigh', '--cwd', WORK]);
   ok('codex: exact argv (read-only sandbox, -m, the effort as -c)', c.code === 0 && c.calls[0]?.name === 'codex' && same(c.argv, CODEX(IDS.sol, 'xhigh')), show(c));
@@ -200,7 +204,20 @@ const WORK = mk('work');
   const dash = path.join(tmp, 'dash.txt');
   fs.writeFileSync(dash, '---\ntitle: brief\n');
   const d = ask(['--family', 'fable'], { prompt: dash });
-  ok('a prompt starting with "-" goes in after a newline, so no CLI reads it as a flag', d.code === 0 && d.argv?.[1] === '\n---\ntitle: brief\n', show(d));
+  ok('claude: a prompt starting with "-" goes on stdin, never argv', d.code === 0 && !d.argv.some((a) => a.includes('title: brief')) && d.calls[0]?.stdinText === '\n---\ntitle: brief\n', show(d));
+  const dg = ask(['--family', 'grok', '--cwd', WORK], { prompt: dash });
+  ok('a prompt starting with "-" goes in after a newline on argv CLIs, so no CLI reads it as a flag', dg.code === 0 && dg.argv?.[1] === '\n---\ntitle: brief\n', show(dg));
+
+  const big = path.join(tmp, 'big-prompt.txt');
+  const BIG = `${'x'.repeat(150_000)}\nBIG-PROMPT-END-122880\n`;
+  fs.writeFileSync(big, BIG);
+  const b = ask(['--family', 'fable', '--effort', 'high'], { prompt: big });
+  ok('claude: a prompt over 122,880 bytes goes intact on stdin and never appears in argv',
+     b.code === 0 && b.calls.length === 1 && b.calls[0].stdin === 'pipe' && b.calls[0].stdinText === BIG
+     && b.argv.every((arg) => arg.length < 1000 && !arg.includes('BIG-PROMPT-END-122880')), show(b));
+  const early = ask(['--family', 'fable'], { prompt: big, env: { STUB_EARLY_EXIT: '1' } });
+  ok('claude: an early exit before reading a >122,880-byte stdin fails cleanly with no EPIPE crash',
+     early.code === 4 && /claude: early exit/.test(early.err) && !/EPIPE/.test(early.err), show(early));
 }
 
 console.log('\nask-model: an empty effort passes no effort flag');
@@ -839,7 +856,7 @@ console.log('\nask-model: --schema');
 
   const c = sc(['--family', 'fable', '--effort', 'high'], { STUB_STRUCTURED: J(good), STUB_ANSWER: 'prose the model also wrote' });
   ok('claude: --json-schema with the schema\'s JSON, after the other flags, MCP still off',
-     c.code === 0 && same(c.argv, [...CLAUDE_RO(IDS.fable, 'high').slice(0, 8), '--json-schema', J(VERDICT), ...CLAUDE_RO(IDS.fable, 'high').slice(8)]), show(c));
+     c.code === 0 && same(c.argv, [...CLAUDE_RO(IDS.fable, 'high').slice(0, 7), '--json-schema', J(VERDICT), ...CLAUDE_RO(IDS.fable, 'high').slice(7)]), show(c));
   ok('claude: stdout is only the structured_output, as JSON', c.out === `${J(good, null, 2)}\n` && JSON.parse(c.out).verdict === 'PASS', show(c));
   const x = sc(['--family', 'sol', '--effort', 'xhigh'], { STUB_ANSWER: J(good) });
   ok('codex: --output-schema with the file\'s absolute path, before the prompt',

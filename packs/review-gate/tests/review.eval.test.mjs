@@ -43,7 +43,7 @@ const a = process.argv.slice(2), cli = require('node:path').basename(process.arg
 if (a[0] === 'mcp') { console.log('[]'); process.exit(0) }
 if (a[0] === 'inspect') { console.log(JSON.stringify({ mcpServers: [], plugins: [] })); process.exit(0) }
 const schema = a.includes('--output-schema') ? fs.readFileSync(a[a.indexOf('--output-schema')+1],'utf8') : a[a.indexOf('--json-schema')+1]
-const prompt = cli === 'codex' ? a.at(-1) : a[a.indexOf('-p')+1]
+const prompt = cli === 'codex' ? a.at(-1) : cli === 'claude' ? fs.readFileSync(0, 'utf8') : a[a.indexOf('-p')+1]
 const model = cli === 'codex' ? (a.find((x) => x.startsWith('model=')) || '').slice(6) : a[a.indexOf(cli === 'claude' ? '--model' : '-m')+1]
 const kind = schema.includes('"scores"') ? 'scores' : schema.includes('"verdicts"') ? 'verdicts' : prompt.includes('SECURITY REVIEW ONLY.') ? 'security' : 'code'
 fs.appendFileSync(${JSON.stringify(CALLS)}, JSON.stringify({ cli, model, kind, cwd: process.cwd() }) + '\\n')

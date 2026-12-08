@@ -606,7 +606,8 @@ function argvFor(vendor, { id, effort, prompt, cwd, mode, mcpOff = [], schema = 
   // The structured-output flags review.mjs passes: the schema's JSON for claude and grok, its file for codex.
   const json = schema ? ['--json-schema', JSON.stringify(schema.doc)] : [];
   if (vendor === 'claude') {
-    return ['-p', prompt, '--model', id, ...(effort ? ['--effort', effort] : []), '--output-format', 'json', ...json,
+    // Prompt goes on stdin rather than argv: cmux's claude shim rejects arguments over 122,880 bytes.
+    return ['-p', '--model', id, ...(effort ? ['--effort', effort] : []), '--output-format', 'json', ...json,
       // --tools decides which tools exist, so skipping the prompts is safe; --strict-mcp-config with
       // no --mcp-config loads no MCP server. Without the skip, a deny rule or hook blocks a read silently.
       // --setting-sources: a headless run honours the repo's .claude settings, hooks included, so only your own
@@ -1456,8 +1457,8 @@ function changedPaths(before, after) {
   return [...moved, ...[...new Set([...b.keys(), ...a.keys()])].filter((p) => b.get(p) !== a.get(p)).sort()];
 }
 
-/** Run the CLI with stdin from /dev/null; a signal to ask-model goes on to the CLI. */
-function run(bin, argv, cwd, env, { nativeBuild = false } = {}) {
+/** Run the CLI with stdin from /dev/null (or `input` on a pipe); a signal to ask-model goes on to the CLI. */
+function run(bin, argv, cwd, env, { nativeBuild = false, input } = {}) {
   return new Promise((done) => {
     const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
     let child;
@@ -1480,7 +1481,7 @@ function run(bin, argv, cwd, env, { nativeBuild = false } = {}) {
       done(cancelledBy ? { ...r, cancelledBy } : r);
     };
     try {
-      child = spawn(bin, argv, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], ...(nativeBuild && { detached: true }) });
+      child = spawn(bin, argv, { cwd, env, stdio: [input !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'], ...(nativeBuild && { detached: true }) });
     } catch (e) {
       finish({ error: e });
       return;
@@ -1496,6 +1497,10 @@ function run(bin, argv, cwd, env, { nativeBuild = false } = {}) {
       if (nativeBuild) setImmediate(finish, result);
       else finish(result);
     });
+    if (input !== undefined) {
+      child.stdin.on('error', () => {});
+      child.stdin.end(input);
+    }
   });
 }
 
@@ -2191,7 +2196,7 @@ async function main(argv) {
   let args;
   try { args = argvFor(vendor, { ...m, prompt, cwd, mode, mcpOff, schema, logFile, allowCommands: o.allowCommands ?? [], resultFile, resume: o.resume ?? null }); } catch (e) { result.error = `${e.message} — ${vendor} was not run`; return finish(4); }
   const r = wall ? await run(SANDBOX_EXEC, agyWall(wall, [bin, ...args]), cwd, env)
-    : await run(bin, args, cwd, env, { nativeBuild: o.build });
+    : await run(bin, args, cwd, env, { nativeBuild: o.build, ...(vendor === 'claude' && { input: prompt }) });
   // A call grok refused for want of approval leaves only this line, and grok still exits 0.
   if (vendor === 'grok') {
     for (const line of String(r.stderr || '').split('\n')) if (/permission required:/.test(line)) process.stderr.write(`ask-model: grok: ${line.trim()}\n`);
