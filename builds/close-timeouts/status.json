@@ -1,0 +1,6 @@
+{
+  "f1": { "status": "fixed" },
+  "x1": { "status": "deferred", "reason": "fixed in f647555 (an interrupted close stops its tests fully and records nothing); its files were reviewed at the tip in slice 2026-12-08-18-28-57-f5bfae" },
+  "x2": { "status": "deferred", "reason": "same root as x1, fixed in f647555 and reviewed at the tip in slice 2026-12-08-18-28-57-f5bfae" },
+  "x3": { "status": "deferred", "reason": "LOW 10/100 hardening: the test log has no size cap; the time limit still ends the run; filed for a later PR" }
+}
