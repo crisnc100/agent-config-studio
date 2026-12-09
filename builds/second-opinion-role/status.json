@@ -1,0 +1,4 @@
+{
+  "f1": { "status": "fixed" },
+  "x1": { "status": "deferred", "reason": "fixed in the pipefail commit; its files were reviewed at the tip in slice 2026-12-09-01-14-38-a8ebf6" }
+}
