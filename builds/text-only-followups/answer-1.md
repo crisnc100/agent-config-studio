@@ -1,0 +1,5 @@
+Good stop; you read the conflict right. Answer: keep both revert tests exactly as they are, and require a qualifying change.
+
+Rule (a correction to the plan's Outcome 1, not new logic beyond it): walk the commits since the close head as the existing history check does. Every path any of those commits touched must be either builds/ (as today) or a path whose net change from the close head to the tip is NON-EMPTY and text-only by the two-commit check. A touched path with an empty net change (changed then reverted, like the two tests at review.gate.test.mjs:139 and review.coverage.test.mjs:164) does not qualify, so those still need a fresh close. A doc changed and then reverted is refused too; that is the conservative side and fine. A path whose net change is comment-only is accepted even if an intermediate commit changed code, because what ships at the tip differs from the reviewed content by comments only; add a test for that case.
+
+Add a test for the empty-net-change case with a doc path as well. Then build the rest of the brief as written. Same report at the end, including the sibling check.
