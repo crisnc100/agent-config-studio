@@ -19,7 +19,7 @@ const SHA_OR_NULL = (v) => v === null || (typeof v === 'string' && /^(?:[0-9a-f]
  * A build record: these keys and no others, `native`, and a git report with exactly its fields, each of its type
  * (`dirty` matching `uncommitted`); `git`, when given, is the report the test knows the builder left.
  */
-function assertBuild(build, { completed, answerMissing = false, git }, label) {
+function assertBuild(build, { completed, answerMissing = false, git }, label = 'build record') {
   assert.deepEqual(Object.keys(build).sort(), ['completed', 'execution', 'git', ...(answerMissing ? ['answerMissing'] : [])].sort(), label);
   assert.equal(build.execution, 'native', label);
   assert.equal(build.completed, completed, label);
