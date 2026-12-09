@@ -1,0 +1,10 @@
+One more fix, from the fix check (fix-1796835659296-79c02a). HEAD now carries a context-pass commit 5d52730 (one comment in review.mjs printSummary), a restore commit dbc634e (context-pass.mjs header put back to yours), and builds/ commits. Start from HEAD and leave builds/ alone.
+
+x3 MEDIUM 14/100 (likelihood 2/10 × impact 7/10), review.mjs:4872: "The merge tier takes no account of text-only follow-ups, so an agent merge can land content no reviewer read without a human seeing it… tipTier builds its reasons from readReasons (line 3495), which reads only failed, unreadable and secMissing. So --tier-json prints covered:true with the close's tier unchanged, and merge.mjs merges under policy standard or always. By contrast a file no reviewer could read forces HIGH." Trigger: merge policy standard or always; a README.md, docs/*.md or JS comment edit after a complete close; merge.mjs on the PR.
+
+Goal: when coverage has text-only files, the merge tier is HIGH, with a reason naming them (e.g. "text-only since the close, not reviewed: <files>"), so merge.mjs never merges it on its own and --summary and --tier-json agree. Suggestion: the same treatment the "not read by any reviewer" files already get in readReasons/tipTier. That applies an existing rule to a sibling path; it is not new logic. If the reason needs adding to BRANCH_REASON (~3602) or the tier description text (~3545) for consistency, do that too.
+
+Test-first: a complete close, then a docs-only follow-up → --tier-json shows tier HIGH with that reason and merges:false under policy standard; and the merge.test real-runtime path refuses it if that's cheap to add.
+Run: review.merge, review.gate, review.coverage, review.manifest, review.context-pass (foreground).
+Commit: "Text-only follow-ups make the merge tier HIGH", ending with a blank line and: Claude-Session: https://claude.ai/code/session_01QQJ3FNG3WLpnptNs1uCHGW. If the sandbox blocks git, leave a bundle as before.
+Report short: change, pass counts, sha, and a one-line sibling check (other consumers of the tier: --summary, pr-facts, merge.mjs).
