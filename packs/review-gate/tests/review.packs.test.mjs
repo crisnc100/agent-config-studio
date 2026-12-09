@@ -396,7 +396,13 @@ test('no shipped skill looks up a role\'s alt or a family\'s effort with jq: ask
     assert.match(skill('advisor', harness), /^\s*second\)\s+who=\(--role advisor --second\)/m, `advisor/${harness}: second asks --second`)
     assert.match(skill('build', harness), /^ask-model --second --role advisor --prompt-file /m, `build/${harness}: the swapped Grade asks --second`)
     assert.equal(skill('second-opinion', harness).match(/^\s*\(?\s*ask-model --family "\$family" --effort-from "\$ROLES" --prompt-file /gm)?.length, 2, `second-opinion/${harness}: one call and the parallel one`)
-    assert.equal(skill('second-opinion', harness).match(/^ROLES=advisor,reviewer; model-id --role second-opinion --json >\/dev\/null 2>&1 && ROLES=second-opinion,\$ROLES$/gm)?.length, 2, `second-opinion/${harness}: each call takes effort from second-opinion only when that role exists, then advisor, then reviewer`)
+    const rolesLine = 'ROLES=second-opinion,advisor,reviewer; model-id --role second-opinion --json 2>&1 | grep -q \'unknown role "second-opinion"\' && ROLES=advisor,reviewer'
+    const so = skill('second-opinion', harness).split('\n')
+    const at = so.flatMap((line, i) => line === rolesLine ? [i] : [])
+    assert.equal(at.length, 2, `second-opinion/${harness}: effort from second-opinion first, dropped only when model-id says that role is unknown`)
+    assert.match(so[at[0] + 1], /^ask-model --family "\$family" --effort-from "\$ROLES" --prompt-file /, `second-opinion/${harness}: the single call comes right after its ROLES line`)
+    assert.match(so[at[1] + 1], /^for family in .*; do$/, `second-opinion/${harness}: the parallel ROLES line comes right before the loop`)
+    assert.match(so[at[1] + 2], /^\s*\(\s*ask-model --family "\$family" --effort-from "\$ROLES" --prompt-file /, `second-opinion/${harness}: the loop's call uses it`)
   }
   for (const harness of HARNESSES) {
     const build = skill('build', harness)
