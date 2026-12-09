@@ -12,7 +12,7 @@ Ask another model what it thinks and pass the answer back to the calling agent. 
 The families come from ACS (Models → Roles), never from this file. **The offered families** are:
 
 - the `second-opinion` role's families, in order (`model-id --role second-opinion --json`: `use`), when that role exists. It is a custom role: add it, and set each member's effort, in ACS → Models → Roles;
-- otherwise, without repeats, the `advisor` role's family and its second opinion (`model-id --role advisor --json`: `family`, `alt`) and the `reviewer` role's families (`model-id --role reviewer --json`: `use`). `model-id` exits 2 with "unknown role" when there is no `second-opinion` role.
+- otherwise, without repeats, the `advisor` role's family and its second opinion (`model-id --role advisor --json`: `family`, `alt`) and the `reviewer` role's families (`model-id --role reviewer --json`: `use`). `model-id` says `unknown role "second-opinion"` when there is no such role; a role whose members are all paused still exists.
 
 A family whose CLI is not installed is skipped and named. `ask-model` resolves each id, and each effort comes from ACS as below; never hardcode an id or an effort. If a family does not resolve (ask-model exit 64), say so and skip that model; if `ask-model` or `model-id` itself is missing, say so and point the user at `acs install-model-id`.
 
@@ -43,8 +43,9 @@ family=<family>
 PROMPT_FILE=$(mktemp "${TMPDIR:-/tmp}/second-opinion.XXXXXX")   # write the prompt (What to send) here
 # The effort: the family's in the second-opinion role when that role exists, else in the advisor role, else in
 # the reviewer role (its members[] entry, the alt's altEffort, or the role's effort); in none, its flavor effort;
-# none set, no effort flag at all. ask-model refuses a role that does not exist, so leave second-opinion out then.
-ROLES=advisor,reviewer; model-id --role second-opinion --json >/dev/null 2>&1 && ROLES=second-opinion,$ROLES
+# none set, no effort flag at all. ask-model refuses a role that does not exist, so leave second-opinion out then;
+# test for that error, not the exit code: model-id also exits non-zero when every member is paused.
+ROLES=second-opinion,advisor,reviewer; model-id --role second-opinion --json 2>&1 | grep -q 'unknown role "second-opinion"' && ROLES=advisor,reviewer
 ask-model --family "$family" --effort-from "$ROLES" --prompt-file "$PROMPT_FILE"
 ```
 `ask-model` picks the CLI from the model id, keeps it read-only with no MCP, and checks the answering model where the CLI reports one. The answer is on stdout; one stderr line names the family, id and effort. Exit 0 is the answer. 2: another model answered — not this family's answer; don't present it. 3: the family's CLI is not installed — skip it and say so. 4: the call failed — say so, with the reason from stderr. 64: the family does not resolve — skip it and say so.
@@ -60,7 +61,7 @@ Run the offered families in parallel, blind to each other: send each the same pr
 One background job per family, the same prompt file, each answer kept under its family's name:
 ```bash
 OUT=$(mktemp -d "${TMPDIR:-/tmp}/second-opinion.XXXXXX")
-ROLES=advisor,reviewer; model-id --role second-opinion --json >/dev/null 2>&1 && ROLES=second-opinion,$ROLES
+ROLES=second-opinion,advisor,reviewer; model-id --role second-opinion --json 2>&1 | grep -q 'unknown role "second-opinion"' && ROLES=advisor,reviewer
 for family in <the offered families>; do
   ( ask-model --family "$family" --effort-from "$ROLES" --prompt-file "$PROMPT_FILE" > "$OUT/$family.out" 2> "$OUT/$family.err"; echo $? > "$OUT/$family.exit" ) &
 done
