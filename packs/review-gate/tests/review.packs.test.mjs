@@ -396,7 +396,7 @@ test('no shipped skill looks up a role\'s alt or a family\'s effort with jq: ask
     assert.match(skill('advisor', harness), /^\s*second\)\s+who=\(--role advisor --second\)/m, `advisor/${harness}: second asks --second`)
     assert.match(skill('build', harness), /^ask-model --second --role advisor --prompt-file /m, `build/${harness}: the swapped Grade asks --second`)
     assert.equal(skill('second-opinion', harness).match(/^\s*\(?\s*ask-model --family "\$family" --effort-from "\$ROLES" --prompt-file /gm)?.length, 2, `second-opinion/${harness}: one call and the parallel one`)
-    const rolesLine = 'ROLES=second-opinion,advisor,reviewer; case "$(model-id --role second-opinion --json 2>&1)" in *\'unknown role "second-opinion"\'*) ROLES=advisor,reviewer ;; esac'
+    const rolesLine = 'ROLES=second-opinion,advisor,reviewer; case "$(model-id --role second-opinion --json 2>&1 || true)" in *\'unknown role "second-opinion"\'*) ROLES=advisor,reviewer ;; esac'
     const so = skill('second-opinion', harness).split('\n')
     assert.equal(so.filter((line) => /\bask-model\b.*--family/.test(line)).length, 2, `second-opinion/${harness}: no other ask-model call, so none skips the second-opinion effort`)
     const at = so.flatMap((line, i) => line === rolesLine ? [i] : [])
