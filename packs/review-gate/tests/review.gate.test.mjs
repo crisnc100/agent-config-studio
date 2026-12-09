@@ -148,6 +148,33 @@ test('a docs-only follow-up uses the reviewed state of the doc at the close', ()
   assertTextFollowup('guide.md')
 })
 
+for (const legacy of [false, true]) {
+  test(`a docs follow-up needs a human under standard policy${legacy ? ' even when the close predates tiers' : ''}`, () => {
+    git('reset', '--hard', 'main')
+    writeFileSync(join(SKILL, 'config.json'), JSON.stringify({ merge: { policy: 'standard' } }))
+    commit('guide.md', 'Initial reader instructions\n')
+    const closed = close()
+    assert.equal(closed.tier, 'low')
+    if (legacy) {
+      const log = records()
+      delete log.at(-1).tier
+      delete log.at(-1).tierReasons
+      writeFileSync(LOG, log.map(JSON.stringify).join('\n') + '\n')
+    }
+    commit('guide.md', 'Updated reader instructions\n')
+
+    const json = tier(), shown = summary()
+    allowed(json); allowed(shown)
+    const data = JSON.parse(json.stdout)
+    assert.equal(data.covered, true)
+    assert.equal(data.policy, 'standard')
+    assert.equal(data.tier, 'high')
+    assert.equal(data.merges, false)
+    assert.ok(data.reasons.includes('text-only since the close, not reviewed: guide.md'), json.out)
+    assert.ok(shown.stdout.includes(`Merge tier: HIGH (${data.reasons.join('; ')}). Policy standard: needs a human`), shown.out)
+  })
+}
+
 test('a partial re-close keeps the previous coverage decision for both text-only and code follow-ups', () => {
   commit('docs/nested/guide.md', 'Initial reader instructions\n')
   const reviewRecord = review()

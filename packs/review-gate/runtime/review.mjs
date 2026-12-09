@@ -3491,9 +3491,11 @@ function pathReasons(diff) {
 // HIGH and not-LOW by deferred findings: a deferred HIGH (a deferred criterion is HIGH) or protected one is HIGH; a filed
 // protected LOW (likelihood 1) is named among the MEDIUM reasons, so the PR body shows it and the tier never goes LOW.
 // HIGH by what the passes read: a failed or skipped security pass, a file no reviewer could read (binary, oversize,
-// submodule, not UTF-8) and a file the security pass owed but did not read. Unseen files are not here: the push refuses them.
-const readReasons = ({ failed = [], unreadable = [], secMissing = [] }) => [...new Set(failed),
+// submodule, not UTF-8), a text-only follow-up, and a file the security pass owed but did not read.
+// Unseen files are not here: the push refuses them.
+const readReasons = ({ failed = [], unreadable = [], textOnly = [], secMissing = [] }) => [...new Set(failed),
   ...(unreadable.length ? [`not read by any reviewer: ${listed(unreadable)}`] : []),
+  ...(textOnly.length ? [`text-only since the close, not reviewed: ${listed(textOnly)}`] : []),
   ...(secMissing.length ? [`security pass did not read: ${listed(secMissing)}`] : [])]
 function deferredReasons(deferred) {
   const high = [], medium = [], ids = (list) => list.map((f) => f.id).join(', ')
@@ -3597,15 +3599,14 @@ async function mergeTier(input) {
 // The summary's tier line: the worst tier of the closes that cover the tip, then the summary's own rules, which see the
 // whole branch: riskPaths and always-human on every file the tip changes against base, what the passes read across every
 // covering close (readReasons), and every deferred finding the summary lists (earlier closes' included). Their reasons
-// replace the closes' reasons of the same kind. A close logged before tiers counts as HIGH beside tiered ones; when none
-// has a tier the summary prints no line, exactly as before.
-const BRANCH_REASON = /^(riskPaths|always human|deferred( HIGH| protected)?|filed protected|pre-existing protected|not read by any reviewer|security pass did not read): |^(fix check's )?security pass (failed|skipped)|^nothing deferred$/
-// The tip's tier as data: { tier, reasons, policy, merges, docsTestsOnly }. tier is null when no close has one (then
-// the summary prints no tier line, and nothing merges).
+// replace the closes' reasons of the same kind. A close logged before tiers counts as HIGH beside tiered ones.
+const BRANCH_REASON = /^(riskPaths|always human|deferred( HIGH| protected)?|filed protected|pre-existing protected|not read by any reviewer|text-only since the close, not reviewed|security pass did not read): |^(fix check's )?security pass (failed|skipped)|^nothing deferred$/
+// The tip's tier as data: { tier, reasons, policy, merges, docsTestsOnly }. With only pre-tier closes, the tier is null
+// unless the tip has a text-only follow-up whose files the summary needs to name.
 // preExisting: the branch-wide unfixed pre-existing findings the summary lists; a protected one keeps the tip HIGH whichever
 // closes still cover it. read: the coverage result's readReasons input, over the whole tip.
 function tipTier(closes, { base, tip, deferred, preExisting = [], read = {} }) {
-  if (!closes.some((c) => c.tier))
+  if (!read.textOnly?.length && !closes.some((c) => c.tier))
     return { tier: null, reasons: closes.map((c) => `the close of review ${c.review} has no merge tier (logged before tiers)`), policy: MERGE.policy, merges: false, docsTestsOnly: false }
   const tiers = closes.map((c) => c.tier ? c : { tier: 'high', tierReasons: [`the close of review ${c.review} has no merge tier (logged before tiers)`] })
   const closesWorst = tiers.reduce((w, c) => TIER_RANK[c.tier] > TIER_RANK[w] ? c.tier : w, 'low')

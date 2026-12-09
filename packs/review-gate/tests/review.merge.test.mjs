@@ -436,6 +436,21 @@ test('B10 with the real review.mjs the merge log sits beside the review log, and
   assert.equal(log[1].tier, 'low')
 })
 
+test('a text-only follow-up needs a human with the real review runtime under standard and always policies', () => {
+  realClose()
+  commit({ 'docs/guide.md': '# Guide\nUpdated reader instructions\n' })
+  for (const policy of ['standard', 'always']) {
+    homeConfig({ merge: { policy, onHuman: 'none' } })
+    gh()
+    const r = merge([], { REVIEW_BASE: 'origin/main' })
+    assert.equal(r.status, 11, r.out)
+    assert.match(r.stdout, /^none: .*onHuman none/)
+    assert.deepEqual(writes(), [])
+    const outcome = jsonl(join(dirname(REAL_LOG), 'merge-log.jsonl')).at(-1)
+    assert.equal(outcome.tier, 'high')
+  }
+})
+
 test('B9 a tracked repo config cannot set requireChecks, allowBehind, humanComment or a looser policy; onHuman it may', () => {
   homeConfig({ merge: { policy: 'standard' } })
   commit({ '.claude/review-config.json': JSON.stringify({ merge: { policy: 'always', requireChecks: false, allowBehind: true, humanComment: '@bot deploy', onHuman: 'none' } }) })
