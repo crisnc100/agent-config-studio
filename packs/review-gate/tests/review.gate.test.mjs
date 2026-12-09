@@ -52,11 +52,16 @@ function manifestOf(base, head) {
     .map((p) => [p, before.get(p) ?? null, after.get(p) ?? null])
   return { v: 1, role: 'code', base, head, read, unread: [], promptSha256: 'fixture', cap: 120000 }
 }
-function review(kind = 'review', details = []) {
+function review(kind = 'review', details = [], paths = null) {
   const head = git('rev-parse', 'HEAD'), baseSha = git('merge-base', 'main', 'HEAD')
   const record = { type: 'review', kind, id: `fixture-${records().length}`, head, repo: 'repo', base: 'main', baseSha,
     repoId: realpathSync(join(REPO, '.git')), branch: 'feat', family: 'fixture', model: 'fixture-only', findingDetails: details,
     ...(kind === 'review' && { manifest: manifestOf(baseSha, head) }) }
+  if (paths) {
+    record.paths = paths
+    record.manifest.read = record.manifest.read.filter(([path]) => paths.includes(path))
+    record.files = record.manifest.read.map(([path]) => path)
+  }
   seed(record)
   return record
 }
@@ -199,6 +204,36 @@ test('a partial re-close keeps the previous coverage decision for both text-only
   blocked(push())
   assert.equal(JSON.parse(tier().stdout).covered, false)
 })
+
+for (const partial of [false, true]) {
+  for (const textOnly of [false, true]) {
+    test(`a ${textOnly ? 'doc' : 'code'} follow-up keeps its coverage decision after a complete slice${partial ? ' and a partial re-close' : ''}`, () => {
+      const path = textOnly ? 'guide.md' : 'other.js'
+      commit(path, textOnly ? 'Initial reader instructions\n' : 'export const other = 1\n')
+      const original = review()
+      close(original)
+      commit(path, textOnly ? 'Updated reader instructions\n' : 'export const other = 2\n')
+      const initialPush = push(['HEAD:refs/heads/before-slice'])
+      if (textOnly) allowed(initialPush)
+      else blocked(initialPush)
+
+      const slice = close(review('review', [], ['a.js']))
+      assert.equal(slice.closeHead, git('rev-parse', 'HEAD'))
+      if (partial) {
+        allowed(run(process.execPath, [SCRIPT, '--close', original.id, '--status', join(ROOT, 'statuses.json'), '--test-cmd', 'true'], { REVIEW_BASE: 'main' }))
+        const latest = records().at(-1)
+        assert.equal(latest.status, 'partial')
+        assert.deepEqual(latest.unseen, [path])
+      }
+
+      if (textOnly) assertTextFollowup(path)
+      else {
+        blocked(push(), /1 file\(s\) uncovered: other\.js/)
+        assert.equal(JSON.parse(tier().stdout).covered, false)
+      }
+    })
+  }
+}
 
 for (const [path, from, to] of [
   ['docs/guide.md', 'Initial reader instructions\n', 'Updated reader instructions\n'],

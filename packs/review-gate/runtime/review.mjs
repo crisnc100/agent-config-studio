@@ -4842,15 +4842,18 @@ function manifestCover(entries, tip, checkedTip = tip) {
     const changes = changesBetween(base, checkedTip, textOnly.length ? { head: tipClose.head, paths: textOnly } : null)
     return { tipClose, anchor, base, textOnly, changes, result: judge(changes, evidence) }
   }
-  let selected = assess(usable.find(atTip) || null)
-  // A partial close can anchor coverage composed from slices, but its failure cannot invalidate a complete close.
-  if (selected.tipClose?.close.status === 'partial' && selected.result.unseen.length) {
-    const complete = usable.find((r) => r.close.status === 'complete' && atTip(r))
-    if (complete) {
-      const alternate = assess(complete)
-      if (!alternate.result.unseen.length) selected = alternate
+  let selected
+  for (const candidate of usable) {
+    if (!atTip(candidate)) continue
+    const assessed = assess(candidate)
+    // Each close can give a different base or text-only state. Keep the first result for diagnostics if none covers.
+    selected ??= assessed
+    if (!assessed.result.unseen.length) {
+      selected = assessed
+      break
     }
   }
+  selected ??= assess(null)
   const { tipClose, anchor, base, textOnly, changes, result } = selected
   const used = new Map(), covered = new Set(result.covered)
   for (const r of usable) if (tipClose && r.head === tipClose.head) used.set(r, [])
