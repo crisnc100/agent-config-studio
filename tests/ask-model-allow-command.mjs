@@ -81,6 +81,29 @@ test('the list check takes only the closed character set, trimmed, 1 to 512 char
   assert.match(allowCommandsProblem('node test.cjs'), /takes a list of command strings$/);
 });
 
+const SHA_OR_NULL = (v) => v === null || (typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v));
+/**
+ * A build record: these keys and no others, `native`, and a git report with exactly its fields, each of its type
+ * (`dirty` matching `uncommitted`); `git`, when given, is the report the test knows the builder left.
+ */
+function assertBuild(build, { completed, answerMissing = false, git }, label = 'build record') {
+  assert.deepEqual(Object.keys(build).sort(), ['completed', 'execution', 'git', ...(answerMissing ? ['answerMissing'] : [])].sort(), label);
+  assert.equal(build.execution, 'native', label);
+  assert.equal(build.completed, completed, label);
+  if (answerMissing) assert.equal(build.answerMissing, true, label);
+  const report = build.git;
+  assert.ok(report !== null && typeof report === 'object' && !Array.isArray(report), label);
+  assert.deepEqual(Object.keys(report).filter((k) => k !== 'truncated').sort(), ['commits', 'dirty', 'files', 'headAfter', 'headBefore', 'uncommitted'], label);
+  assert.ok(SHA_OR_NULL(report.headBefore) && SHA_OR_NULL(report.headAfter), label);
+  assert.ok(Array.isArray(report.commits) && report.commits.every((c) => SHA_OR_NULL(c?.sha) && c.sha !== null && typeof c.subject === 'string'), label);
+  assert.ok(Array.isArray(report.files) && report.files.every((f) => typeof f === 'string'), label);
+  assert.ok(Array.isArray(report.uncommitted) && report.uncommitted.every((f) => typeof f === 'string'), label);
+  assert.equal(report.dirty, report.uncommitted.length > 0, label);
+  if (git !== undefined) assert.deepEqual(report, git, label);
+}
+
+const KNOWN_GIT = { headBefore: null, headAfter: null, commits: [], files: [], dirty: false, uncommitted: [] };
+
 function fixture(t) {
   const dir = fs.realpathSync.native(tempDir('acs-allow-command-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -192,7 +215,7 @@ test('granted commands reach agy as session rules and the prompt lists them verb
 
   const doc = JSON.parse(r.stdout);
   assert.deepEqual(Object.keys(doc).sort(), Object.keys(plainDoc).sort(), 'no receipt field is added');
-  assert.deepEqual(doc.build, { execution: 'native', completed: true });
+  assertBuild(doc.build, { completed: true, git: KNOWN_GIT });
   assert.equal(doc.served.verified, false);
   for (const c of [...PROBE_COMMANDS, 'command(']) assert.ok(!r.stdout.includes(c), `the receipt does not carry ${c}`);
   assert.deepEqual(fs.readdirSync(f.tmp), []);
@@ -212,7 +235,7 @@ test('a refused action still fails the build when commands were granted', (t) =>
   const doc = JSON.parse(r.stdout);
   assert.match(doc.error, /^agy refused 1 of the builder's action\(s\), so the build is not complete\. Inspect the worktree/);
   assert.equal(doc.answer, null);
-  assert.ok(!Object.hasOwn(doc, 'build'));
+  assertBuild(doc.build, { completed: false, git: KNOWN_GIT });
   assert.deepEqual(doc.denied, ['run_command: blocked by deny rule']);
   assert.equal(f.agyArgv()[f.agyArgv().indexOf('--settings') + 1], PROBE_SETTINGS);
 });
@@ -268,3 +291,9 @@ for (const harness of ['claude', 'codex']) {
     }
   });
 }
+
+test('assertBuild rejects a build record whose git report is empty, a list or a string', () => {
+  for (const git of [{}, [], 'placeholder', { headBefore: null, headAfter: null, commits: [], files: [], dirty: 'no', uncommitted: [] }]) {
+    assert.throws(() => assertBuild({ execution: 'native', completed: true, git }, { completed: true }), assert.AssertionError, JSON.stringify(git));
+  }
+});

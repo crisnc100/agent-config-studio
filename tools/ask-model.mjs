@@ -79,6 +79,11 @@
  * --investigate, --no-tools, --min-tools or --schema, and only when `grok inspect` reports GROK_X_VERSION (exit 4
  * otherwise, nothing run).
  *
+ * --build runs a codex or agy builder with ACS_BUILDER=1 in its env, and ask-model refuses every call made under that
+ * variable (exit 4), as review.mjs does: a builder does not ask other models. Once the builder has started, --json
+ * carries `build`: `completed` (true only on exit 0), `answerMissing` when its turn ended with an empty answer, and `git`,
+ * what it left in git (buildGitReport).
+ *
  * Exit: 0 answered · 2 another model answered · 3 the CLI (or node) is not
  * installed · 4 the call failed or returned an error · 5 files changed under
  * --investigate · 6 the answer is not JSON or does not match --schema · 64 a
@@ -101,6 +106,10 @@ import { familyEffort, pauseLine, resolveFlavor, resolveRole } from '../lib/role
 const SELF = fileURLToPath(import.meta.url);
 const BUILD_PREAMBLE = 'You are the implementer for this task. Do not invoke other models, delegate, or run reviews or grades. '
   + 'Do not push, open a pull request, or merge. Follow the task and report what you changed and checked.\n\n';
+// Set in a --build child's env only. A builder that calls ask-model or review.mjs is refused: the preamble's ban, enforced.
+const BUILDER_ENV = 'ACS_BUILDER';
+const BUILDER_REFUSAL = 'you are running as a builder (ACS_BUILDER is set), and builders do not ask other models or run reviews: '
+  + 'the orchestrator does that after you finish. Finish your task, commit your work, and report what you changed and checked.';
 const USAGE = 'usage: ask-model (--role <role> [--second] | --family <family> [--effort-from <role>[,<role>…]]) [--effort <e>] --prompt-file <path> [--schema <file.json>] [--investigate | --no-tools | --min-tools | --x-search | --build [--allow-command <command>]… [--resume <thread-id>]] [--json] [--cwd <dir>]'
   + '\n  --x-search: grok only; leaves x_keyword_search, x_semantic_search, x_user_search and x_thread_fetch; open_page and open_page_with_find '
   + 'cannot be disallowed by name; each run is checked afterwards against grok\'s session record'
@@ -1457,6 +1466,163 @@ function changedPaths(before, after) {
   return [...moved, ...[...new Set([...b.keys(), ...a.keys()])].filter((p) => b.get(p) !== a.get(p)).sort()];
 }
 
+const BUILD_GIT_LIST_MAX = 200;
+
+/**
+ * Where a build starts, for its git report: the repository (found as the caller's git would) and HEAD's commit, null
+ * on an unborn branch; or { error }. Read through confined git, as every read after the call is too.
+ */
+function buildGitStart(cwd) {
+  const bin = which('git');
+  if (!bin) return { error: 'git is not on PATH' };
+  const repo = locateRepo(bin, cwd);
+  if (!repo) return { error: `${cwd} could not be read as a git work tree` };
+  const c = confinedGit(bin, repo);
+  if (c.error) return { error: c.error };
+  try {
+    const head = c.git('rev-parse', '--verify', '-q', 'HEAD^{commit}');
+    return { bin, repo, head: head.status === 0 ? head.stdout.trim() : null, subs: pinSubmodules(bin, repo, c.git) };
+  } finally { c.done(); }
+}
+
+/** Each gitlink path's object name, from `ls-files --stage` or `ls-tree -r` output (-z). */
+function gitlinks(stdout) {
+  const links = new Map();
+  for (const e of String(stdout || '').split('\0')) {
+    if (!e.startsWith('160000 ')) continue;
+    const tab = e.indexOf('\t');
+    links.set(e.slice(tab + 1), e.slice(7, tab).split(' ').find((w) => /^[0-9a-f]{40,64}$/.test(w)));
+  }
+  return links;
+}
+
+// A folder's sorted entry names, as readRepo compares a submodule that is not checked out.
+const folderListing = (dir) => { try { return fs.readdirSync(dir).sort().join('\0'); } catch { return 'missing'; } };
+
+/**
+ * The submodules of `repo` before the build, or null when they cannot be listed. A checked-out one carries its own
+ * repository, found as the caller's git would find it (locateRepo), and its submodules in turn; one with no .git carries
+ * its folder listing, which is compared after the build as readRepo compares it; one whose repository cannot be read
+ * carries a null listing, and always reports as changed.
+ */
+function pinSubmodules(bin, repo, git) {
+  const ls = git('ls-files', '--stage', '-z');
+  if (ls.error || ls.status !== 0) return null;
+  const paths = [...gitlinks(ls.stdout).keys()];
+  const env = paths.length ? localEnv(bin) : null;
+  return paths.map((p) => {
+    const root = path.join(repo.root, p);
+    if (!fs.existsSync(path.join(root, '.git'))) return { path: p, repo: null, listing: folderListing(root) };
+    // A .git whose repository cannot be found, or is another one, is a checkout this cannot read: unread, never clean.
+    const sub = locateRepo(bin, root, env);
+    if (!sub || fs.realpathSync(sub.root) !== fs.realpathSync(root)) return { path: p, repo: null, listing: null };
+    const c = confinedGit(bin, sub);
+    if (c.error) return { path: p, repo: null, listing: null };
+    try { return { path: p, repo: sub, subs: pinSubmodules(bin, sub, c.git) }; } finally { c.done(); }
+  });
+}
+
+/**
+ * The submodule lines status would print without --ignore-submodules, read without letting git recurse (which would
+ * read each submodule's own config): `XY <path>`, X when the index's gitlink differs from HEAD's, Y when a submodule
+ * may hold work: one checked out before the build whose HEAD differs from the index's gitlink or whose own tree (nested
+ * submodules included) has changes, one not checked out before whose folder listing changed, and any submodule that
+ * was not or cannot be read. { error } when the gitlinks themselves cannot be read.
+ */
+function submoduleStatus(bin, subs, git, root, prefix = '') {
+  const lines = [];
+  const index = git('ls-files', '--stage', '-z');
+  if (index.error || index.status !== 0) return { error: `git ls-files failed in ${prefix || 'the work tree'}` };
+  const hasHead = git('rev-parse', '--verify', '-q', 'HEAD^{commit}').status === 0;
+  const head = hasHead ? git('ls-tree', '-r', '-z', 'HEAD') : null;
+  if (head && (head.error || head.status !== 0)) return { error: `git ls-tree failed in ${prefix || 'the work tree'}` };
+  const staged = gitlinks(index.stdout);
+  const committed = gitlinks(head ? head.stdout : '');
+  for (const p of new Set([...committed.keys(), ...staged.keys()])) {
+    const x = !staged.has(p) ? 'D' : !committed.has(p) ? 'A' : staged.get(p) !== committed.get(p) ? 'M' : ' ';
+    let y = ' ';
+    const nested = [];
+    const pinned = subs?.find((s) => s.path === p);
+    // The report never calls a submodule clean that it did not read, before the build and after.
+    if (!pinned) y = folderListing(path.join(root, p)) ? 'M' : ' ';
+    else if (!pinned.repo) y = pinned.listing === null || folderListing(path.join(root, p)) !== pinned.listing ? 'M' : ' ';
+    else {
+      const c = confinedGit(bin, pinned.repo);
+      if (c.error) y = 'M';
+      else {
+        try {
+          const now = c.git('rev-parse', '--verify', '-q', 'HEAD^{commit}');
+          const st = c.git('status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all');
+          const inner = pinned.subs ? submoduleStatus(bin, pinned.subs, c.git, pinned.repo.root, `${prefix}${p}/`) : { error: 'not listed' };
+          if (inner.error) y = 'M';
+          else nested.push(...inner.lines);
+          if (now.status !== 0 || now.stdout.trim() !== staged.get(p) || st.status !== 0 || st.stdout || nested.length) y = 'M';
+        } finally { c.done(); }
+      }
+    }
+    if (x !== ' ' || y !== ' ') lines.push(`${`${x}${y}`.trim()} ${prefix}${p}`);
+    lines.push(...nested);
+  }
+  return { lines };
+}
+
+/**
+ * What a build left in git, from facts alone, so a build whose answer is empty or wrong can still be audited: HEAD
+ * before and after, the commits between them (sha and subject), the files those commits changed, and the work tree's
+ * uncommitted paths, a submodule that may hold work included (submoduleStatus). The builder can write .git, so this
+ * runs confined git (confinedGit): no config, hook or filter it wrote is read. Git cannot say whether the builder ran its
+ * checks. Each list stops at BUILD_GIT_LIST_MAX, and `truncated` says one did.
+ */
+function buildGitReport(start) {
+  if (!start || start.error) return { error: start?.error ?? 'the work tree was not read before the build' };
+  const c = confinedGit(start.bin, start.repo);
+  if (c.error) return { error: c.error };
+  try {
+    const { git } = c;
+    const fail = (what, r) => ({ error: `git ${what} failed: ${(r.stderr || r.error?.message || '').trim().slice(0, 300) || `exit ${r.status}`}` });
+    let truncated = false;
+    const cap = (list) => {
+      if (list.length <= BUILD_GIT_LIST_MAX) return list;
+      truncated = true;
+      return list.slice(0, BUILD_GIT_LIST_MAX);
+    };
+    const head = git('rev-parse', '--verify', '-q', 'HEAD^{commit}');
+    const after = head.status === 0 ? head.stdout.trim() : null;
+    let commits = [];
+    let files = [];
+    if (after && after !== start.head) {
+      const log = git('log', '-z', `--max-count=${BUILD_GIT_LIST_MAX + 1}`, '--format=%H %s', ...(start.head ? [`${start.head}..${after}`] : [after]));
+      if (log.error || log.status !== 0) return fail('log', log);
+      commits = cap(log.stdout.split('\0').filter(Boolean).map((e) => {
+        const at = e.indexOf(' ');
+        return { sha: e.slice(0, at), subject: e.slice(at + 1).slice(0, 200) };
+      }));
+      // An unborn branch before: every file in the new HEAD is the builder's.
+      const changed = start.head ? git('diff', '--name-only', '-z', '--no-renames', start.head, after) : git('ls-tree', '-r', '-z', '--name-only', after);
+      if (changed.error || changed.status !== 0) return fail(start.head ? 'diff' : 'ls-tree', changed);
+      files = cap(changed.stdout.split('\0').filter(Boolean));
+    }
+    const st = git('status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all');
+    if (st.error || st.status !== 0) return fail('status', st);
+    const uncommitted = [];
+    const fields = st.stdout.split('\0');
+    for (let i = 0; i < fields.length; i++) {
+      const e = fields[i];
+      if (e.length < 4) continue;
+      uncommitted.push(`${e.slice(0, 2).trim()} ${e.slice(3)}`);
+      // A rename or copy is followed by its old path.
+      if (/[RC]/.test(e.slice(0, 2))) i++;
+    }
+    // Status leaves submodules out (--ignore-submodules=all), so a change made only inside one is read here.
+    if (!start.subs) return { error: 'the submodules could not be listed before the build' };
+    const subs = submoduleStatus(start.bin, start.subs, git, start.repo.root);
+    if (subs.error) return subs;
+    uncommitted.push(...subs.lines);
+    return { headBefore: start.head, headAfter: after, commits, files, dirty: uncommitted.length > 0, uncommitted: cap(uncommitted),
+      ...(truncated && { truncated: true }) };
+  } finally { c.done(); }
+}
+
 /** Run the CLI with stdin from /dev/null (or `input` on a pipe); a signal to ask-model goes on to the CLI. */
 function run(bin, argv, cwd, env, { nativeBuild = false, input } = {}) {
   return new Promise((done) => {
@@ -1861,7 +2027,8 @@ function readAgy(id, r, family, build) {
   for (const u of steps) if (u.step_type === 'agent_response' && typeof u.text_delta === 'string') turns.set(u.step_index, (turns.get(u.step_index) ?? '') + u.text_delta);
   const text = [...turns.entries()].sort((x, y) => y[0] - x[0]).map(([, t]) => t).find((t) => t.trim()) ?? result.response;
   if (typeof text !== 'string' || !text.trim()) {
-    return { exit: 4, error: `agy returned an empty answer${denied.length ? ` after ${build ? buildDenials.count : denied.length} denied tool call(s): ${denied.join('; ')}` : ''}`, served, denied, notes, ...trace };
+    return { exit: 4, error: `agy returned an empty answer${denied.length ? ` after ${build ? buildDenials.count : denied.length} denied tool call(s): ${denied.join('; ')}` : ''}`, served, denied, notes, ...trace,
+      ...(build && !refused && { answerMissing: true }) };
   }
   // A refused action means the build did not do what it was asked, whatever its answer says.
   if (refused) return { exit: 4, error: refused, served, ...evidence };
@@ -2007,6 +2174,7 @@ function codexBuildStream(stdout) {
 async function main(argv) {
   const o = parse(argv);
   if (o.help) { process.stdout.write(`${USAGE}\n`); return 0; }
+  if (String(process.env[BUILDER_ENV] ?? '').trim()) { process.stderr.write(`ask-model: ${BUILDER_REFUSAL}\n`); return 4; }
   const usage = (why) => { process.stderr.write(`ask-model: ${why}\n${USAGE}\n`); return 64; };
   if (o.error) return usage(o.error);
 
@@ -2151,7 +2319,8 @@ async function main(argv) {
   }
   if (vendor === 'grok') grokCall = grokCallEnv();
   const env = grokCall ? grokCall.env : wall ? { ...process.env, ...AGY_ENV, TMPDIR: wall.CALL_TMP }
-    : o.build && vendor === 'agy' ? { ...process.env, ...AGY_ENV } : process.env;
+    : o.build && vendor === 'agy' ? { ...process.env, ...AGY_ENV, [BUILDER_ENV]: '1' }
+      : o.build ? { ...process.env, [BUILDER_ENV]: '1' } : process.env;
   if (vendor === 'grok') {
     const leader = grokLeader(grokCall.grokHome);
     if (leader) {
@@ -2195,6 +2364,7 @@ async function main(argv) {
   startWatch(o.role !== undefined && /^[a-z][a-z0-9-]{0,31}$/.test(o.role) ? o.role : 'ask');
   let args;
   try { args = argvFor(vendor, { ...m, prompt, cwd, mode, mcpOff, schema, logFile, allowCommands: o.allowCommands ?? [], resultFile, resume: o.resume ?? null }); } catch (e) { result.error = `${e.message} — ${vendor} was not run`; return finish(4); }
+  const gitStart = o.build ? buildGitStart(cwd) : null;
   const r = wall ? await run(SANDBOX_EXEC, agyWall(wall, [bin, ...args]), cwd, env)
     : await run(bin, args, cwd, env, { nativeBuild: o.build, ...(vendor === 'claude' && { input: prompt }) });
   // A call grok refused for want of approval leaves only this line, and grok still exits 0.
@@ -2213,6 +2383,7 @@ async function main(argv) {
     fs.rmSync(codexTmp, { recursive: true, force: true });
     codexTmp = null;
     if (r.error) { result.error = `codex could not start: ${r.error.message}`; return finish(r.error.code === 'ENOENT' ? 3 : 4); }
+    const git = buildGitReport(gitStart);
     // A resume that reports another thread, or none, may have run as a fresh session.
     const why = r.cancelledBy ? `codex builder cancelled by ${r.cancelledBy}`
       : r.signal ? `codex builder was stopped by ${r.signal}`
@@ -2221,10 +2392,14 @@ async function main(argv) {
       : stream.failed ? `codex builder's turn failed: ${stream.failed}`
       : !stream.completed ? 'codex builder did not report a completed turn'
       : !last.trim() ? 'codex returned an empty answer' : null;
-    if (why) { result.error = `${why}. Inspect the worktree before retrying because edits may remain.`; return finish(4); }
+    if (why) {
+      result.build = { execution: 'native', completed: false, ...(why === 'codex returned an empty answer' && { answerMissing: true }), git };
+      result.error = `${why}. Inspect the worktree before retrying because edits may remain.`;
+      return finish(4);
+    }
     result.answer = last.trimEnd();
     result.served = { requested: m.id, id: m.id, verified: false };
-    result.build = { execution: 'native', completed: true };
+    result.build = { execution: 'native', completed: true, git };
     process.stderr.write(`ask-model: codex does not report which model answered; ${m.id} was requested (unverified).\n`);
     return finish(0);
   }
@@ -2233,7 +2408,9 @@ async function main(argv) {
     const inspect = 'Inspect the worktree before retrying because edits may remain.';
     fs.rmSync(agyTmp, { recursive: true, force: true });
     agyTmp = null;
+    const git = r.error ? null : buildGitReport(gitStart);
     if (r.cancelledBy) {
+      result.build = { execution: 'native', completed: false, git };
       result.error = [`agy builder cancelled by ${r.cancelledBy}`, signIn, inspect].filter(Boolean).join('. ');
       return finish(4);
     }
@@ -2252,12 +2429,13 @@ async function main(argv) {
       for (const n of got.notes) process.stderr.write(`ask-model: agy: ${n}\n`);
     }
     if (signIn || got.exit !== undefined) {
+      if (git) result.build = { execution: 'native', completed: false, ...(got.answerMissing && !signIn && { answerMissing: true }), git };
       result.error = [got.error, signIn, inspect].filter(Boolean).join('. ');
       return finish(signIn ? 4 : got.exit);
     }
     result.answer = got.answer;
     result.served = { requested: m.id, id: m.id, verified: false };
-    result.build = { execution: 'native', completed: true };
+    result.build = { execution: 'native', completed: true, git };
     process.stderr.write(`ask-model: agy does not report which model answered; ${m.id} was requested (unverified).\n`);
     return finish(0);
   }

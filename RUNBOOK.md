@@ -119,7 +119,9 @@ The file's header spells out the format.
   exit code, and refuses a group with no files.
 - Each test file runs as its own process group with stdin from `/dev/null`
   (a test that reads stdin ends instead of waiting), serial or under
-  `--jobs`. A file gets `--file-timeout S` seconds, or `ACS_TEST_FILE_TIMEOUT`
+  `--jobs`, in every mode with `ACS_BUILDER` removed from its env (a builder
+  running the suite would otherwise make tests that run `review.mjs` or
+  `ask-model` fail on the refusal). A file gets `--file-timeout S` seconds, or `ACS_TEST_FILE_TIMEOUT`
   (default 600; anything but a positive number is refused with exit 2). Past
   the limit the runner sends the group SIGTERM, then SIGKILL after 5 s, prints
   `=== FAIL <file>: timed out after ...` and counts the file as failed with
@@ -369,6 +371,14 @@ never reads it, so new data cannot break it.
   `--investigate`: headless grok refuses an unapproved call and still exits
   0). Proof: `modelUsage` must hold the resolved id, for claude and grok;
   codex has none.
+- `--build` runs its codex or agy child with `ACS_BUILDER=1`, and `--json` carries
+  `build.git` (HEAD before and after, commits, files, uncommitted work, read by
+  confined git so nothing the builder wrote to `.git` is run) and, for an empty
+  answer, `build.answerMissing`; `docs/neon-builder.md` has the shape. Under
+  `ACS_BUILDER`, ask-model exits 4 before doing anything (`--help` aside) and
+  `review.mjs` stops in every mode but `--gate`, the pre-push hook's check, and
+  `--supports`, which answers before the guard and runs nothing. It
+  is a nudge for a builder that forgot its brief: the builder can unset it.
 - The `--investigate` shell is sandboxed per CLI. claude gets
   `--settings` with `CLAUDE_SANDBOX` (sandbox on, `failIfUnavailable`, no
   unsandboxed commands, `allowedDomains: []` with `strictAllowlist`) and

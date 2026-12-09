@@ -353,6 +353,13 @@ console.log('\nrun.mjs decoy HOME: negative control and isolation');
   const r = run('tests/loc.mjs local # needs home\n', { 'tests/loc.mjs': FILE('loc', { extra: checkLocal }) }, ['--local'], { HOME: fakeHome, EXPECT_HOME: fakeHome });
   ok('node tests/run.mjs --local leaves HOME unchanged', r.status === 0, `${r.status}\n${r.out}`);
 }
+{
+  const checkBuilder = `if (process.env.ACS_BUILDER !== undefined) { console.error('ACS_BUILDER reached the test:', process.env.ACS_BUILDER); process.exit(15); }`;
+  for (const [suite, args] of [['tests/b.mjs ci:g\n', ['g']], ['tests/b.mjs ci:g\n', ['g', '--jobs', '2']], ['tests/b.mjs local # needs home\n', ['--local']]]) {
+    const r = run(suite, { 'tests/b.mjs': FILE('b', { extra: checkBuilder }) }, args, { ACS_BUILDER: '1' });
+    ok(`node tests/run.mjs ${args.join(' ')} unsets ACS_BUILDER in each test`, r.status === 0, `${r.status}\n${r.out}`);
+  }
+}
 
 console.log('\nrun.mjs real-home observation: errors stay notes and never change exit status');
 {

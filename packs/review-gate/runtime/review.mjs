@@ -164,6 +164,13 @@ if (hasFlag('--gate')) {
   if (others.length) stop(`--gate runs alone: it cannot be combined with ${others.join(', ')} (it takes --remote <name>).`)
 }
 
+// ask-model --build sets ACS_BUILDER in its builder's env: every mode but --gate is the orchestrator's to run. --gate is
+// the pre-push hook's check, which reads records and runs no model. A builder can unset the variable, so this stops a
+// builder that forgot its brief, not one set on getting round it.
+if (String(process.env.ACS_BUILDER ?? '').trim() && !hasFlag('--gate'))
+  stop('You are running as a builder (ACS_BUILDER is set), and builders do not run reviews, fix checks, closes, disputes or grades: '
+    + 'the orchestrator does that after you finish. Finish your task, commit your work, and report what you changed and checked.')
+
 // ── User-configurable defaults (change the model WITHOUT editing this script) ──
 // Resolution: env var > project .claude/review-config.json > ~/.agent-config-studio/review-gate/config.json
 // > the older ~/.claude/review-config.json > built-in.

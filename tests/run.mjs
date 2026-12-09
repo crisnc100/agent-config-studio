@@ -38,7 +38,7 @@
  * its home still fails by name. The runner snapshots the real home before and
  * after a group run and prints any differences as notes without failing.
  * `--local` leaves HOME alone so verify.sh and tests that need the real home
- * behave as before.
+ * behave as before. Every run unsets ACS_BUILDER in each child.
  *
  * Node 20.0.0 runs this in CI: no API newer than that.
  */
@@ -92,8 +92,10 @@ function runFile(root, file, { stdout, stderr, env, limitSecs }) {
   ensureGroupSweep();
   return new Promise((resolve) => {
     let child;
-    const opts = { cwd: root, stdio: ['ignore', stdout, stderr], detached: true };
-    if (env) opts.env = env;
+    // ask-model --build sets ACS_BUILDER, under which review.mjs and ask-model refuse to run; many tests run both, so a
+    // builder running this suite gets a test env without it.
+    const opts = { cwd: root, stdio: ['ignore', stdout, stderr], detached: true, env: { ...(env ?? process.env) } };
+    delete opts.env.ACS_BUILDER;
     try {
       child = spawn(process.execPath, [path.join(root, file)], opts);
     } catch (error) {

@@ -22,6 +22,29 @@ const BRIEF = '-Fixture brief.\nSecond line.\n';
 const THREAD = '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
 const OTHER_THREAD = '0199a1b2-c3d4-7e5f-8a9b-ffffffffffff';
 
+const SHA_OR_NULL = (v) => v === null || (typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v));
+/**
+ * A build record: these keys and no others, `native`, and a git report with exactly its fields, each of its type
+ * (`dirty` matching `uncommitted`); `git`, when given, is the report the test knows the builder left.
+ */
+function assertBuild(build, { completed, answerMissing = false, git }, label = 'build record') {
+  assert.deepEqual(Object.keys(build).sort(), ['completed', 'execution', 'git', ...(answerMissing ? ['answerMissing'] : [])].sort(), label);
+  assert.equal(build.execution, 'native', label);
+  assert.equal(build.completed, completed, label);
+  if (answerMissing) assert.equal(build.answerMissing, true, label);
+  const report = build.git;
+  assert.ok(report !== null && typeof report === 'object' && !Array.isArray(report), label);
+  assert.deepEqual(Object.keys(report).filter((k) => k !== 'truncated').sort(), ['commits', 'dirty', 'files', 'headAfter', 'headBefore', 'uncommitted'], label);
+  assert.ok(SHA_OR_NULL(report.headBefore) && SHA_OR_NULL(report.headAfter), label);
+  assert.ok(Array.isArray(report.commits) && report.commits.every((c) => SHA_OR_NULL(c?.sha) && c.sha !== null && typeof c.subject === 'string'), label);
+  assert.ok(Array.isArray(report.files) && report.files.every((f) => typeof f === 'string'), label);
+  assert.ok(Array.isArray(report.uncommitted) && report.uncommitted.every((f) => typeof f === 'string'), label);
+  assert.equal(report.dirty, report.uncommitted.length > 0, label);
+  if (git !== undefined) assert.deepEqual(report, git, label);
+}
+
+const KNOWN_GIT = { headBefore: null, headAfter: null, commits: [], files: [], dirty: true, uncommitted: ['?? source.txt'] };
+
 function fixture(t) {
   const dir = fs.realpathSync.native(tempDir('acs-build-codex-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -46,10 +69,25 @@ if (argv[0] === 'mcp') { fs.writeFileSync(${JSON.stringify(marks.mcp)}, JSON.str
 const kind = process.env.FAKE_CODEX || 'success';
 const devNull = fs.statSync('/dev/null');
 const stdin = fs.fstatSync(0);
-fs.writeFileSync(${JSON.stringify(marks.call)}, JSON.stringify({ argv, cwd: process.cwd(), stdinIsDevNull: stdin.rdev === devNull.rdev && stdin.isCharacterDevice() }));
+fs.writeFileSync(${JSON.stringify(marks.call)}, JSON.stringify({ argv, cwd: process.cwd(), builder: process.env.ACS_BUILDER ?? null,
+  stdinIsDevNull: stdin.rdev === devNull.rdev && stdin.isCharacterDevice() }));
 const out = argv[argv.indexOf('-o') + 1];
 const ev = (e) => console.log(JSON.stringify(e));
-fs.writeFileSync('source.txt', 'codex fixture edit');
+if (!kind.startsWith('sub-')) fs.writeFileSync('source.txt', 'codex fixture edit');
+if (kind === 'sub-edit' || kind === 'sub-commit' || kind === 'sub-init' || kind === 'sub-broken') {
+  const { spawnSync } = require('node:child_process');
+  if (kind === 'sub-init' && spawnSync('/usr/bin/git', ['-c', 'protocol.file.allow=always', 'submodule', 'update', '-q', '--init']).status) process.exit(92);
+  fs.writeFileSync('sub/inner.txt', 'edited inside the submodule');
+  if (kind === 'sub-commit' && spawnSync('/usr/bin/git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-q', '-am', 'Inside'], { cwd: 'sub' }).status) process.exit(91);
+}
+if (kind.startsWith('commit')) {
+  const { spawnSync } = require('node:child_process');
+  fs.writeFileSync('added.txt', 'new file');
+  const git = (...a) => { if (spawnSync('/usr/bin/git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...a]).status) process.exit(91); };
+  git('add', 'source.txt', 'added.txt');
+  git('commit', '-q', '-m', 'Builder fixture commit');
+  fs.writeFileSync('scratch.txt', 'left uncommitted');
+}
 const thread = kind === 'bad-thread' ? 'not a thread id!' : kind === 'name-thread' ? 'missing-thread'
   : kind === 'upper-thread' ? ${JSON.stringify(THREAD.toUpperCase())} : kind === 'other-thread' ? ${JSON.stringify(OTHER_THREAD)} : ${JSON.stringify(THREAD)};
 if (kind !== 'no-thread') ev({ type: 'thread.started', thread_id: thread });
@@ -64,8 +102,8 @@ const emit = () => {
     return;
   }
   if (kind === 'nonzero') { console.error('fixture stderr'); process.exitCode = 3; return; }
-  if (kind !== 'empty' && kind !== 'no-output-file') fs.writeFileSync(out, 'fixture answer\\n');
-  if (kind === 'empty') fs.writeFileSync(out, '  \\n');
+  if (kind !== 'empty' && kind !== 'commit-empty' && kind !== 'no-output-file') fs.writeFileSync(out, 'fixture answer\\n');
+  if (kind === 'empty' || kind === 'commit-empty') fs.writeFileSync(out, '  \\n');
   ev({ type: 'item.completed', item: { id: 'item_2', type: 'agent_message', text: 'fixture answer' } });
   if (kind !== 'no-turn-completed') ev({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } });
 };
@@ -98,7 +136,12 @@ if (kind === 'cancel') {
     fs.mkdirSync(path.join(home, '.agent-config-studio'), { recursive: true });
     fs.writeFileSync(path.join(home, '.agent-config-studio', 'roles.json'), JSON.stringify({ version: 1, ...doc }));
   };
-  return { ask, askAsync, started, call, setRoles, work, tmp, marks };
+  const gitIn = (...a) => {
+    const r = spawnSync('/usr/bin/git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...a], { cwd: work, env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  return { ask, askAsync, started, call, setRoles, work, tmp, marks, gitIn };
 }
 
 test('a codex family builds with workspace-write from the worktree root, stdin closed, and reports its thread', (t) => {
@@ -112,7 +155,7 @@ test('a codex family builds with workspace-write from the worktree root, stdin c
   assert.equal(doc.mode, 'build');
   assert.equal(doc.error, null);
   assert.equal(doc.answer, 'fixture answer');
-  assert.deepEqual(doc.build, { execution: 'native', completed: true });
+  assertBuild(doc.build, { completed: true, git: KNOWN_GIT });
   assert.equal(doc.threadId, THREAD);
   assert.deepEqual(doc.served, { requested: SOL, id: SOL, verified: false });
   assert.ok(!Object.hasOwn(doc, 'denied'));
@@ -155,7 +198,7 @@ test('--resume continues the saved thread and pins workspace-write on the resume
     const r = f.ask(['--effort', effort, '--resume', THREAD]);
     assert.equal(r.status, 0, r.stderr);
     const doc = JSON.parse(r.stdout);
-    assert.deepEqual(doc.build, { execution: 'native', completed: true });
+    assertBuild(doc.build, { completed: true, git: KNOWN_GIT });
     assert.equal(doc.threadId, THREAD);
     const { argv, stdinIsDevNull } = f.call();
     assert.equal(stdinIsDevNull, true);
@@ -166,7 +209,7 @@ test('--resume continues the saved thread and pins workspace-write on the resume
   }
 });
 
-test('a resume whose stream reports another thread or none fails without a build record', (t) => {
+test('a resume whose stream reports another thread or none fails with an incomplete build record', (t) => {
   const f = fixture(t);
   for (const [kind, threadId] of [['other-thread', OTHER_THREAD], ['no-thread', null]]) {
     const r = f.ask(['--effort', 'medium', '--resume', THREAD], { kind });
@@ -174,7 +217,7 @@ test('a resume whose stream reports another thread or none fails without a build
     const doc = JSON.parse(r.stdout);
     assert.match(doc.error, new RegExp(`^codex resumed thread ${threadId ?? '\\(none\\)'}, not the requested ${THREAD}\\. Inspect the worktree before retrying`), kind);
     assert.equal(doc.answer, null, kind);
-    assert.ok(!Object.hasOwn(doc, 'build'), kind);
+    assertBuild(doc.build, { completed: false, git: KNOWN_GIT }, kind);
     assert.equal(doc.threadId, threadId, kind);
     assert.deepEqual(fs.readdirSync(f.tmp), [], kind);
   }
@@ -183,7 +226,7 @@ test('a resume whose stream reports another thread or none fails without a build
   assert.equal(JSON.parse(fresh.stdout).threadId, OTHER_THREAD);
 });
 
-test('every unsuccessful run fails without a build record and says to inspect the worktree', (t) => {
+test('every unsuccessful run fails with an incomplete build record and says to inspect the worktree', (t) => {
   const f = fixture(t);
   for (const [kind, error] of [
     ['turn-failed', /^codex builder failed \(exit 1\): fixture turn failure\. Inspect the worktree before retrying/],
@@ -198,7 +241,7 @@ test('every unsuccessful run fails without a build record and says to inspect th
     const doc = JSON.parse(r.stdout);
     assert.match(doc.error, error, kind);
     assert.equal(doc.answer, null, kind);
-    assert.ok(!Object.hasOwn(doc, 'build'), kind);
+    assertBuild(doc.build, { completed: false, answerMissing: kind === 'empty' || kind === 'no-output-file', git: KNOWN_GIT }, kind);
     assert.equal(doc.threadId, THREAD, `${kind}: the thread is kept so the caller can resume or inspect it`);
     assert.deepEqual(fs.readdirSync(f.tmp), [], kind);
   }
@@ -221,7 +264,7 @@ test('a declined command is listed as denied without its command text', (t) => {
   assert.equal(r.status, 0, r.stderr);
   const doc = JSON.parse(r.stdout);
   assert.deepEqual(doc.denied, ['command_execution: declined']);
-  assert.deepEqual(doc.build, { execution: 'native', completed: true });
+  assertBuild(doc.build, { completed: true, git: KNOWN_GIT });
   assert.doesNotMatch(r.stdout + r.stderr, /secret-canary/);
   assert.match(r.stderr, /ask-model: codex: denied command_execution: declined/);
 });
@@ -245,7 +288,7 @@ test('cancellation stops the codex process group and fails even if it exits zero
   const doc = JSON.parse(stdout);
   assert.match(doc.error, /^codex builder cancelled by SIGTERM\. Inspect the worktree before retrying/);
   assert.equal(doc.answer, null);
-  assert.ok(!Object.hasOwn(doc, 'build'));
+  assertBuild(doc.build, { completed: false, git: KNOWN_GIT });
   assert.equal(fs.readFileSync(path.join(f.work, 'source.txt'), 'utf8'), 'codex fixture edit after SIGTERM');
   assert.deepEqual(fs.readdirSync(f.tmp), []);
 });
@@ -287,4 +330,100 @@ test('a --cwd below the worktree root is refused before codex runs', (t) => {
   assert.equal(r.status, 4, r.stderr);
   assert.match(JSON.parse(r.stdout).error, /--build requires a canonical Git worktree root in --cwd, so codex was not run/);
   assert.deepEqual(f.started(), []);
+});
+
+test('a build that commits and answers nothing exits 4 with answerMissing and a git report of its commit', (t) => {
+  const f = fixture(t);
+  f.gitIn('add', 'source.txt');
+  f.gitIn('commit', '-q', '-m', 'Base');
+  const base = f.gitIn('rev-parse', 'HEAD');
+  const r = f.ask(['--effort', 'medium'], { kind: 'commit-empty' });
+  assert.equal(r.status, 4, r.stderr);
+  const doc = JSON.parse(r.stdout);
+  assert.match(doc.error, /^codex returned an empty answer\. Inspect the worktree/);
+  assert.equal(doc.answer, null);
+  const head = f.gitIn('rev-parse', 'HEAD');
+  assert.notEqual(head, base);
+  assert.deepEqual(doc.build, {
+    execution: 'native', completed: false, answerMissing: true,
+    git: { headBefore: base, headAfter: head, commits: [{ sha: head, subject: 'Builder fixture commit' }],
+      files: ['added.txt', 'source.txt'], dirty: true, uncommitted: ['?? scratch.txt'] },
+  });
+});
+
+test('a successful build carries the same git report, and an unborn branch counts every committed file', (t) => {
+  const f = fixture(t);
+  const r = f.ask(['--effort', 'medium'], { kind: 'commit' });
+  assert.equal(r.status, 0, r.stderr);
+  const doc = JSON.parse(r.stdout);
+  assert.equal(doc.answer, 'fixture answer');
+  const head = f.gitIn('rev-parse', 'HEAD');
+  assert.deepEqual(doc.build, {
+    execution: 'native', completed: true,
+    git: { headBefore: null, headAfter: head, commits: [{ sha: head, subject: 'Builder fixture commit' }],
+      files: ['added.txt', 'source.txt'], dirty: true, uncommitted: ['?? scratch.txt'] },
+  });
+  assert.equal(f.call().builder, '1', 'the codex child runs with ACS_BUILDER set');
+});
+
+test('a build that commits nothing reports an unmoved HEAD and its uncommitted edits', (t) => {
+  const f = fixture(t);
+  f.gitIn('add', 'source.txt');
+  f.gitIn('commit', '-q', '-m', 'Base');
+  const base = f.gitIn('rev-parse', 'HEAD');
+  const r = f.ask(['--effort', 'medium']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).build.git,
+    { headBefore: base, headAfter: base, commits: [], files: [], dirty: true, uncommitted: ['M source.txt'] });
+});
+
+test('under ACS_BUILDER, ask-model refuses every call with a message to the builder and starts no CLI', (t) => {
+  const f = fixture(t);
+  for (const [label, args, opts] of [['a build', ['--effort', 'medium'], {}], ['a plain ask', [], { build: false, cwd: null }]]) {
+    const r = spawnSync(process.execPath, [ASK, ...(opts.build === false ? ['--family', 'sol', '--prompt-file', path.join(path.dirname(f.work), 'brief.md'), '--json']
+      : ['--family', 'sol', '--prompt-file', path.join(path.dirname(f.work), 'brief.md'), '--build', '--cwd', f.work, '--json', ...args])],
+    { cwd: f.work, env: { HOME: path.join(path.dirname(f.work), 'home'), PATH: `${path.join(path.dirname(f.work), 'stubs')}:/usr/bin:/bin`, TMPDIR: f.tmp, ACS_BUILDER: '1' }, encoding: 'utf8' });
+    assert.equal(r.status, 4, `${label}: ${r.stderr}`);
+    assert.equal(r.stdout, '', label);
+    assert.match(r.stderr, /^ask-model: you are running as a builder \(ACS_BUILDER is set\), and builders do not ask other models or run reviews: the orchestrator does that after you finish\. Finish your task, commit your work, and report what you changed and checked\.\n$/, label);
+    assert.deepEqual(f.started(), [], `${label}: no CLI was started`);
+  }
+});
+
+test('a build that changes only a submodule is reported dirty, naming the submodule, checked out before or not', (t) => {
+  for (const kind of ['sub-edit', 'sub-commit', 'sub-init', 'sub-broken']) {
+    const f = fixture(t);
+    const inner = path.join(path.dirname(f.work), 'inner');
+    fs.mkdirSync(inner);
+    const gitAt = (cwd, ...a) => {
+      const r = spawnSync('/usr/bin/git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'protocol.file.allow=always', ...a],
+        { cwd, env: { HOME: path.join(path.dirname(f.work), 'home'), PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1' }, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout.trim();
+    };
+    gitAt(inner, 'init', '-q');
+    fs.writeFileSync(path.join(inner, 'inner.txt'), 'inner');
+    gitAt(inner, 'add', 'inner.txt');
+    gitAt(inner, 'commit', '-q', '-m', 'Inner');
+    gitAt(f.work, 'submodule', 'add', '-q', inner, 'sub');
+    gitAt(f.work, 'add', 'source.txt');
+    gitAt(f.work, 'commit', '-q', '-m', 'Base');
+    if (kind === 'sub-init') {
+      gitAt(f.work, 'submodule', 'deinit', '-q', '-f', 'sub');
+      assert.deepEqual(fs.readdirSync(path.join(f.work, 'sub')), [], 'the submodule starts not checked out');
+    }
+    // A checkout whose repository cannot be found: its .git names a gitdir that does not exist.
+    if (kind === 'sub-broken') fs.writeFileSync(path.join(f.work, 'sub', '.git'), `gitdir: ${path.join(path.dirname(f.work), 'no-such-gitdir')}\n`);
+    const base = gitAt(f.work, 'rev-parse', 'HEAD');
+    const r = f.ask(['--effort', 'medium'], { kind });
+    assert.equal(r.status, 0, `${kind}: ${r.stderr}`);
+    assert.deepEqual(JSON.parse(r.stdout).build.git,
+      { headBefore: base, headAfter: base, commits: [], files: [], dirty: true, uncommitted: ['M sub'] }, kind);
+  }
+});
+
+test('assertBuild rejects a build record whose git report is empty, a list or a string', () => {
+  for (const git of [{}, [], 'placeholder', { headBefore: null, headAfter: null, commits: [], files: [], dirty: 'no', uncommitted: [] }]) {
+    assert.throws(() => assertBuild({ execution: 'native', completed: true, git }, { completed: true }), assert.AssertionError, JSON.stringify(git));
+  }
 });
