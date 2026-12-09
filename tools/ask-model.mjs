@@ -1501,8 +1501,9 @@ const folderListing = (dir) => { try { return fs.readdirSync(dir).sort().join('\
 
 /**
  * The submodules of `repo` before the build, or null when they cannot be listed. A checked-out one carries its own
- * repository, found as the caller's git would find it (locateRepo), and its submodules in turn; one that is not checked
- * out carries its folder listing, which is compared after the build as readRepo compares it.
+ * repository, found as the caller's git would find it (locateRepo), and its submodules in turn; one with no .git carries
+ * its folder listing, which is compared after the build as readRepo compares it; one whose repository cannot be read
+ * carries a null listing, and always reports as changed.
  */
 function pinSubmodules(bin, repo, git) {
   const ls = git('ls-files', '--stage', '-z');
@@ -1511,8 +1512,10 @@ function pinSubmodules(bin, repo, git) {
   const env = paths.length ? localEnv(bin) : null;
   return paths.map((p) => {
     const root = path.join(repo.root, p);
-    const sub = fs.existsSync(path.join(root, '.git')) ? locateRepo(bin, root, env) : null;
-    if (!sub || fs.realpathSync(sub.root) !== fs.realpathSync(root)) return { path: p, repo: null, listing: folderListing(root) };
+    if (!fs.existsSync(path.join(root, '.git'))) return { path: p, repo: null, listing: folderListing(root) };
+    // A .git whose repository cannot be found, or is another one, is a checkout this cannot read: unread, never clean.
+    const sub = locateRepo(bin, root, env);
+    if (!sub || fs.realpathSync(sub.root) !== fs.realpathSync(root)) return { path: p, repo: null, listing: null };
     const c = confinedGit(bin, sub);
     if (c.error) return { path: p, repo: null, listing: null };
     try { return { path: p, repo: sub, subs: pinSubmodules(bin, sub, c.git) }; } finally { c.done(); }

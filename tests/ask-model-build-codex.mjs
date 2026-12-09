@@ -74,7 +74,7 @@ fs.writeFileSync(${JSON.stringify(marks.call)}, JSON.stringify({ argv, cwd: proc
 const out = argv[argv.indexOf('-o') + 1];
 const ev = (e) => console.log(JSON.stringify(e));
 if (!kind.startsWith('sub-')) fs.writeFileSync('source.txt', 'codex fixture edit');
-if (kind === 'sub-edit' || kind === 'sub-commit' || kind === 'sub-init') {
+if (kind === 'sub-edit' || kind === 'sub-commit' || kind === 'sub-init' || kind === 'sub-broken') {
   const { spawnSync } = require('node:child_process');
   if (kind === 'sub-init' && spawnSync('/usr/bin/git', ['-c', 'protocol.file.allow=always', 'submodule', 'update', '-q', '--init']).status) process.exit(92);
   fs.writeFileSync('sub/inner.txt', 'edited inside the submodule');
@@ -391,7 +391,7 @@ test('under ACS_BUILDER, ask-model refuses every call with a message to the buil
 });
 
 test('a build that changes only a submodule is reported dirty, naming the submodule, checked out before or not', (t) => {
-  for (const kind of ['sub-edit', 'sub-commit', 'sub-init']) {
+  for (const kind of ['sub-edit', 'sub-commit', 'sub-init', 'sub-broken']) {
     const f = fixture(t);
     const inner = path.join(path.dirname(f.work), 'inner');
     fs.mkdirSync(inner);
@@ -412,6 +412,8 @@ test('a build that changes only a submodule is reported dirty, naming the submod
       gitAt(f.work, 'submodule', 'deinit', '-q', '-f', 'sub');
       assert.deepEqual(fs.readdirSync(path.join(f.work, 'sub')), [], 'the submodule starts not checked out');
     }
+    // A checkout whose repository cannot be found: its .git names a gitdir that does not exist.
+    if (kind === 'sub-broken') fs.writeFileSync(path.join(f.work, 'sub', '.git'), `gitdir: ${path.join(path.dirname(f.work), 'no-such-gitdir')}\n`);
     const base = gitAt(f.work, 'rev-parse', 'HEAD');
     const r = f.ask(['--effort', 'medium'], { kind });
     assert.equal(r.status, 0, `${kind}: ${r.stderr}`);
