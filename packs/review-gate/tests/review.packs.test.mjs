@@ -395,7 +395,8 @@ test('no shipped skill looks up a role\'s alt or a family\'s effort with jq: ask
   for (const harness of HARNESSES) {
     assert.match(skill('advisor', harness), /^\s*second\)\s+who=\(--role advisor --second\)/m, `advisor/${harness}: second asks --second`)
     assert.match(skill('build', harness), /^ask-model --second --role advisor --prompt-file /m, `build/${harness}: the swapped Grade asks --second`)
-    assert.equal(skill('second-opinion', harness).match(/^\s*\(?\s*ask-model --family "\$family" --effort-from advisor,reviewer --prompt-file /gm)?.length, 2, `second-opinion/${harness}: one call and the parallel one`)
+    assert.equal(skill('second-opinion', harness).match(/^\s*\(?\s*ask-model --family "\$family" --effort-from "\$ROLES" --prompt-file /gm)?.length, 2, `second-opinion/${harness}: one call and the parallel one`)
+    assert.equal(skill('second-opinion', harness).match(/^ROLES=advisor,reviewer; model-id --role second-opinion --json >\/dev\/null 2>&1 && ROLES=second-opinion,\$ROLES$/gm)?.length, 2, `second-opinion/${harness}: each call takes effort from second-opinion only when that role exists, then advisor, then reviewer`)
   }
   for (const harness of HARNESSES) {
     const build = skill('build', harness)
