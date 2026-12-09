@@ -206,9 +206,10 @@ test('10 the agent-instruction list is wide and case-insensitive', () => {
     assert.ok(sha)
   }
 })
-test('11 the script says the gate never trusts its code-line check', () => {
+test('11 the header limits coverage reuse to docs and JS or TS comments and requires review of the context commit', () => {
   const text = readFileSync(SCRIPT, 'utf8')
-  assert.match(text, /never trusts? (it|this check)/i)
+  assert.match(text, /review gate uses it only for docs and JS or TS comment-only follow-ups/)
+  assert.match(text, /--focus docs fix check still reviews the context commit as code/)
 })
 // A file like pr-facts.mjs: regex literals holding quotes and slashes, one starting a line after an operator.
 const REGEXES = ['const TESTS = /(^|\\/)(tests?)\\/|\\.(test|spec)\\.[^/]+$|"x"/', 'export const kind = (name) => TESTS.test(name) ||',

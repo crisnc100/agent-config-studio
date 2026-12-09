@@ -73,6 +73,7 @@ beforeEach(() => {
   writeFileSync(CONFIG, ORIGINAL_CONFIG)
   writeFileSync(join(HOME, '.gitconfig'), '# do not use this file\n')
   copyFileSync(join(SOURCE, 'review.mjs'), join(SKILL, 'review.mjs'))
+  copyFileSync(join(SOURCE, 'context-pass.mjs'), join(SKILL, 'context-pass.mjs'))
   cpSync(join(SOURCE, 'hooks'), join(SKILL, 'hooks'), { recursive: true, verbatimSymlinks: true })
   git('init', '-q', '-b', 'main'); git('config', 'reviewgate.worktreeProjects', 'true'); commit()
   git('init', '--bare', '-q', REMOTE); git('remote', 'add', 'origin', REMOTE)

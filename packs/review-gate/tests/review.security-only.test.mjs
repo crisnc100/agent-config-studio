@@ -248,6 +248,7 @@ function scratch() {
   for (const p of [home, repo]) rmSync(p, { recursive: true, force: true })
   mkdirSync(join(home, '.agent-config-studio/review-gate'), { recursive: true }); mkdirSync(repo)
   cpSync(SCRIPT, join(home, '.agent-config-studio/review-gate/review.mjs'))
+  cpSync(join(dirname(SCRIPT), 'context-pass.mjs'), join(home, '.agent-config-studio/review-gate/context-pass.mjs'))
   const sh = (cmd, extra = {}) => run('bash', ['-c', cmd], { HOME: home, GIT_CONFIG_GLOBAL: join(home, 'isolated.gitconfig'), ...extra }, undefined, repo)
   for (const c of ['git init -q -b main', 'git -c user.name=t -c user.email=t@t commit -q --allow-empty -m base', 'git checkout -qb feat',
     'mkdir src && printf "export const one = 1\\n" > src/a.js && git add src && git -c user.name=t -c user.email=t@t commit -qm a']) allowed(sh(c))

@@ -545,6 +545,7 @@ else console.log(JSON.stringify({structured_output:JSON.parse(reply),structuredO
   assert.equal(b.facts([], extra).review.state, 'absent')
   mkdirSync(dirname(b.gate), { recursive: true })
   copyFileSync(REVIEW, b.gate)
+  copyFileSync(join(dirname(REVIEW), 'context-pass.mjs'), join(dirname(b.gate), 'context-pass.mjs'))
   const progress = b.facts([], extra).review
   assert.equal(progress.state, 'in-progress', JSON.stringify(progress))
   assert.match(progress.reason, /No complete close covers HEAD/)
@@ -572,6 +573,12 @@ else console.log(JSON.stringify({structured_output:JSON.parse(reply),structuredO
   writeFileSync(join(b.root, 'body.md'), body)
   const c = b.helper(['--check', join(b.root, 'body.md')], extra)
   assert.equal(c.code, 0, c.out)
+
+  b.commit({ 'docs/guide.md': '# Guide\nUpdated text\n' })
+  const followup = b.facts([], extra).review
+  assert.equal(followup.state, 'closed', JSON.stringify(followup))
+  assert.match(followup.summary, /^Text-only since the close, not reviewed: docs\/guide.md$/m)
+  assert.deepEqual(followup.deferredItems, [], 'the text-only notice is not a deferred finding')
 })
 
 test('the real review.mjs: the facts carry each finding (id, severity, score, status, issue) and counts by severity, read from the review log', () => {
@@ -591,6 +598,7 @@ else console.log(JSON.stringify({structured_output:JSON.parse(reply),structuredO
   mkdirSync(join(b.home, '.agent-config-studio/review-log'), { recursive: true })
   mkdirSync(dirname(b.gate), { recursive: true })
   copyFileSync(REVIEW, b.gate)
+  copyFileSync(join(dirname(REVIEW), 'context-pass.mjs'), join(dirname(b.gate), 'context-pass.mjs'))
   b.git('init', '-q', '-b', 'main')
   b.commit({ 'README.md': 'base\n', 'src/one.js': 'export const one = 1\n' })
   b.git('checkout', '-qb', 'feat')
@@ -836,6 +844,7 @@ else console.log(JSON.stringify({structured_output:JSON.parse(reply),structuredO
   mkdirSync(join(b.home, '.agent-config-studio/review-log'), { recursive: true })
   mkdirSync(dirname(b.gate), { recursive: true })
   copyFileSync(REVIEW, b.gate)
+  copyFileSync(join(dirname(REVIEW), 'context-pass.mjs'), join(dirname(b.gate), 'context-pass.mjs'))
   b.git('init', '-q', '-b', 'main')
   b.commit({ 'README.md': 'base\n', 'src/one.js': 'export const one = 1\n' })
   b.git('checkout', '-qb', 'feat')
