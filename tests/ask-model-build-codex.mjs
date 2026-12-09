@@ -22,6 +22,15 @@ const BRIEF = '-Fixture brief.\nSecond line.\n';
 const THREAD = '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
 const OTHER_THREAD = '0199a1b2-c3d4-7e5f-8a9b-ffffffffffff';
 
+/** A build record: these keys and no others, `native`, and a git report rather than a git error. */
+function assertBuild(build, { completed, answerMissing = false }, label) {
+  assert.deepEqual(Object.keys(build).sort(), ['completed', 'execution', 'git', ...(answerMissing ? ['answerMissing'] : [])].sort(), label);
+  assert.equal(build.execution, 'native', label);
+  assert.equal(build.completed, completed, label);
+  if (answerMissing) assert.equal(build.answerMissing, true, label);
+  assert.ok(!Object.hasOwn(build.git, 'error'), label);
+}
+
 function fixture(t) {
   const dir = fs.realpathSync.native(tempDir('acs-build-codex-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -126,7 +135,7 @@ test('a codex family builds with workspace-write from the worktree root, stdin c
   assert.equal(doc.mode, 'build');
   assert.equal(doc.error, null);
   assert.equal(doc.answer, 'fixture answer');
-  assert.deepEqual(doc.build, { execution: 'native', completed: true });
+  assertBuild(doc.build, { completed: true });
   assert.equal(doc.threadId, THREAD);
   assert.deepEqual(doc.served, { requested: SOL, id: SOL, verified: false });
   assert.ok(!Object.hasOwn(doc, 'denied'));
@@ -169,7 +178,7 @@ test('--resume continues the saved thread and pins workspace-write on the resume
     const r = f.ask(['--effort', effort, '--resume', THREAD]);
     assert.equal(r.status, 0, r.stderr);
     const doc = JSON.parse(r.stdout);
-    assert.deepEqual(doc.build, { execution: 'native', completed: true });
+    assertBuild(doc.build, { completed: true });
     assert.equal(doc.threadId, THREAD);
     const { argv, stdinIsDevNull } = f.call();
     assert.equal(stdinIsDevNull, true);
@@ -180,7 +189,7 @@ test('--resume continues the saved thread and pins workspace-write on the resume
   }
 });
 
-test('a resume whose stream reports another thread or none fails without a build record', (t) => {
+test('a resume whose stream reports another thread or none fails with an incomplete build record', (t) => {
   const f = fixture(t);
   for (const [kind, threadId] of [['other-thread', OTHER_THREAD], ['no-thread', null]]) {
     const r = f.ask(['--effort', 'medium', '--resume', THREAD], { kind });
@@ -188,7 +197,7 @@ test('a resume whose stream reports another thread or none fails without a build
     const doc = JSON.parse(r.stdout);
     assert.match(doc.error, new RegExp(`^codex resumed thread ${threadId ?? '\\(none\\)'}, not the requested ${THREAD}\\. Inspect the worktree before retrying`), kind);
     assert.equal(doc.answer, null, kind);
-    assert.ok(!Object.hasOwn(doc, 'build'), kind);
+    assertBuild(doc.build, { completed: false }, kind);
     assert.equal(doc.threadId, threadId, kind);
     assert.deepEqual(fs.readdirSync(f.tmp), [], kind);
   }
@@ -197,7 +206,7 @@ test('a resume whose stream reports another thread or none fails without a build
   assert.equal(JSON.parse(fresh.stdout).threadId, OTHER_THREAD);
 });
 
-test('every unsuccessful run fails without a build record and says to inspect the worktree', (t) => {
+test('every unsuccessful run fails with an incomplete build record and says to inspect the worktree', (t) => {
   const f = fixture(t);
   for (const [kind, error] of [
     ['turn-failed', /^codex builder failed \(exit 1\): fixture turn failure\. Inspect the worktree before retrying/],
@@ -212,7 +221,7 @@ test('every unsuccessful run fails without a build record and says to inspect th
     const doc = JSON.parse(r.stdout);
     assert.match(doc.error, error, kind);
     assert.equal(doc.answer, null, kind);
-    assert.ok(!Object.hasOwn(doc, 'build'), kind);
+    assertBuild(doc.build, { completed: false, answerMissing: kind === 'empty' || kind === 'no-output-file' }, kind);
     assert.equal(doc.threadId, THREAD, `${kind}: the thread is kept so the caller can resume or inspect it`);
     assert.deepEqual(fs.readdirSync(f.tmp), [], kind);
   }
@@ -235,7 +244,7 @@ test('a declined command is listed as denied without its command text', (t) => {
   assert.equal(r.status, 0, r.stderr);
   const doc = JSON.parse(r.stdout);
   assert.deepEqual(doc.denied, ['command_execution: declined']);
-  assert.deepEqual(doc.build, { execution: 'native', completed: true });
+  assertBuild(doc.build, { completed: true });
   assert.doesNotMatch(r.stdout + r.stderr, /secret-canary/);
   assert.match(r.stderr, /ask-model: codex: denied command_execution: declined/);
 });
@@ -259,7 +268,7 @@ test('cancellation stops the codex process group and fails even if it exits zero
   const doc = JSON.parse(stdout);
   assert.match(doc.error, /^codex builder cancelled by SIGTERM\. Inspect the worktree before retrying/);
   assert.equal(doc.answer, null);
-  assert.ok(!Object.hasOwn(doc, 'build'));
+  assertBuild(doc.build, { completed: false });
   assert.equal(fs.readFileSync(path.join(f.work, 'source.txt'), 'utf8'), 'codex fixture edit after SIGTERM');
   assert.deepEqual(fs.readdirSync(f.tmp), []);
 });

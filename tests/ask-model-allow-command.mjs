@@ -81,6 +81,15 @@ test('the list check takes only the closed character set, trimmed, 1 to 512 char
   assert.match(allowCommandsProblem('node test.cjs'), /takes a list of command strings$/);
 });
 
+/** A build record: these keys and no others, `native`, and a git report rather than a git error. */
+function assertBuild(build, { completed, answerMissing = false }, label) {
+  assert.deepEqual(Object.keys(build).sort(), ['completed', 'execution', 'git', ...(answerMissing ? ['answerMissing'] : [])].sort(), label);
+  assert.equal(build.execution, 'native', label);
+  assert.equal(build.completed, completed, label);
+  if (answerMissing) assert.equal(build.answerMissing, true, label);
+  assert.ok(!Object.hasOwn(build.git, 'error'), label);
+}
+
 function fixture(t) {
   const dir = fs.realpathSync.native(tempDir('acs-allow-command-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -192,7 +201,7 @@ test('granted commands reach agy as session rules and the prompt lists them verb
 
   const doc = JSON.parse(r.stdout);
   assert.deepEqual(Object.keys(doc).sort(), Object.keys(plainDoc).sort(), 'no receipt field is added');
-  assert.deepEqual(doc.build, { execution: 'native', completed: true });
+  assertBuild(doc.build, { completed: true });
   assert.equal(doc.served.verified, false);
   for (const c of [...PROBE_COMMANDS, 'command(']) assert.ok(!r.stdout.includes(c), `the receipt does not carry ${c}`);
   assert.deepEqual(fs.readdirSync(f.tmp), []);
@@ -212,7 +221,7 @@ test('a refused action still fails the build when commands were granted', (t) =>
   const doc = JSON.parse(r.stdout);
   assert.match(doc.error, /^agy refused 1 of the builder's action\(s\), so the build is not complete\. Inspect the worktree/);
   assert.equal(doc.answer, null);
-  assert.ok(!Object.hasOwn(doc, 'build'));
+  assertBuild(doc.build, { completed: false });
   assert.deepEqual(doc.denied, ['run_command: blocked by deny rule']);
   assert.equal(f.agyArgv()[f.agyArgv().indexOf('--settings') + 1], PROBE_SETTINGS);
 });
