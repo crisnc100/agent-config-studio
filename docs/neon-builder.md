@@ -44,7 +44,13 @@ ask-model --family neon --prompt-file brief.md --cwd <worktree-root> --build --j
 
 ## Results
 
-Success exits 0 and `--json` carries `build: { execution: "native", completed: true }` and `served: { verified: false }`. A build in which agy refused any action never succeeds (see below). Agy reports only the model it was asked for, so the model's identity is never verified. There is no `published` claim. `changed` is `null`: `ask-model` does not audit what the build touched, so read `git status` and the diff yourself.
+Success exits 0 and `--json` carries `build: { execution: "native", completed: true, git }` and `served: { verified: false }`. A build in which agy refused any action never succeeds (see below). Agy reports only the model it was asked for, so the model's identity is never verified. There is no `published` claim. `changed` is `null`: `ask-model` does not audit what the build touched beyond `build.git` (below), which says nothing about whether the builder ran its checks, so read the diff and run the checks yourself.
+
+`build.git` is read from git after the child exits, whatever the outcome: `{ headBefore, headAfter, commits: [{ sha, subject }], files, dirty, uncommitted }`, plus `truncated: true` when a list hit its 200-entry cap. `files` are the paths the new commits changed; `uncommitted` lists the work tree's status-style lines (`M path`, `A path`, …). A submodule whose pointer moved, whose HEAD differs from the staged pointer, or that holds uncommitted work appears there as a line for the submodule path, and one that could not be read counts as changed. Git runs confined, so no config, hook or filter the builder wrote is read, and submodules are read from the repositories found before the build started. When git cannot be read, `git` is `{ error }`.
+
+`build.answerMissing` is `true` only when the builder's turn ended with an empty answer; that still exits 4, and `build.git` shows what it did anyway.
+
+`ask-model --build` puts `ACS_BUILDER=1` in the builder's environment. Under it, `ask-model` exits 4 without running anything (`--help` still works), and `review.mjs` refuses every mode but `--gate`. The guard stops a builder that forgot its brief; a builder can unset the variable.
 
 After the call a private per-call log must be a readable regular file you own, and must not say agy fell back to a plaintext token file. A failure there, or a token file left behind, fails the build even if the answer was fine. The log is deleted afterwards; read-only calls keep theirs under `~/.agent-config-studio/logs/agy/`.
 
@@ -52,7 +58,7 @@ After the call a private per-call log must be a readable regular file you own, a
 
 A signal sent to `ask-model` (INT, TERM or HUP) is remembered and kills agy's process group. The call then fails with exit 4 even if agy exits 0, and no completion is claimed. Edits made before an error or cancellation stay in the worktree; there is no rollback. Inspect the worktree before retrying.
 
-A refused action fails the build with exit 4, `answer: null` and no `build`, even when agy's turn ends SUCCESS with an answer. A refusal is a tool step that ends `DENIED`, or `ERROR` on a deny rule, a missing approval or consent, a user who denied permission, or a permission error (EACCES, EPERM, permission denied, operation not permitted); or an entry in agy's `denied_actions` on any result event.
+A refused action fails the build with exit 4, `answer: null` and `build: { completed: false, git }`, even when agy's turn ends SUCCESS with an answer. A refusal is a tool step that ends `DENIED`, or `ERROR` on a deny rule, a missing approval or consent, a user who denied permission, or a permission error (EACCES, EPERM, permission denied, operation not permitted); or an entry in agy's `denied_actions` on any result event.
 
 A step's failed state and its error message count together when agy sends them in separate updates, and a later update or result never clears an earlier refusal. An inline subagent may be named by either of its ids (`conversation_id` or `log_uri`). Once any update in the stream names both, every update under either id is read in stream order as that one subagent's, exactly as if each had named a single id, wherever an identity-only linking update falls; the subagent is listed once.
 
@@ -76,10 +82,10 @@ from `--cwd`, with stdin from `/dev/null`, the same prompt preamble, the MCP ser
 
 - `--resume <thread-id>` runs `codex exec --skip-git-repo-check --sandbox workspace-write resume <thread-id> …` instead, for a callback within a phase. codex rebuilds a resumed session's permissions from the current invocation, so the sandbox is pinned again on every resume. The id must be a lowercase UUID, as codex prints it: codex takes any other value as a thread name and starts a new thread when none matches. A resume whose stream reports another thread, or none, fails with exit 4. It is codex-only and `--build`-only; anything else exits 64.
 - `--allow-command` exits 64 with a codex family: codex's `workspace-write` sandbox decides what commands may do.
-- Success needs codex to exit 0, its stream to report `turn.completed` with no `turn.failed`, and a non-empty last message. It then exits 0 with `build: { execution: "native", completed: true }`, `served: { verified: false }` (codex does not report the model that answered) and the last message as `answer`. Anything else, including cancellation, exits 4 with `answer: null`, no `build`, and an error that says to inspect the worktree. A missing codex CLI exits 3 before it runs.
+- Success needs codex to exit 0, its stream to report `turn.completed` with no `turn.failed`, and a non-empty last message. It then exits 0 with `build: { execution: "native", completed: true }`, `served: { verified: false }` (codex does not report the model that answered) and the last message as `answer`. Anything else, including cancellation, exits 4 with `answer: null`, `build: { execution: "native", completed: false, git }` (plus `answerMissing: true` for an empty last message), and an error that says to inspect the worktree. A codex CLI that cannot start exits 3 or 4 with no `build`.
 - `threadId` carries the thread id from codex's `thread.started` event, on success and failure, or `null` when the stream gave no lowercase UUID there.
 - A command codex reports as `declined` is listed in `denied` by item type only. It does not fail the build by itself.
-- Under `workspace-write`, codex may be unable to commit in a linked Git worktree, whose Git folder lies outside the writable root. Read `git status` and the log after every call.
+- Under `workspace-write`, codex may be unable to commit in a linked Git worktree, whose Git folder lies outside the writable root. Check `build.git` (or `git status` and the log) after every call.
 
 ## Limits
 
