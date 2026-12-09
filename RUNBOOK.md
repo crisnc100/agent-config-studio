@@ -376,7 +376,8 @@ never reads it, so new data cannot break it.
   confined git so nothing the builder wrote to `.git` is run) and, for an empty
   answer, `build.answerMissing`; `docs/neon-builder.md` has the shape. Under
   `ACS_BUILDER`, ask-model exits 4 before doing anything (`--help` aside) and
-  `review.mjs` stops in every mode but `--gate`, the pre-push hook's check. It
+  `review.mjs` stops in every mode but `--gate`, the pre-push hook's check, and
+  `--supports`, which answers before the guard and runs nothing. It
   is a nudge for a builder that forgot its brief: the builder can unset it.
 - The `--investigate` shell is sandboxed per CLI. claude gets
   `--settings` with `CLAUDE_SANDBOX` (sandbox on, `failIfUnavailable`, no

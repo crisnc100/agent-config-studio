@@ -1496,50 +1496,63 @@ function gitlinks(stdout) {
   return links;
 }
 
+// A folder's sorted entry names, as readRepo compares a submodule that is not checked out.
+const folderListing = (dir) => { try { return fs.readdirSync(dir).sort().join('\0'); } catch { return 'missing'; } };
+
 /**
- * The checked-out submodules of `repo`, each with its own repository found before the build as the caller's git would
- * find it (locateRepo), and theirs in turn; a submodule that is not checked out has none and is not read after.
+ * The submodules of `repo` before the build, or null when they cannot be listed. A checked-out one carries its own
+ * repository, found as the caller's git would find it (locateRepo), and its submodules in turn; one that is not checked
+ * out carries its folder listing, which is compared after the build as readRepo compares it.
  */
 function pinSubmodules(bin, repo, git) {
   const ls = git('ls-files', '--stage', '-z');
-  if (ls.error || ls.status !== 0) return [];
+  if (ls.error || ls.status !== 0) return null;
   const paths = [...gitlinks(ls.stdout).keys()];
   const env = paths.length ? localEnv(bin) : null;
   return paths.map((p) => {
     const root = path.join(repo.root, p);
     const sub = fs.existsSync(path.join(root, '.git')) ? locateRepo(bin, root, env) : null;
-    if (!sub || fs.realpathSync(sub.root) !== fs.realpathSync(root)) return { path: p, repo: null };
+    if (!sub || fs.realpathSync(sub.root) !== fs.realpathSync(root)) return { path: p, repo: null, listing: folderListing(root) };
     const c = confinedGit(bin, sub);
-    if (c.error) return { path: p, repo: null };
+    if (c.error) return { path: p, repo: null, listing: null };
     try { return { path: p, repo: sub, subs: pinSubmodules(bin, sub, c.git) }; } finally { c.done(); }
   });
 }
 
 /**
  * The submodule lines status would print without --ignore-submodules, read without letting git recurse (which would
- * read each submodule's own config): `XY <path>`, X when the index's gitlink differs from HEAD's, Y when a checked-out
- * submodule's HEAD differs from the index's gitlink or its own tree (nested submodules included) has changes.
+ * read each submodule's own config): `XY <path>`, X when the index's gitlink differs from HEAD's, Y when a submodule
+ * may hold work: one checked out before the build whose HEAD differs from the index's gitlink or whose own tree (nested
+ * submodules included) has changes, one not checked out before whose folder listing changed, and any submodule that
+ * was not or cannot be read. { error } when the gitlinks themselves cannot be read.
  */
-function submoduleStatus(bin, subs, git, prefix = '') {
+function submoduleStatus(bin, subs, git, root, prefix = '') {
   const lines = [];
   const index = git('ls-files', '--stage', '-z');
-  const head = git('ls-tree', '-r', '-z', 'HEAD');
-  const staged = gitlinks(index.status === 0 ? index.stdout : '');
-  const committed = gitlinks(head.status === 0 ? head.stdout : '');
+  if (index.error || index.status !== 0) return { error: `git ls-files failed in ${prefix || 'the work tree'}` };
+  const hasHead = git('rev-parse', '--verify', '-q', 'HEAD^{commit}').status === 0;
+  const head = hasHead ? git('ls-tree', '-r', '-z', 'HEAD') : null;
+  if (head && (head.error || head.status !== 0)) return { error: `git ls-tree failed in ${prefix || 'the work tree'}` };
+  const staged = gitlinks(index.stdout);
+  const committed = gitlinks(head ? head.stdout : '');
   for (const p of new Set([...committed.keys(), ...staged.keys()])) {
     const x = !staged.has(p) ? 'D' : !committed.has(p) ? 'A' : staged.get(p) !== committed.get(p) ? 'M' : ' ';
     let y = ' ';
     const nested = [];
-    const pinned = subs.find((s) => s.path === p);
-    if (pinned?.repo) {
+    const pinned = subs?.find((s) => s.path === p);
+    // The report never calls a submodule clean that it did not read, before the build and after.
+    if (!pinned) y = folderListing(path.join(root, p)) ? 'M' : ' ';
+    else if (!pinned.repo) y = pinned.listing === null || folderListing(path.join(root, p)) !== pinned.listing ? 'M' : ' ';
+    else {
       const c = confinedGit(bin, pinned.repo);
-      // Unreadable now counts as changed: the report never calls a submodule clean that it could not read.
       if (c.error) y = 'M';
       else {
         try {
           const now = c.git('rev-parse', '--verify', '-q', 'HEAD^{commit}');
           const st = c.git('status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all');
-          nested.push(...submoduleStatus(bin, pinned.subs ?? [], c.git, `${prefix}${p}/`));
+          const inner = pinned.subs ? submoduleStatus(bin, pinned.subs, c.git, pinned.repo.root, `${prefix}${p}/`) : { error: 'not listed' };
+          if (inner.error) y = 'M';
+          else nested.push(...inner.lines);
           if (now.status !== 0 || now.stdout.trim() !== staged.get(p) || st.status !== 0 || st.stdout || nested.length) y = 'M';
         } finally { c.done(); }
       }
@@ -1547,15 +1560,15 @@ function submoduleStatus(bin, subs, git, prefix = '') {
     if (x !== ' ' || y !== ' ') lines.push(`${`${x}${y}`.trim()} ${prefix}${p}`);
     lines.push(...nested);
   }
-  return lines;
+  return { lines };
 }
 
 /**
  * What a build left in git, from facts alone, so a build whose answer is empty or wrong can still be audited: HEAD
  * before and after, the commits between them (sha and subject), the files those commits changed, and the work tree's
- * uncommitted paths, a submodule's own changes included (submoduleStatus). The builder can write .git, so this runs confined git (confinedGit): no config, hook or filter it
- * wrote is read. Git cannot say whether the builder ran its checks. Each list stops at BUILD_GIT_LIST_MAX, and
- * `truncated` says one did.
+ * uncommitted paths, a submodule that may hold work included (submoduleStatus). The builder can write .git, so this
+ * runs confined git (confinedGit): no config, hook or filter it wrote is read. Git cannot say whether the builder ran its
+ * checks. Each list stops at BUILD_GIT_LIST_MAX, and `truncated` says one did.
  */
 function buildGitReport(start) {
   if (!start || start.error) return { error: start?.error ?? 'the work tree was not read before the build' };
@@ -1598,7 +1611,10 @@ function buildGitReport(start) {
       if (/[RC]/.test(e.slice(0, 2))) i++;
     }
     // Status leaves submodules out (--ignore-submodules=all), so a change made only inside one is read here.
-    uncommitted.push(...submoduleStatus(start.bin, start.subs ?? [], git));
+    if (!start.subs) return { error: 'the submodules could not be listed before the build' };
+    const subs = submoduleStatus(start.bin, start.subs, git, start.repo.root);
+    if (subs.error) return subs;
+    uncommitted.push(...subs.lines);
     return { headBefore: start.head, headAfter: after, commits, files, dirty: uncommitted.length > 0, uncommitted: cap(uncommitted),
       ...(truncated && { truncated: true }) };
   } finally { c.done(); }
