@@ -14,14 +14,28 @@ const helperNames = ['agy-builder.mjs', 'agy-builder-source.mjs'];
 const diagnostic = 'auth-diagnostic-canary';
 
 
-/** A build record: these keys and no others, `native`, and a git report rather than a git error. */
-function assertBuild(build, { completed, answerMissing = false }, label) {
+const SHA_OR_NULL = (v) => v === null || (typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v));
+/**
+ * A build record: these keys and no others, `native`, and a git report with exactly its fields, each of its type
+ * (`dirty` matching `uncommitted`); `git`, when given, is the report the test knows the builder left.
+ */
+function assertBuild(build, { completed, answerMissing = false, git }, label) {
   assert.deepEqual(Object.keys(build).sort(), ['completed', 'execution', 'git', ...(answerMissing ? ['answerMissing'] : [])].sort(), label);
   assert.equal(build.execution, 'native', label);
   assert.equal(build.completed, completed, label);
   if (answerMissing) assert.equal(build.answerMissing, true, label);
-  assert.ok(!Object.hasOwn(build.git, 'error'), label);
+  const report = build.git;
+  assert.ok(report !== null && typeof report === 'object' && !Array.isArray(report), label);
+  assert.deepEqual(Object.keys(report).filter((k) => k !== 'truncated').sort(), ['commits', 'dirty', 'files', 'headAfter', 'headBefore', 'uncommitted'], label);
+  assert.ok(SHA_OR_NULL(report.headBefore) && SHA_OR_NULL(report.headAfter), label);
+  assert.ok(Array.isArray(report.commits) && report.commits.every((c) => SHA_OR_NULL(c?.sha) && c.sha !== null && typeof c.subject === 'string'), label);
+  assert.ok(Array.isArray(report.files) && report.files.every((f) => typeof f === 'string'), label);
+  assert.ok(Array.isArray(report.uncommitted) && report.uncommitted.every((f) => typeof f === 'string'), label);
+  assert.equal(report.dirty, report.uncommitted.length > 0, label);
+  if (git !== undefined) assert.deepEqual(report, git, label);
 }
+
+const KNOWN_GIT = { headBefore: null, headAfter: null, commits: [], files: [], dirty: true, uncommitted: ['?? source.txt'] };
 
 function fixture(t) {
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'acs-ask-build-')));
@@ -242,7 +256,7 @@ test('installed build makes a native edit using the exact argv, preferred builde
   assert.equal(doc.error, null);
   assert.equal(doc.mode, 'build');
   assert.deepEqual(doc.served, { requested: neon, id: neon, verified: false });
-  assertBuild(doc.build, { completed: true });
+  assertBuild(doc.build, { completed: true, git: { ...KNOWN_GIT, uncommitted: ['?? .agents/hooks.json', '?? source.txt'] } });
   assert.ok(!Object.hasOwn(doc.build, 'published'));
   assert.ok(!Object.hasOwn(doc, 'brokerEvents'));
   assert.ok(!Object.hasOwn(doc, 'logFile'));
@@ -305,7 +319,7 @@ test('installed build makes a native edit using the exact argv, preferred builde
   const sub = f.ask([]);
   assert.equal(sub.status, 0, sub.stderr);
   const subDoc = JSON.parse(sub.stdout);
-  assertBuild(subDoc.build, { completed: true });
+  assertBuild(subDoc.build, { completed: true, git: { ...KNOWN_GIT, uncommitted: ['?? .agents/hooks.json', '?? source.txt'] } });
   assert.equal(subDoc.answer, 'fixture answer');
   assert.deepEqual(subDoc.notes, ['neon tried to start a subagent (fixture worker); its denied calls are unknown']);
   assert.ok(!Object.hasOwn(subDoc, 'denied'));
@@ -330,7 +344,7 @@ test('build keeps denial evidence and claims no completion after unsuccessful mo
     assert.equal(doc.answer, null);
     assert.equal(doc.changed, null);
     assert.ok(!Object.hasOwn(doc, 'brokerEvents'));
-    assertBuild(doc.build, { completed: false }, kind);
+    assertBuild(doc.build, { completed: false, git: KNOWN_GIT }, kind);
     assert.deepEqual(doc.denied, [
       'run_command: blocked by deny rule', 'read_file: permission denied', 'write_file: needed an approval',
       'read_url: blocked by deny rule', 'outside read: needed an approval print mode cannot give',
@@ -370,7 +384,7 @@ test('a model mismatch with no refusal still exits 2 and claims no completion', 
   const doc = JSON.parse(r.stdout);
   assert.match(doc.error, /^asked for \S+, but agy reports it was asked for different-model — not its answer\. Inspect the worktree/);
   assert.equal(doc.answer, null);
-  assertBuild(doc.build, { completed: false });
+  assertBuild(doc.build, { completed: false, git: KNOWN_GIT });
   assert.ok(!Object.hasOwn(doc, 'denied'));
   assert.ok(!Object.hasOwn(doc, 'notes'));
   assert.deepEqual(doc.actions, [{ tool: 'write_to_file', state: 'DONE', target: './source.txt' }]);
@@ -384,7 +398,7 @@ test('build notes stop at 64 in the receipt and on stderr', (t) => {
   const r = f.ask([]);
   assert.equal(r.status, 0, r.stderr);
   const doc = JSON.parse(r.stdout);
-  assertBuild(doc.build, { completed: true });
+  assertBuild(doc.build, { completed: true, git: KNOWN_GIT });
   const note = 'neon tried to start a subagent (fixture worker); its denied calls are unknown';
   assert.deepEqual(doc.notes, [...Array(63).fill(note), '(7 more not listed)']);
   const lines = r.stderr.split('\n').filter((line) => line.startsWith('ask-model: agy: '));
@@ -397,7 +411,7 @@ test('the build trace bounds the number of actions and target length', (t) => {
   const r = f.ask([]);
   assert.equal(r.status, 4, r.stderr);
   const { actions, actionsComplete, actionsTruncated, build, error } = JSON.parse(r.stdout);
-  assertBuild(build, { completed: false });
+  assertBuild(build, { completed: false, git: KNOWN_GIT });
   assert.match(error, /^agy refused 5 of the builder's action\(s\)/);
   assert.equal(actions.length, 64);
   assert.equal(actions[1].target, '/fixture/other-project.txt');
@@ -414,7 +428,7 @@ test('build completeness requires a fully parsed stream with unambiguous termina
     const r = f.ask([]);
     assert.equal(r.status, 4, r.stderr);
     const { actions, actionsComplete, actionsTruncated, build, denied, error } = JSON.parse(r.stdout);
-    assertBuild(build, { completed: false }, kind);
+    assertBuild(build, { completed: false, git: KNOWN_GIT }, kind);
     assert.match(error, /^agy refused 5 of the builder's action\(s\)/, kind);
     assert.ok(denied.includes('read_file: permission denied'), kind);
     assert.equal(actionsComplete, expected, kind);
@@ -488,7 +502,7 @@ test('build needs a readable, owned regular log and refuses fallback evidence af
     assert.match(doc.error, why);
     assert.match(doc.error, /Inspect the worktree before retrying/);
     assert.equal(doc.answer, null);
-    assertBuild(doc.build, { completed: false }, kind);
+    assertBuild(doc.build, { completed: false, git: KNOWN_GIT }, kind);
     assert.doesNotMatch(r.stderr + r.stdout, new RegExp(diagnostic));
     assert.deepEqual(fs.readdirSync(f.sessionTmp), []);
   }
@@ -516,7 +530,7 @@ test('cancellation checks the log and fails even if agy catches SIGTERM and exit
     assert.match(doc.error, /cancelled by SIGTERM/);
     assert.match(doc.error, /Inspect the worktree before retrying/);
     assert.equal(doc.answer, null);
-    assertBuild(doc.build, { completed: false }, kind);
+    assertBuild(doc.build, { completed: false, git: KNOWN_GIT }, kind);
     if (kind === 'cancel-sign-in') assert.match(doc.error, /file-based token storage/);
     assert.doesNotMatch(stderr + stdout, new RegExp(diagnostic));
     assert.equal(fs.readFileSync(path.join(f.root, 'source.txt'), 'utf8'), 'native fixture edit after SIGTERM');
@@ -598,4 +612,10 @@ test('a successful agy build carries a git report', (t) => {
     execution: 'native', completed: true,
     git: { headBefore: null, headAfter: null, commits: [], files: [], dirty: true, uncommitted: ['?? source.txt'] },
   });
+});
+
+test('assertBuild rejects a build record whose git report is empty, a list or a string', () => {
+  for (const git of [{}, [], 'placeholder', { headBefore: null, headAfter: null, commits: [], files: [], dirty: 'no', uncommitted: [] }]) {
+    assert.throws(() => assertBuild({ execution: 'native', completed: true, git }, { completed: true }), assert.AssertionError, JSON.stringify(git));
+  }
 });

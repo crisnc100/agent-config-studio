@@ -22,14 +22,28 @@ const BRIEF = '-Fixture brief.\nSecond line.\n';
 const THREAD = '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
 const OTHER_THREAD = '0199a1b2-c3d4-7e5f-8a9b-ffffffffffff';
 
-/** A build record: these keys and no others, `native`, and a git report rather than a git error. */
-function assertBuild(build, { completed, answerMissing = false }, label) {
+const SHA_OR_NULL = (v) => v === null || (typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v));
+/**
+ * A build record: these keys and no others, `native`, and a git report with exactly its fields, each of its type
+ * (`dirty` matching `uncommitted`); `git`, when given, is the report the test knows the builder left.
+ */
+function assertBuild(build, { completed, answerMissing = false, git }, label) {
   assert.deepEqual(Object.keys(build).sort(), ['completed', 'execution', 'git', ...(answerMissing ? ['answerMissing'] : [])].sort(), label);
   assert.equal(build.execution, 'native', label);
   assert.equal(build.completed, completed, label);
   if (answerMissing) assert.equal(build.answerMissing, true, label);
-  assert.ok(!Object.hasOwn(build.git, 'error'), label);
+  const report = build.git;
+  assert.ok(report !== null && typeof report === 'object' && !Array.isArray(report), label);
+  assert.deepEqual(Object.keys(report).filter((k) => k !== 'truncated').sort(), ['commits', 'dirty', 'files', 'headAfter', 'headBefore', 'uncommitted'], label);
+  assert.ok(SHA_OR_NULL(report.headBefore) && SHA_OR_NULL(report.headAfter), label);
+  assert.ok(Array.isArray(report.commits) && report.commits.every((c) => SHA_OR_NULL(c?.sha) && c.sha !== null && typeof c.subject === 'string'), label);
+  assert.ok(Array.isArray(report.files) && report.files.every((f) => typeof f === 'string'), label);
+  assert.ok(Array.isArray(report.uncommitted) && report.uncommitted.every((f) => typeof f === 'string'), label);
+  assert.equal(report.dirty, report.uncommitted.length > 0, label);
+  if (git !== undefined) assert.deepEqual(report, git, label);
 }
+
+const KNOWN_GIT = { headBefore: null, headAfter: null, commits: [], files: [], dirty: true, uncommitted: ['?? source.txt'] };
 
 function fixture(t) {
   const dir = fs.realpathSync.native(tempDir('acs-build-codex-'));
@@ -140,7 +154,7 @@ test('a codex family builds with workspace-write from the worktree root, stdin c
   assert.equal(doc.mode, 'build');
   assert.equal(doc.error, null);
   assert.equal(doc.answer, 'fixture answer');
-  assertBuild(doc.build, { completed: true });
+  assertBuild(doc.build, { completed: true, git: KNOWN_GIT });
   assert.equal(doc.threadId, THREAD);
   assert.deepEqual(doc.served, { requested: SOL, id: SOL, verified: false });
   assert.ok(!Object.hasOwn(doc, 'denied'));
@@ -183,7 +197,7 @@ test('--resume continues the saved thread and pins workspace-write on the resume
     const r = f.ask(['--effort', effort, '--resume', THREAD]);
     assert.equal(r.status, 0, r.stderr);
     const doc = JSON.parse(r.stdout);
-    assertBuild(doc.build, { completed: true });
+    assertBuild(doc.build, { completed: true, git: KNOWN_GIT });
     assert.equal(doc.threadId, THREAD);
     const { argv, stdinIsDevNull } = f.call();
     assert.equal(stdinIsDevNull, true);
@@ -202,7 +216,7 @@ test('a resume whose stream reports another thread or none fails with an incompl
     const doc = JSON.parse(r.stdout);
     assert.match(doc.error, new RegExp(`^codex resumed thread ${threadId ?? '\\(none\\)'}, not the requested ${THREAD}\\. Inspect the worktree before retrying`), kind);
     assert.equal(doc.answer, null, kind);
-    assertBuild(doc.build, { completed: false }, kind);
+    assertBuild(doc.build, { completed: false, git: KNOWN_GIT }, kind);
     assert.equal(doc.threadId, threadId, kind);
     assert.deepEqual(fs.readdirSync(f.tmp), [], kind);
   }
@@ -226,7 +240,7 @@ test('every unsuccessful run fails with an incomplete build record and says to i
     const doc = JSON.parse(r.stdout);
     assert.match(doc.error, error, kind);
     assert.equal(doc.answer, null, kind);
-    assertBuild(doc.build, { completed: false, answerMissing: kind === 'empty' || kind === 'no-output-file' }, kind);
+    assertBuild(doc.build, { completed: false, answerMissing: kind === 'empty' || kind === 'no-output-file', git: KNOWN_GIT }, kind);
     assert.equal(doc.threadId, THREAD, `${kind}: the thread is kept so the caller can resume or inspect it`);
     assert.deepEqual(fs.readdirSync(f.tmp), [], kind);
   }
@@ -249,7 +263,7 @@ test('a declined command is listed as denied without its command text', (t) => {
   assert.equal(r.status, 0, r.stderr);
   const doc = JSON.parse(r.stdout);
   assert.deepEqual(doc.denied, ['command_execution: declined']);
-  assertBuild(doc.build, { completed: true });
+  assertBuild(doc.build, { completed: true, git: KNOWN_GIT });
   assert.doesNotMatch(r.stdout + r.stderr, /secret-canary/);
   assert.match(r.stderr, /ask-model: codex: denied command_execution: declined/);
 });
@@ -273,7 +287,7 @@ test('cancellation stops the codex process group and fails even if it exits zero
   const doc = JSON.parse(stdout);
   assert.match(doc.error, /^codex builder cancelled by SIGTERM\. Inspect the worktree before retrying/);
   assert.equal(doc.answer, null);
-  assertBuild(doc.build, { completed: false });
+  assertBuild(doc.build, { completed: false, git: KNOWN_GIT });
   assert.equal(fs.readFileSync(path.join(f.work, 'source.txt'), 'utf8'), 'codex fixture edit after SIGTERM');
   assert.deepEqual(fs.readdirSync(f.tmp), []);
 });
@@ -398,5 +412,11 @@ test('a build that changes only a checked-out submodule is reported dirty, namin
     assert.equal(r.status, 0, `${kind}: ${r.stderr}`);
     assert.deepEqual(JSON.parse(r.stdout).build.git,
       { headBefore: base, headAfter: base, commits: [], files: [], dirty: true, uncommitted: ['M sub'] }, kind);
+  }
+});
+
+test('assertBuild rejects a build record whose git report is empty, a list or a string', () => {
+  for (const git of [{}, [], 'placeholder', { headBefore: null, headAfter: null, commits: [], files: [], dirty: 'no', uncommitted: [] }]) {
+    assert.throws(() => assertBuild({ execution: 'native', completed: true, git }, { completed: true }), assert.AssertionError, JSON.stringify(git));
   }
 });
