@@ -45,7 +45,7 @@ PROMPT_FILE=$(mktemp "${TMPDIR:-/tmp}/second-opinion.XXXXXX")   # write the prom
 # the reviewer role (its members[] entry, the alt's altEffort, or the role's effort); in none, its flavor effort;
 # none set, no effort flag at all. ask-model refuses a role that does not exist, so leave second-opinion out then;
 # test for that error, not the exit code: model-id also exits non-zero when every member is paused.
-ROLES=second-opinion,advisor,reviewer; case "$(model-id --role second-opinion --json 2>&1)" in *'unknown role "second-opinion"'*) ROLES=advisor,reviewer ;; esac
+ROLES=second-opinion,advisor,reviewer; case "$(model-id --role second-opinion --json 2>&1 || true)" in *'unknown role "second-opinion"'*) ROLES=advisor,reviewer ;; esac
 ask-model --family "$family" --effort-from "$ROLES" --prompt-file "$PROMPT_FILE"
 ```
 `ask-model` picks the CLI from the model id, keeps it read-only with no MCP, and checks the answering model where the CLI reports one. The answer is on stdout; one stderr line names the family, id and effort. Exit 0 is the answer. 2: another model answered — not this family's answer; don't present it. 3: the family's CLI is not installed — skip it and say so. 4: the call failed — say so, with the reason from stderr. An `ENOTFOUND` error (exit 4) means the Codex sandbox blocked the network — re-run escalated, never report it as an answer. 64: the family does not resolve — skip it and say so.
@@ -61,7 +61,7 @@ Run the offered families in parallel, blind to each other: send each the same pr
 One background job per family, the same prompt file, each answer kept under its family's name:
 ```bash
 OUT=$(mktemp -d "${TMPDIR:-/tmp}/second-opinion.XXXXXX")
-ROLES=second-opinion,advisor,reviewer; case "$(model-id --role second-opinion --json 2>&1)" in *'unknown role "second-opinion"'*) ROLES=advisor,reviewer ;; esac
+ROLES=second-opinion,advisor,reviewer; case "$(model-id --role second-opinion --json 2>&1 || true)" in *'unknown role "second-opinion"'*) ROLES=advisor,reviewer ;; esac
 for family in <the offered families>; do
   ( ask-model --family "$family" --effort-from "$ROLES" --prompt-file "$PROMPT_FILE" > "$OUT/$family.out" 2> "$OUT/$family.err"; echo $? > "$OUT/$family.exit" ) &
 done
