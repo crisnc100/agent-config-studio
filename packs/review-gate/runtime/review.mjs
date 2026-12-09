@@ -4937,6 +4937,8 @@ function printSummary() {
     console.log(summary.text)
     return
   }
+  // A pushed override leaves no covering close; the PR body still gets its reason and the files nobody reviewed.
+  // --tier-json does not do this, so merge.mjs still refuses an agent merge.
   const repoId = repoIdentity()
   const override = entries.findLast((e) => e.type === 'override' && e.action === 'push' && e.repoId === repoId &&
     Array.isArray(e.tips) && e.tips.includes(head))
