@@ -16,8 +16,9 @@
  * and in any other file a changed line that is not comment or blank. Both modes refuse outright, naming the command,
  * when a git command they rely on fails; only rev-parse's "no such commit" (exit 1) is read as an answer.
  *
- * The review gate uses it only for docs and JS or TS comment-only follow-ups because comments in other languages can
- * control tools and runtimes. The --focus docs fix check still reviews the context commit as code. An unknown language,
+ * The review gate uses it only for docs and JS or TS comment-only follow-ups. It limits docs to root and docs/ Markdown
+ * and docs/*.txt because documentation elsewhere can be program input. Comments in other languages can control tools
+ * and runtimes. The --focus docs fix check still reviews the context commit as code. An unknown language,
  * a regex literal that could hide a comment or quote, a string (other than a JS or TS template literal) that runs past a line
  * end, a heredoc, a YAML block scalar, a line continuation, a mode change, a new or deleted file, a line put above a
  * hashbang, a bare CR (or, in JS and TS, U+2028 or U+2029), a change git shows with no changed lines (a binary diff),
@@ -44,6 +45,7 @@ const FIELDS = {
 }
 // Not .mdx: its JSX and imports run when the page builds, so it is checked as code (and any change to it fails).
 const DOCS = /\.(md|rst|adoc)$|(^|\/)docs\/[^/]+\.txt$/i
+const FOLLOWUP_DOCS = /^(?:[^/]+\.md|docs\/.*\.md|docs\/[^/]+\.txt)$/is
 const TESTS = /(^|\/)(tests?|__tests__|spec|fixtures)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+$|_test\.[^/]+$/
 // The docs table the context-pass skill writes beside its brief: the skill's own output, never program input.
 const DOCS_TABLE = /^builds\/[^/]+\/docs-table\.json$/
@@ -188,7 +190,7 @@ function checkChanges(parent, sha, files, brief, followup) {
       }
     }
     if (DOCS_TABLE.test(p)) continue
-    if (!DOCS.test(p)) { code.push(p); continue }
+    if (!(followup ? FOLLOWUP_DOCS : DOCS).test(p)) { code.push(p); continue }
     const before = textAt(parent, p), after = textAt(sha, p)
     const was = blocks(before), now = blocks(after)
     for (const name of new Set([...was.keys(), ...now.keys()]))

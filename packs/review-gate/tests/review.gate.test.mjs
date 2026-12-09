@@ -148,6 +148,46 @@ test('a docs-only follow-up uses the reviewed state of the doc at the close', ()
   assertTextFollowup('guide.md')
 })
 
+test('a partial re-close keeps the previous coverage decision for both text-only and code follow-ups', () => {
+  commit('docs/nested/guide.md', 'Initial reader instructions\n')
+  const reviewRecord = review()
+  close(reviewRecord)
+  const reopen = (unseen) => {
+    const head = git('rev-parse', 'HEAD')
+    allowed(run(process.execPath, [SCRIPT, '--close', reviewRecord.id, '--status', join(ROOT, 'statuses.json'), '--test-cmd', 'true'], { REVIEW_BASE: 'main' }))
+    const latest = records().at(-1)
+    assert.equal(latest.status, 'partial')
+    assert.equal(latest.closeHead, head)
+    assert.deepEqual(latest.unseen, unseen)
+  }
+
+  commit('docs/nested/guide.md', 'Updated reader instructions\n')
+  allowed(push(['HEAD:refs/heads/before-reclose']))
+  reopen(['docs/nested/guide.md'])
+  assertTextFollowup('docs/nested/guide.md')
+
+  commit('a.js', 'export const a = 3\n')
+  blocked(push())
+  reopen(['a.js', 'docs/nested/guide.md'])
+  blocked(push())
+  assert.equal(JSON.parse(tier().stdout).covered, false)
+})
+
+for (const [path, from, to] of [
+  ['docs/guide.md', 'Initial reader instructions\n', 'Updated reader instructions\n'],
+  ['src/task.js', '// Initial explanation\nexport const task = 1\n', '// Updated explanation\nexport const task = 1\n'],
+]) {
+  test(`a text-only follow-up to ${path} needs review when it matches repo riskPaths`, () => {
+    mkdirSync(join(REPO, '.claude'), { recursive: true })
+    writeFileSync(join(REPO, '.claude/review-config.json'), JSON.stringify({ riskPaths: [path] }))
+    commit(path, from)
+    close()
+    commit(path, to)
+    blocked(push())
+    assert.equal(JSON.parse(tier().stdout).covered, false)
+  })
+}
+
 test('a JS comment-only follow-up qualifies after an intermediate code change on the same path', () => {
   close()
   commit('a.js', 'export const a = 3\n')
@@ -170,6 +210,7 @@ for (const [label, path, from, to] of [
   ['JS string', 'module.mjs', 'export const message = "The old name"\n', 'export const message = "The new name"\n'],
   ['Python comment', 'app.py', '# Initial explanation\n', '# Updated explanation\n'],
   ['pack markdown', 'packs/example/nested/contract.md', '# Initial rule\n', '# Updated rule\n'],
+  ['program input Markdown', 'lib/commands.md', '| Command |\n| --- |\n| before |\n', '| Command |\n| --- |\n| after |\n'],
   ['skill', 'example/SKILL.md', '# Initial rule\n', '# Updated rule\n'],
   ['agent instructions', 'CLAUDE.md', '# Initial rule\n', '# Updated rule\n'],
   ['test file', 'app.test.js', '// Initial explanation\n', '// Updated explanation\n'],

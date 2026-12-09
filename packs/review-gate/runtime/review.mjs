@@ -4828,16 +4828,29 @@ function manifestCover(entries, tip, checkedTip = tip) {
     const followup = near.get(r.head)
     if (!followup.paths.length) return true
     if (r.close.status !== 'complete') return false
-    return followup.ok ??= checkCommitRange(r.head, tip, followup.paths).ok
+    return followup.ok ??= !followup.paths.some((path) => matchesAny(path, RISK_PATHS)) &&
+      checkCommitRange(r.head, tip, followup.paths).ok
   }
   const usable = closes.filter(based)
-  const tipClose = usable.find(atTip) || null
-  const anchor = tipClose || usable[0]
-  if (!anchor) return null
-  const base = coverBase(anchor.review, checkedTip)
-  const textOnly = tipClose ? near.get(tipClose.head).paths : []
-  const changes = changesBetween(base, checkedTip, textOnly.length ? { head: tipClose.head, paths: textOnly } : null)
-  const result = judge(changes, chainEvidence(usable.flatMap((r) => r.records)))
+  if (!usable.length) return null
+  const evidence = chainEvidence(usable.flatMap((r) => r.records))
+  const assess = (tipClose) => {
+    const anchor = tipClose || usable[0]
+    const base = coverBase(anchor.review, checkedTip)
+    const textOnly = tipClose ? near.get(tipClose.head).paths : []
+    const changes = changesBetween(base, checkedTip, textOnly.length ? { head: tipClose.head, paths: textOnly } : null)
+    return { tipClose, anchor, base, textOnly, changes, result: judge(changes, evidence) }
+  }
+  let selected = assess(usable.find(atTip) || null)
+  // A partial close can anchor coverage composed from slices, but its failure cannot invalidate a complete close.
+  if (selected.tipClose?.close.status === 'partial' && selected.result.unseen.length) {
+    const complete = usable.find((r) => r.close.status === 'complete' && atTip(r))
+    if (complete) {
+      const alternate = assess(complete)
+      if (!alternate.result.unseen.length) selected = alternate
+    }
+  }
+  const { tipClose, anchor, base, textOnly, changes, result } = selected
   const used = new Map(), covered = new Set(result.covered)
   for (const r of usable) if (tipClose && r.head === tipClose.head) used.set(r, [])
   for (const [p, s0, s1] of changes) {
