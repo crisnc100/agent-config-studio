@@ -1,0 +1,15 @@
+{"rows":[
+{"behavior":"ask-model --build returns build.git, build.answerMissing and completed:false on failure","files":["tools/ask-model.mjs"],"docs":[{"path":"docs/neon-builder.md","claims":[
+{"claim":"build.git shape, 200 cap, truncated, {error} when unreadable","at":"tools/ask-model.mjs:1560"},
+{"claim":"success carries completed:true with git","at":"tools/ask-model.mjs:2383"},
+{"claim":"codex failures carry completed:false, git, answerMissing for empty last message","at":"tools/ask-model.mjs:2377"},
+{"claim":"agy refusals and cancellation carry completed:false with git","at":"tools/ask-model.mjs:2413"},
+{"claim":"answerMissing only on an empty answer (agy)","at":"tools/ask-model.mjs:2012"}]}]},
+{"behavior":"ACS_BUILDER set in the builder's env; ask-model and review.mjs refuse; run.mjs strips it","files":["tools/ask-model.mjs","packs/review-gate/runtime/review.mjs","tests/run.mjs"],"docs":[{"path":"docs/neon-builder.md","claims":[
+{"claim":"ask-model --build puts ACS_BUILDER=1 in the child env","at":"tools/ask-model.mjs:2303"},
+{"claim":"ask-model exits 4 under it, --help still works","at":"tools/ask-model.mjs:2158"},
+{"claim":"review.mjs refuses every mode but --gate","at":"packs/review-gate/runtime/review.mjs:170"}]},
+{"path":"RUNBOOK.md","claims":[
+{"claim":"ACS_BUILDER=1 on the child; refusal in ask-model and review.mjs except --gate","at":"tools/ask-model.mjs:2304"},
+{"claim":"run.mjs removes ACS_BUILDER from each test file's env in every mode","at":"tests/run.mjs:98"}]}]}
+]}
