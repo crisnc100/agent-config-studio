@@ -16,13 +16,11 @@
  * and in any other file a changed line that is not comment or blank. Both modes refuse outright, naming the command,
  * when a git command they rely on fails; only rev-parse's "no such commit" (exit 1) is read as an answer.
  *
- * checkCommitRange(base, tip, paths) applies the same refusals to a span of commits, for review.mjs's follow-up check
- * (text changed since a close). It also needs, per path, the same regular-file mode on both sides and a net change;
- * docs only as Markdown at the repo root or under docs/ (plus docs/*.txt), since documentation elsewhere can be program
- * input; and code only as JS or TS comment changes, since comments in other languages can steer tools and runtimes.
- * The --focus docs fix check still reviews the writer's commit as code. The code-line check fails closed: an unknown
- * language, a regex literal that could hide a comment or quote, a string (other than a JS or TS template literal) that
- * runs past a line end, a heredoc, a YAML block scalar, a line continuation, a mode change, a new or deleted file, a line put above a
+ * The review gate uses it only for docs and JS or TS comment-only follow-ups. It limits docs to root and docs/ Markdown
+ * and docs/*.txt because documentation elsewhere can be program input. Comments in other languages can control tools
+ * and runtimes. The --focus docs fix check still reviews the context commit as code. An unknown language,
+ * a regex literal that could hide a comment or quote, a string (other than a JS or TS template literal) that runs past a line
+ * end, a heredoc, a YAML block scalar, a line continuation, a mode change, a new or deleted file, a line put above a
  * hashbang, a bare CR (or, in JS and TS, U+2028 or U+2029), a change git shows with no changed lines (a binary diff),
  * and any changed line with a block-comment delimiter all count as code. In JS and TS a template literal may run across
  * lines and its ${…} substitutions are read as code; every line of template text counts as code, even a blank one. A
