@@ -59,7 +59,12 @@ fs.writeFileSync(${JSON.stringify(marks.call)}, JSON.stringify({ argv, cwd: proc
   stdinIsDevNull: stdin.rdev === devNull.rdev && stdin.isCharacterDevice() }));
 const out = argv[argv.indexOf('-o') + 1];
 const ev = (e) => console.log(JSON.stringify(e));
-fs.writeFileSync('source.txt', 'codex fixture edit');
+if (!kind.startsWith('sub-')) fs.writeFileSync('source.txt', 'codex fixture edit');
+if (kind === 'sub-edit' || kind === 'sub-commit') {
+  const { spawnSync } = require('node:child_process');
+  fs.writeFileSync('sub/inner.txt', 'edited inside the submodule');
+  if (kind === 'sub-commit' && spawnSync('/usr/bin/git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-q', '-am', 'Inside'], { cwd: 'sub' }).status) process.exit(91);
+}
 if (kind.startsWith('commit')) {
   const { spawnSync } = require('node:child_process');
   fs.writeFileSync('added.txt', 'new file');
@@ -367,5 +372,31 @@ test('under ACS_BUILDER, ask-model refuses every call with a message to the buil
     assert.equal(r.stdout, '', label);
     assert.match(r.stderr, /^ask-model: you are running as a builder \(ACS_BUILDER is set\), and builders do not ask other models or run reviews: the orchestrator does that after you finish\. Finish your task, commit your work, and report what you changed and checked\.\n$/, label);
     assert.deepEqual(f.started(), [], `${label}: no CLI was started`);
+  }
+});
+
+test('a build that changes only a checked-out submodule is reported dirty, naming the submodule', (t) => {
+  for (const kind of ['sub-edit', 'sub-commit']) {
+    const f = fixture(t);
+    const inner = path.join(path.dirname(f.work), 'inner');
+    fs.mkdirSync(inner);
+    const gitAt = (cwd, ...a) => {
+      const r = spawnSync('/usr/bin/git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'protocol.file.allow=always', ...a],
+        { cwd, env: { HOME: path.join(path.dirname(f.work), 'home'), PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1' }, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout.trim();
+    };
+    gitAt(inner, 'init', '-q');
+    fs.writeFileSync(path.join(inner, 'inner.txt'), 'inner');
+    gitAt(inner, 'add', 'inner.txt');
+    gitAt(inner, 'commit', '-q', '-m', 'Inner');
+    gitAt(f.work, 'submodule', 'add', '-q', inner, 'sub');
+    gitAt(f.work, 'add', 'source.txt');
+    gitAt(f.work, 'commit', '-q', '-m', 'Base');
+    const base = gitAt(f.work, 'rev-parse', 'HEAD');
+    const r = f.ask(['--effort', 'medium'], { kind });
+    assert.equal(r.status, 0, `${kind}: ${r.stderr}`);
+    assert.deepEqual(JSON.parse(r.stdout).build.git,
+      { headBefore: base, headAfter: base, commits: [], files: [], dirty: true, uncommitted: ['M sub'] }, kind);
   }
 });
