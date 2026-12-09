@@ -1,0 +1,7 @@
+{
+  "f1": { "status": "fixed" },
+  "f2": { "status": "fixed" },
+  "s1": { "status": "fixed" },
+  "x1": { "status": "deferred", "reason": "fixed in dbc634e (context-pass.mjs header restored to the version its tests pin; review.context-pass 20/20), reviewed at the tip in slice 2026-12-09-17-11-26-e35571" },
+  "x3": { "status": "deferred", "reason": "fixed in f89f492 (text-only follow-ups make the merge tier HIGH), reviewed at the tip in slice 2026-12-09-17-11-26-e35571, whose own finding was fixed in 76b6bed and fix-checked clean" }
+}

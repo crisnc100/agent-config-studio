@@ -1,0 +1,21 @@
+**No weakening.**
+
+The commit removes only one pre-existing assertion; everything else is additive.
+
+- **Replaced header assertion (`packs/review-gate/tests/review.context-pass.test.mjs:209-213`)**: the old `/never trusts? (it|this check)/i` was a text match on the header comment of `context-pass.mjs`, so it never caught broken code. The policy it pinned is the one this branch deliberately reverses: `manifestCover` at HEAD (`packs/review-gate/runtime/review.mjs:4831-4837`) now reuses a close when `checkCommitRange` passes. Keeping the old assertion would pin a false sentence. The replacement is two text matches of the same kind, and the second keeps the half of the old sentence that is still true (the docs fix check reviews the context commit as code).
+- **Behavioural cover for the old policy**: the pre-existing "3.1 a code commit after close blocks" test is untouched. The new tests in `review.gate.test.mjs` add negative cases for a JS string, Python comment, pack markdown, skill, agent instructions, test file, test-pinned line, generated block, `.txt` outside docs, symlink, mode change, touched-and-restored file and a merge from main. I checked that each of the per-path cases is blocked by a single distinct rule in `checkChanges`, so breaking that rule would fail its case.
+- **Fixture edits (the `context-pass.mjs` copies in 12 files)**: these are required because `review.mjs:66` now imports `./context-pass.mjs`; without the copy every scratch install would crash on load. They copy the real runtime file, not a stub, and change no assertion. They do not hide a shipping gap from these suites, which never exercised the installer, and `packs/review-gate/pack.json:132` already lists the file.
+- **`packs/pr/tests/pr.test.mjs:577-581`**: appended after the existing `--check` assertion; nothing before it changed. The unescaped dot in `/docs\/guide.md$/m` is a cosmetic looseness in a new assertion.
+- **`symlinkSync` import**: only an added name.
+
+Test runs at HEAD:
+
+| File | Result |
+|---|---|
+| `review.context-pass.test.mjs` | 20/20 pass |
+| `pr.test.mjs` | 44/44 pass |
+| `review.gate.test.mjs` | 45/51 pass |
+
+The six gate failures are all the "real PTY" override tests, which fail with `script: openpty: Operation not permitted` because this sandbox blocks PTYs. None is touched by this commit, but I could not confirm them here; they need a run outside the sandbox.
+
+Verdict: the one replaced assertion swaps a comment pin for an equivalent comment pin on an intentionally changed policy, and the fixture edits are load-bearing plumbing, so nothing pre-existing checks less.

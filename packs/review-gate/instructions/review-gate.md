@@ -7,5 +7,5 @@
 - Agents merge only through merge.mjs, which follows the review gate's merge policy (default off: the operator merges). Never gh pr merge, auto-merge or the merge button.
 - Cross-vendor checks follow the review gate's crossFamily setting (default prefer: another vendor when available, never a blocker; the run names who checked and why).
 - Only the operator accepts a confirmed finding (`--waive`, from a real terminal) or overrides the push gate. Agents never set `REVIEW_GATE_OVERRIDE`, never pass `--no-verify`, and never change `core.hooksPath` or any `reviewgate.*` setting.
-- Never ask the operator to run `--waive` or `REVIEW_GATE_OVERRIDE`; defer what the one fix check or recheck leaves, per the code-review skill's review policy.
+- Never ask the operator to run `--waive`. Defer what the one fix check or recheck leaves, per the code-review skill's review policy. Only after the operator says “skip review” for the change may the agent provide the one-line `REVIEW_GATE_OVERRIDE` push command for the operator to run. Never offer it unprompted.
 - Every PR body must include a section titled exactly **Deferred findings**, using the deferred and filed findings in --summary (or `none` when empty). When chasing a bug, first check `node <review.mjs> --deferred` and merged PR descriptions with `gh pr list --state merged --search "Deferred findings in:body"`.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, beforeEach, test } from 'node:test'
@@ -52,11 +52,16 @@ function manifestOf(base, head) {
     .map((p) => [p, before.get(p) ?? null, after.get(p) ?? null])
   return { v: 1, role: 'code', base, head, read, unread: [], promptSha256: 'fixture', cap: 120000 }
 }
-function review(kind = 'review', details = []) {
+function review(kind = 'review', details = [], paths = null) {
   const head = git('rev-parse', 'HEAD'), baseSha = git('merge-base', 'main', 'HEAD')
   const record = { type: 'review', kind, id: `fixture-${records().length}`, head, repo: 'repo', base: 'main', baseSha,
     repoId: realpathSync(join(REPO, '.git')), branch: 'feat', family: 'fixture', model: 'fixture-only', findingDetails: details,
     ...(kind === 'review' && { manifest: manifestOf(baseSha, head) }) }
+  if (paths) {
+    record.paths = paths
+    record.manifest.read = record.manifest.read.filter(([path]) => paths.includes(path))
+    record.files = record.manifest.read.map(([path]) => path)
+  }
   seed(record)
   return record
 }
@@ -83,6 +88,7 @@ beforeEach(() => {
   for (const path of [HOME, REPO, REMOTE]) rmSync(path, { recursive: true, force: true })
   mkdirSync(SKILL, { recursive: true }); mkdirSync(dirname(LOG), { recursive: true }); mkdirSync(REPO)
   copyFileSync(join(SOURCE, 'review.mjs'), SCRIPT)
+  copyFileSync(join(SOURCE, 'context-pass.mjs'), join(SKILL, 'context-pass.mjs'))
   cpSync(join(SOURCE, 'hooks'), join(SKILL, 'hooks'), { recursive: true, verbatimSymlinks: true })
   git('init', '-q', '-b', 'main')
   commit('a.js', 'export const a = 1\n')
@@ -130,6 +136,212 @@ test('3.1 build-only descendants are covered and share summary content', () => {
   const summary = run(process.execPath, [SCRIPT, '--summary'], { REVIEW_BASE: 'main' })
   allowed(summary); assert.ok(r.stderr.includes(summary.stdout.trim()), r.out)
 })
+const summary = () => run(process.execPath, [SCRIPT, '--summary'], { REVIEW_BASE: 'main' })
+const tier = () => run(process.execPath, [SCRIPT, '--tier-json'], { REVIEW_BASE: 'main' })
+function assertTextFollowup(path) {
+  const shown = summary(), pushed = push(), json = tier()
+  allowed(shown); allowed(pushed); allowed(json)
+  assert.ok(shown.stdout.includes(`Text-only since the close, not reviewed: ${path}\n`), shown.out)
+  assert.ok(pushed.stderr.includes(shown.stdout.trim()), pushed.out)
+  assert.equal(JSON.parse(json.stdout).covered, true)
+}
+
+test('a docs-only follow-up uses the reviewed state of the doc at the close', () => {
+  commit('guide.md', 'Initial reader instructions\n')
+  close()
+  commit('guide.md', 'Updated reader instructions\n')
+  assertTextFollowup('guide.md')
+})
+
+for (const legacy of [false, true]) {
+  test(`a docs follow-up needs a human under standard policy${legacy ? ' even when the close predates tiers' : ''}`, () => {
+    git('reset', '--hard', 'main')
+    writeFileSync(join(SKILL, 'config.json'), JSON.stringify({ merge: { policy: 'standard' } }))
+    commit('guide.md', 'Initial reader instructions\n')
+    const closed = close()
+    assert.equal(closed.tier, 'low')
+    if (legacy) {
+      const log = records()
+      delete log.at(-1).tier
+      delete log.at(-1).tierReasons
+      writeFileSync(LOG, log.map(JSON.stringify).join('\n') + '\n')
+    }
+    commit('guide.md', 'Updated reader instructions\n')
+
+    const json = tier(), shown = summary()
+    allowed(json); allowed(shown)
+    const data = JSON.parse(json.stdout)
+    assert.equal(data.covered, true)
+    assert.equal(data.policy, 'standard')
+    assert.equal(data.tier, 'high')
+    assert.equal(data.merges, false)
+    assert.ok(data.reasons.includes('text-only since the close, not reviewed: guide.md'), json.out)
+    assert.ok(shown.stdout.includes(`Merge tier: HIGH (${data.reasons.join('; ')}). Policy standard: needs a human`), shown.out)
+  })
+}
+
+test('a partial re-close keeps the previous coverage decision for both text-only and code follow-ups', () => {
+  commit('docs/nested/guide.md', 'Initial reader instructions\n')
+  const reviewRecord = review()
+  close(reviewRecord)
+  const reopen = (unseen) => {
+    const head = git('rev-parse', 'HEAD')
+    allowed(run(process.execPath, [SCRIPT, '--close', reviewRecord.id, '--status', join(ROOT, 'statuses.json'), '--test-cmd', 'true'], { REVIEW_BASE: 'main' }))
+    const latest = records().at(-1)
+    assert.equal(latest.status, 'partial')
+    assert.equal(latest.closeHead, head)
+    assert.deepEqual(latest.unseen, unseen)
+  }
+
+  commit('docs/nested/guide.md', 'Updated reader instructions\n')
+  allowed(push(['HEAD:refs/heads/before-reclose']))
+  reopen(['docs/nested/guide.md'])
+  assertTextFollowup('docs/nested/guide.md')
+
+  commit('a.js', 'export const a = 3\n')
+  blocked(push())
+  reopen(['a.js', 'docs/nested/guide.md'])
+  blocked(push())
+  assert.equal(JSON.parse(tier().stdout).covered, false)
+})
+
+for (const partial of [false, true]) {
+  for (const textOnly of [false, true]) {
+    test(`a ${textOnly ? 'doc' : 'code'} follow-up keeps its coverage decision after a complete slice${partial ? ' and a partial re-close' : ''}`, () => {
+      const path = textOnly ? 'guide.md' : 'other.js'
+      commit(path, textOnly ? 'Initial reader instructions\n' : 'export const other = 1\n')
+      const original = review()
+      close(original)
+      commit(path, textOnly ? 'Updated reader instructions\n' : 'export const other = 2\n')
+      const initialPush = push(['HEAD:refs/heads/before-slice'])
+      if (textOnly) allowed(initialPush)
+      else blocked(initialPush)
+
+      const slice = close(review('review', [], ['a.js']))
+      assert.equal(slice.closeHead, git('rev-parse', 'HEAD'))
+      if (partial) {
+        allowed(run(process.execPath, [SCRIPT, '--close', original.id, '--status', join(ROOT, 'statuses.json'), '--test-cmd', 'true'], { REVIEW_BASE: 'main' }))
+        const latest = records().at(-1)
+        assert.equal(latest.status, 'partial')
+        assert.deepEqual(latest.unseen, [path])
+      }
+
+      if (textOnly) assertTextFollowup(path)
+      else {
+        blocked(push(), /1 file\(s\) uncovered: other\.js/)
+        assert.equal(JSON.parse(tier().stdout).covered, false)
+      }
+    })
+  }
+}
+
+for (const [path, from, to] of [
+  ['docs/guide.md', 'Initial reader instructions\n', 'Updated reader instructions\n'],
+  ['src/task.js', '// Initial explanation\nexport const task = 1\n', '// Updated explanation\nexport const task = 1\n'],
+]) {
+  test(`a text-only follow-up to ${path} needs review when it matches repo riskPaths`, () => {
+    mkdirSync(join(REPO, '.claude'), { recursive: true })
+    writeFileSync(join(REPO, '.claude/review-config.json'), JSON.stringify({ riskPaths: [path] }))
+    commit(path, from)
+    close()
+    commit(path, to)
+    blocked(push())
+    assert.equal(JSON.parse(tier().stdout).covered, false)
+  })
+}
+
+test('a JS comment-only follow-up qualifies after an intermediate code change on the same path', () => {
+  close()
+  commit('a.js', 'export const a = 3\n')
+  commit('a.js', '// The exported value.\nexport const a = 2\n')
+  assertTextFollowup('a.js')
+})
+
+test('a file touched and restored to its close state still needs a close even next to a qualifying doc edit', () => {
+  commit('guide.md', 'Initial reader instructions\n')
+  commit('manual.md', 'Initial reference text\n')
+  close()
+  commit('guide.md', 'Intermediate reader instructions\n')
+  commit('guide.md', 'Initial reader instructions\n')
+  blocked(push())
+  commit('manual.md', 'Updated reference text\n')
+  blocked(push())
+})
+
+for (const [label, path, from, to] of [
+  ['JS string', 'module.mjs', 'export const message = "The old name"\n', 'export const message = "The new name"\n'],
+  ['Python comment', 'app.py', '# Initial explanation\n', '# Updated explanation\n'],
+  ['pack markdown', 'packs/example/nested/contract.md', '# Initial rule\n', '# Updated rule\n'],
+  ['program input Markdown', 'lib/commands.md', '| Command |\n| --- |\n| before |\n', '| Command |\n| --- |\n| after |\n'],
+  ['skill', 'example/SKILL.md', '# Initial rule\n', '# Updated rule\n'],
+  ['agent instructions', 'CLAUDE.md', '# Initial rule\n', '# Updated rule\n'],
+  ['test file', 'app.test.js', '// Initial explanation\n', '// Updated explanation\n'],
+  ['test-pinned doc line', 'guide.md', 'The test pins this line.\n', 'The test pinned the old line.\n'],
+  ['generated block', 'guide.md', '<!-- acs:example -->\nInitial generated text\n<!-- /acs:example -->\n', '<!-- acs:example -->\nUpdated generated text\n<!-- /acs:example -->\n'],
+  ['plain text outside docs', 'guide.txt', 'Initial reader instructions\n', 'Updated reader instructions\n'],
+]) {
+  test(`a ${label} follow-up needs a new close`, () => {
+    commit(path, from)
+    if (label === 'test-pinned doc line') commit('tests/guide.test.js', 'assert(line === "The test pins this line.")\n')
+    close()
+    commit(path, to)
+    blocked(push())
+    assert.equal(JSON.parse(tier().stdout).covered, false)
+  })
+}
+
+for (const change of ['symlink', 'executable mode']) {
+  test(`a doc changed to ${change} needs a new close`, () => {
+    commit('guide.md', 'Initial reader instructions\n')
+    close()
+    if (change === 'symlink') {
+      rmSync(join(REPO, 'guide.md'))
+      symlinkSync('a.js', join(REPO, 'guide.md'))
+      git('add', '--', 'guide.md')
+    } else {
+      git('update-index', '--chmod=+x', 'guide.md')
+    }
+    git('commit', '-qm', change)
+    blocked(push())
+  })
+}
+
+test('a merge from main that brings code after the close needs a fresh close', () => {
+  close()
+  git('checkout', '-q', 'main')
+  commit('main.js', 'export const main = true\n')
+  git('checkout', '-q', 'feat')
+  git('merge', '-qm', 'merge main', 'main')
+  blocked(push())
+})
+
+test('a matching push override explains an uncovered tip in summary only', () => {
+  const c = close()
+  const tip = commit('a.js', 'export const a = 3\n')
+  const override = { type: 'override', action: 'push', tips: [tip], repoId: c.repoId, reason: 'operator exception' }
+  seed({ ...override, tips: [c.closeHead] }, { ...override, repoId: 'different repository' }, { ...override, action: 'waive' })
+  assert.notEqual(summary().status, 0)
+  seed(override)
+  const shown = summary()
+  allowed(shown)
+  assert.match(shown.stdout, /Push review override: operator exception/)
+  assert.match(shown.stdout, /Uncovered files: a\.js/)
+  const json = tier()
+  assert.equal(json.status, 3)
+  assert.equal(JSON.parse(json.stdout).covered, false)
+  commit('a.js', '// The exported value.\nexport const a = 3\n')
+  blocked(push())
+})
+
+test('an override without a close names the branch files in the summary', () => {
+  const tip = git('rev-parse', 'HEAD')
+  seed({ type: 'override', action: 'push', tips: [tip], repoId: realpathSync(join(REPO, '.git')), reason: 'operator exception' })
+  const shown = summary()
+  allowed(shown)
+  assert.match(shown.stdout, /Uncovered files: a\.js/)
+  assert.equal(JSON.parse(tier().stdout).covered, false)
+})
+
 test('3.1 a code commit after close blocks and names that first uncovered commit', () => {
   const c = close(); const changed = commit('a.js', 'export const a = 3\n')
   const r = push(); blocked(r)

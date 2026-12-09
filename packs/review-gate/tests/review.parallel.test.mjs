@@ -253,6 +253,7 @@ function brokenCopy(name, replacement) {
   assert.ok(source.includes(marker))
   const path = join(ROOT, name)
   writeFileSync(path, source.replace(marker, replacement))
+  writeFileSync(join(ROOT, 'context-pass.mjs'), readFileSync(join(dirname(SCRIPT), 'context-pass.mjs')))
   return path
 }
 test('F3 a slice that exits 0 with its FINDINGS_JSON missing or cut short fails the slice and the run', () => {

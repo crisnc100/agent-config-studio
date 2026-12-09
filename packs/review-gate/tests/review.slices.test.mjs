@@ -111,6 +111,7 @@ beforeEach(() => {
   for (const path of [HOME, REPO, REMOTE, CALLS]) rmSync(path, { recursive: true, force: true })
   mkdirSync(SKILL, { recursive: true }); mkdirSync(dirname(LOG), { recursive: true }); mkdirSync(REPO); mkdirSync(CALLS)
   copyFileSync(join(SOURCE, 'review.mjs'), SCRIPT)
+  copyFileSync(join(SOURCE, 'context-pass.mjs'), join(SKILL, 'context-pass.mjs'))
   cpSync(join(SOURCE, 'hooks'), join(SKILL, 'hooks'), { recursive: true, verbatimSymlinks: true })
   git('init', '-q', '-b', 'main')
   commit({ 'README.md': 'base\n' })

@@ -11,14 +11,15 @@
  *
  * --check-commit: the writer's commit, against its first parent. It fails on any changed path that is untouchable: a
  * test file, an agent-instruction file (SKILL.md, CLAUDE.md, AGENTS.md, GEMINI.md, .cursor/rules, a pack's
- * instructions/, .claude/, .codex/, .agents/), a path the brief lists as untouchable (program-input .md files, say), a
+ * instructions/, Markdown under packs/, .claude/, .codex/, .agents/), a path the brief lists as untouchable, a
  * change inside a generated block (<!-- ns:name … --> … <!-- /ns:name -->), a removed doc line that a test file quotes,
  * and in any other file a changed line that is not comment or blank. Both modes refuse outright, naming the command,
  * when a git command they rely on fails; only rev-parse's "no such commit" (exit 1) is read as an answer.
  *
- * The code-line check is an accident barrier for the writer, never a proof: the review gate never trusts it, and the
- * --focus docs fix check that follows reviews the commit as code. So it fails closed. An unknown language, a regex
- * literal that could hide a comment or quote, a string (other than a JS or TS template literal) that runs past a line
+ * The review gate uses it only for docs and JS or TS comment-only follow-ups. It limits docs to root and docs/ Markdown
+ * and docs/*.txt because documentation elsewhere can be program input. Comments in other languages can control tools
+ * and runtimes. The --focus docs fix check still reviews the context commit as code. An unknown language,
+ * a regex literal that could hide a comment or quote, a string (other than a JS or TS template literal) that runs past a line
  * end, a heredoc, a YAML block scalar, a line continuation, a mode change, a new or deleted file, a line put above a
  * hashbang, a bare CR (or, in JS and TS, U+2028 or U+2029), a change git shows with no changed lines (a binary diff),
  * and any changed line with a block-comment delimiter all count as code. In JS and TS a template literal may run across
@@ -44,10 +45,11 @@ const FIELDS = {
 }
 // Not .mdx: its JSX and imports run when the page builds, so it is checked as code (and any change to it fails).
 const DOCS = /\.(md|rst|adoc)$|(^|\/)docs\/[^/]+\.txt$/i
+const FOLLOWUP_DOCS = /^(?:[^/]+\.md|docs\/.*\.md|docs\/[^/]+\.txt)$/is
 const TESTS = /(^|\/)(tests?|__tests__|spec|fixtures)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+$|_test\.[^/]+$/
 // The docs table the context-pass skill writes beside its brief: the skill's own output, never program input.
 const DOCS_TABLE = /^builds\/[^/]+\/docs-table\.json$/
-const AGENT = /(^|\/)(SKILL|CLAUDE|AGENTS|GEMINI)(\.[\w-]+)?\.md$|(^|\/)\.github\/copilot-instructions\.md$|(^|\/)\.github\/instructions\/|(^|\/)\.(cursor|windsurf)\/rules\/|(^|\/)packs\/[^/]+\/instructions\/|(^|\/)\.(claude|codex|agents|gemini)\//i
+const AGENT = /(^|\/)(SKILL|CLAUDE|AGENTS|GEMINI)(\.[\w-]+)?\.md$|(^|\/)\.github\/copilot-instructions\.md$|(^|\/)\.github\/instructions\/|(^|\/)\.(cursor|windsurf)\/rules\/|(^|\/)packs\/[^/]+\/instructions\/|^packs\/.*\.md$|(^|\/)\.(claude|codex|agents|gemini)\//is
 // A doc line short enough to recur by chance ("## Usage") is not treated as pinned.
 const PINNED_MIN = 12
 
@@ -74,7 +76,9 @@ const git = (...args) => gitRun(args, [])
 const commitOf = (spec) => gitRun(['rev-parse', '--verify', '--quiet', '--end-of-options', `${spec}^{commit}`], [1])?.trim() || null
 // A path's text at a commit, or null when the commit has no such path. ls-tree tells that apart from a failure (exit 0
 // with no entry); git show cannot (exit 128 for both).
-const textAt = (commit, path) => (git('ls-tree', commit, '--', path) ? git('show', `${commit}:${path}`) : null)
+const literal = (path) => `:(top,literal)${path}`
+const entryAt = (commit, path) => git('ls-tree', commit, '--', literal(path))
+const textAt = (commit, path) => (entryAt(commit, path) ? git('show', `${commit}:${path}`) : null)
 const empty = (v) => v === undefined || v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length) ||
   (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length)
 // A glob as the review gate reads riskPaths: ** spans folders, * stays in one, a pattern with no / matches any segment.
@@ -151,7 +155,15 @@ export function checkCommit(commit, brief = null) {
   if (!sha) refuse(`${commit} does not name a commit`)
   const parent = commitOf(`${sha}^1`)
   if (!parent) refuse(`${commit} has no parent to compare with`)
-  const files = git('diff', '--name-only', '--no-renames', '-z', parent, sha).split('\0').filter(Boolean).sort()
+  const files = git('diff', '--name-only', '--no-renames', '--no-relative', '-z', parent, sha).split('\0').filter(Boolean).sort()
+  return checkChanges(parent, sha, files, brief, false)
+}
+
+export function checkCommitRange(base, tip, paths) {
+  return checkChanges(base, tip, paths, null, true)
+}
+
+function checkChanges(parent, sha, files, brief, followup) {
   const listed = (brief?.untouchable || []).map((g) => [g, globRe(g)])
   // Blobs only: a submodule under tests/ has no text to read.
   const testFiles = git('ls-tree', '-r', '-z', sha).split('\0').filter(Boolean).flatMap((entry) => {
@@ -169,8 +181,16 @@ export function checkCommit(commit, brief = null) {
     if (AGENT.test(p)) { problems.push(`${p}: an agent-instruction file (untouchable; propose the change in the report)`); continue }
     const hit = listed.find(([, re]) => re.test(p))
     if (hit) { problems.push(`${p}: listed untouchable in the brief (${hit[0]})`); continue }
+    if (followup) {
+      const before = entryAt(parent, p), after = entryAt(sha, p)
+      const mode = before.split(' ')[0]
+      if (!['100644', '100755'].includes(mode) || mode !== after.split(' ')[0] || before === after) {
+        problems.push(`${p}: needs a net change between regular files of the same mode`)
+        continue
+      }
+    }
     if (DOCS_TABLE.test(p)) continue
-    if (!DOCS.test(p)) { code.push(p); continue }
+    if (!(followup ? FOLLOWUP_DOCS : DOCS).test(p)) { code.push(p); continue }
     const before = textAt(parent, p), after = textAt(sha, p)
     const was = blocks(before), now = blocks(after)
     for (const name of new Set([...was.keys(), ...now.keys()]))
@@ -181,7 +201,8 @@ export function checkCommit(commit, brief = null) {
       if (t.length >= PINNED_MIN && !kept.has(line) && pinned(t)) problems.push(`${p}: a line a test pins: "${t}" (untouchable)`)
     }
   }
-  for (const p of code) if (!commentOnly(parent, sha, p)) problems.push(`${p}: a code line changed (only comments may change in code)`)
+  for (const p of code) if ((followup && !styleOf(p)?.regexLiterals) || !commentOnly(parent, sha, p))
+    problems.push(`${p}: a code line changed (only comments may change in code)`)
   return { ok: problems.length === 0, commit: sha, problems, files }
 }
 
@@ -312,7 +333,7 @@ function regexEnd(line, i) {
 }
 // The line numbers git diff -U0 says changed: { old: [n…], now: [n…] }.
 function changedLines(parent, sha, path) {
-  const diff = git('diff', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', parent, sha, '--', path)
+  const diff = git('diff', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--no-relative', parent, sha, '--', literal(path))
   const old = [], now = []
   for (const m of diff.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)) {
     const [a, b, c, d] = [Number(m[1]), m[2] === undefined ? 1 : Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])]
@@ -322,7 +343,7 @@ function changedLines(parent, sha, path) {
   return { old, now }
 }
 const HASHBANG = /^\uFEFF?#!/
-const modeOf = (commit, path) => git('ls-tree', commit, '--', path).split(' ')[0] || null
+const modeOf = (commit, path) => entryAt(commit, path).split(' ')[0] || null
 function commentOnly(parent, sha, path) {
   const style = styleOf(path)
   if (!style) return false

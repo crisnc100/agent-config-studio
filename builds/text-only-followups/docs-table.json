@@ -1,0 +1,11 @@
+{"rows":[
+{"behavior":"text-only follow-ups since a close are covered via checkCommitRange","files":["packs/review-gate/runtime/review.mjs","packs/review-gate/runtime/context-pass.mjs"],"docs":[{"path":"packs/review-gate/runtime/context-pass.mjs","claims":[
+{"claim":"checkCommitRange applies the check-commit refusals to a span, for review.mjs's follow-up check","at":"packs/review-gate/runtime/review.mjs:4832"},
+{"claim":"per path: same regular-file mode on both sides and a net change","at":"packs/review-gate/runtime/context-pass.mjs:190"},
+{"claim":"docs only as root or docs/ Markdown plus docs/*.txt","at":"packs/review-gate/runtime/context-pass.mjs:50"},
+{"claim":"code only as JS or TS comment changes","at":"packs/review-gate/runtime/context-pass.mjs:206"},
+{"claim":"Markdown under packs/ is untouchable","at":"packs/review-gate/runtime/context-pass.mjs:54"}]}]},
+{"behavior":"--summary prints an override line for an overridden pushed tip; --tier-json stays uncovered","files":["packs/review-gate/runtime/review.mjs"],"docs":[{"path":"packs/review-gate/runtime/review.mjs","claims":[
+{"claim":"summary prints the override reason and uncovered files instead of throwing","at":"packs/review-gate/runtime/review.mjs:4952"}]}]},
+{"behavior":"RUNBOOK.md and docs/ do not describe push-gate coverage","files":["packs/review-gate/runtime/review.mjs"],"none":"RUNBOOK.md and docs/ have no text on push-gate coverage, closes at the tip or the push override; the rule lives in review-gate.md and the skills (untouchable)."}
+]}

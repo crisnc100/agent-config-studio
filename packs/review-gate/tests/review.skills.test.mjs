@@ -481,6 +481,7 @@ test('build: the Grade reads the review gate\'s crossFamily, prefer when no revi
       rmSync(join(HOME, '.agent-config-studio/review-gate'), { recursive: true, force: true })
       assert.equal(cross(shell), 'prefer', `${harness} ${shell}: no review gate installed`)
       put(join(HOME, '.agent-config-studio/review-gate/review.mjs'), readFileSync(join(PACKS, 'review-gate/runtime/review.mjs'), 'utf8'))
+      put(join(HOME, '.agent-config-studio/review-gate/context-pass.mjs'), readFileSync(join(PACKS, 'review-gate/runtime/context-pass.mjs'), 'utf8'))
       put(join(HOME, '.agent-config-studio/review-gate/config.json'), J({ crossFamily: 'off' }))
       assert.equal(cross(shell), 'off', `${harness} ${shell}: the home config's off`)
       put(join(HOME, '.agent-config-studio/review-gate/config.json'), J({}))

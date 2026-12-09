@@ -63,6 +63,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { checkCommitRange } from './context-pass.mjs'
 
 const COPY_PATH = fileURLToPath(import.meta.url)
 console.error(`review.mjs · ${COPY_PATH} · head-aware copy`)
@@ -3490,9 +3491,11 @@ function pathReasons(diff) {
 // HIGH and not-LOW by deferred findings: a deferred HIGH (a deferred criterion is HIGH) or protected one is HIGH; a filed
 // protected LOW (likelihood 1) is named among the MEDIUM reasons, so the PR body shows it and the tier never goes LOW.
 // HIGH by what the passes read: a failed or skipped security pass, a file no reviewer could read (binary, oversize,
-// submodule, not UTF-8) and a file the security pass owed but did not read. Unseen files are not here: the push refuses them.
-const readReasons = ({ failed = [], unreadable = [], secMissing = [] }) => [...new Set(failed),
+// submodule, not UTF-8), a text-only follow-up, and a file the security pass owed but did not read.
+// Unseen files are not here: the push refuses them.
+const readReasons = ({ failed = [], unreadable = [], textOnly = [], secMissing = [] }) => [...new Set(failed),
   ...(unreadable.length ? [`not read by any reviewer: ${listed(unreadable)}`] : []),
+  ...(textOnly.length ? [`text-only since the close, not reviewed: ${listed(textOnly)}`] : []),
   ...(secMissing.length ? [`security pass did not read: ${listed(secMissing)}`] : [])]
 function deferredReasons(deferred) {
   const high = [], medium = [], ids = (list) => list.map((f) => f.id).join(', ')
@@ -3596,15 +3599,14 @@ async function mergeTier(input) {
 // The summary's tier line: the worst tier of the closes that cover the tip, then the summary's own rules, which see the
 // whole branch: riskPaths and always-human on every file the tip changes against base, what the passes read across every
 // covering close (readReasons), and every deferred finding the summary lists (earlier closes' included). Their reasons
-// replace the closes' reasons of the same kind. A close logged before tiers counts as HIGH beside tiered ones; when none
-// has a tier the summary prints no line, exactly as before.
-const BRANCH_REASON = /^(riskPaths|always human|deferred( HIGH| protected)?|filed protected|pre-existing protected|not read by any reviewer|security pass did not read): |^(fix check's )?security pass (failed|skipped)|^nothing deferred$/
-// The tip's tier as data: { tier, reasons, policy, merges, docsTestsOnly }. tier is null when no close has one (then
-// the summary prints no tier line, and nothing merges).
+// replace the closes' reasons of the same kind. A close logged before tiers counts as HIGH beside tiered ones.
+const BRANCH_REASON = /^(riskPaths|always human|deferred( HIGH| protected)?|filed protected|pre-existing protected|not read by any reviewer|text-only since the close, not reviewed|security pass did not read): |^(fix check's )?security pass (failed|skipped)|^nothing deferred$/
+// The tip's tier as data: { tier, reasons, policy, merges, docsTestsOnly }. With only pre-tier closes, the tier is null
+// unless the tip has a text-only follow-up whose files the summary needs to name.
 // preExisting: the branch-wide unfixed pre-existing findings the summary lists; a protected one keeps the tip HIGH whichever
 // closes still cover it. read: the coverage result's readReasons input, over the whole tip.
 function tipTier(closes, { base, tip, deferred, preExisting = [], read = {} }) {
-  if (!closes.some((c) => c.tier))
+  if (!read.textOnly?.length && !closes.some((c) => c.tier))
     return { tier: null, reasons: closes.map((c) => `the close of review ${c.review} has no merge tier (logged before tiers)`), policy: MERGE.policy, merges: false, docsTestsOnly: false }
   const tiers = closes.map((c) => c.tier ? c : { tier: 'high', tierReasons: [`the close of review ${c.review} has no merge tier (logged before tiers)`] })
   const closesWorst = tiers.reduce((w, c) => TIER_RANK[c.tier] > TIER_RANK[w] ? c.tier : w, 'low')
@@ -4649,7 +4651,8 @@ const fullObjectId = (sha) => typeof sha === 'string' && /^(?:[0-9a-f]{40}|[0-9a
 const zeroObjectId = (sha) => fullObjectId(sha) && /^0+$/.test(sha)
 const commitsIn = (range) => sh('git', ['rev-list', '--reverse', '--topo-order', ...range]).split('\n').filter(Boolean)
 function commitPaths(commit, paths = null) {
-  const result = spawnSync('git', [...(paths ? ['-C', TOP] : []), 'diff-tree', '--root', '-r', '-m', '--no-commit-id', '--name-only', '--no-renames', '-z', commit, ...pathspec(paths)], { maxBuffer: 64 * 1024 * 1024 })
+  const result = spawnSync('git', ['-C', TOP, 'diff-tree', '--root', '-r', '-m', '--no-commit-id', '--name-only',
+    '--no-renames', '--no-relative', '--ignore-submodules=none', '-z', commit, ...pathspec(paths)], { maxBuffer: 64 * 1024 * 1024 })
   if (result.error || result.status !== 0) throw new Error(result.error?.message || String(result.stderr))
   return nulNames(result.stdout, `git diff-tree ${commit}`)
 }
@@ -4723,8 +4726,12 @@ function coverBase(review, tip) {
 }
 // The coverage base for a record: coverBase, or for a record logged before baseSha, its base ref's merge base now.
 const recordBase = (record, tip) => fullObjectId(record.baseSha) ? coverBase(record, tip) : reviewBase(record.base || BASE, tip)
-const buildsOnlySince = (closeHead, tip) => closeHead === tip || commitsIn([`${closeHead}..${tip}`])
-  .every((commit) => commitPaths(commit).every((path) => path.startsWith('builds/')))
+// A reverted path still matters to the history check even though it has no net diff to classify.
+function followupPaths(closeHead, tip) {
+  if (closeHead === tip) return []
+  return [...new Set(commitsIn([`${closeHead}..${tip}`]).flatMap((commit) => commitPaths(commit))
+    .filter((path) => !path.startsWith('builds/')))].sort()
+}
 // ── coverage: only what reviewers were shown ────────────────────────────────
 // A changed file counts as reviewed only when its exact [path, state at the coverage base, state at the tip] is in the
 // read list of a code manifest from the chain (review and its fix check) of a close the tip descends from. Nothing is
@@ -4769,9 +4776,15 @@ function chainEvidence(records) {
   return { read, unread, failed }
 }
 // [path, state at base, state at tip] for every file changed between them, builds/ left out.
-function changesBetween(base, tip) {
+function changesBetween(base, tip, followup = null) {
   const before = treeStates(base), after = treeStates(tip)
-  return filesBetween(base, tip).filter((p) => !p.startsWith('builds/')).map((p) => [p, before.get(p) ?? null, after.get(p) ?? null])
+  const textOnly = new Set(followup?.paths), atClose = followup && treeStates(followup.head)
+  return filesBetween(base, tip).filter((p) => !p.startsWith('builds/')).flatMap((p) => {
+    const s0 = before.get(p) ?? null
+    const reuse = textOnly.has(p)
+    const s1 = (reuse ? atClose : after).get(p) ?? null
+    return reuse && s0 === s1 ? [] : [[p, s0, s1]]
+  })
 }
 // Sorts changes against the evidence: covered (a code manifest read the exact triple), unreadable (a code manifest named it
 // unread, at the same two states, for a reason no slice fixes), exempt (coverageExempt: listed, never checked) or unseen.
@@ -4793,10 +4806,10 @@ function judge(changes, evidence) {
   }
   return out
 }
-// Coverage at a tip. It needs a close at the tip (or followed only by builds/ commits), so the tests ran there; that
-// close's review gives the coverage base. Every close of this repository at an ancestor of the tip adds its chain's
-// manifests, whatever its status. Returns null when no close gives a base, else { covered, base, tipClose, anchor,
-// used, legacy } plus judge's lists; used: the closes whose chains read a covered file, and every close at the tip close's head.
+// Coverage needs a close at the tip or one followed only by builds/ and qualifying text changes. The latter use
+// the close's file states for manifest lookups. That close's review gives the coverage base. Every close of this
+// repository at an ancestor of the tip adds its chain's manifests, whatever its status. Returns null when no close
+// gives a base. The used closes read a covered file or were made at the selected close's head.
 // checkedTip: the commit being judged. A carried rewrite passes its own tip, so its change list is measured from its
 // own base (the closes still come from the logged history at tip).
 function manifestCover(entries, tip, checkedTip = tip) {
@@ -4810,14 +4823,38 @@ function manifestCover(entries, tip, checkedTip = tip) {
   const based = (r) => fullObjectId(r.review.baseSha) && (isEmptyTree(r.review.baseSha)
     ? (rootHistory ??= unpublishedHistory(tip) && (checkedTip === tip || unpublishedHistory(checkedTip)))
     : isAncestor(r.review.baseSha, tip))
-  const near = new Map(), atTip = (r) => near.has(r.head) ? near.get(r.head) : near.set(r.head, buildsOnlySince(r.head, tip)).get(r.head)
+  const near = new Map()
+  const atTip = (r) => {
+    if (!near.has(r.head)) near.set(r.head, { paths: followupPaths(r.head, tip) })
+    const followup = near.get(r.head)
+    if (!followup.paths.length) return true
+    if (r.close.status !== 'complete') return false
+    return followup.ok ??= !followup.paths.some((path) => matchesAny(path, RISK_PATHS)) &&
+      checkCommitRange(r.head, tip, followup.paths).ok
+  }
   const usable = closes.filter(based)
-  const tipClose = usable.find(atTip) || null
-  const anchor = tipClose || usable[0]
-  if (!anchor) return null
-  const base = coverBase(anchor.review, checkedTip)
-  const changes = changesBetween(base, checkedTip)
-  const result = judge(changes, chainEvidence(usable.flatMap((r) => r.records)))
+  if (!usable.length) return null
+  const evidence = chainEvidence(usable.flatMap((r) => r.records))
+  const assess = (tipClose) => {
+    const anchor = tipClose || usable[0]
+    const base = coverBase(anchor.review, checkedTip)
+    const textOnly = tipClose ? near.get(tipClose.head).paths : []
+    const changes = changesBetween(base, checkedTip, textOnly.length ? { head: tipClose.head, paths: textOnly } : null)
+    return { tipClose, anchor, base, textOnly, changes, result: judge(changes, evidence) }
+  }
+  let selected
+  for (const candidate of usable) {
+    if (!atTip(candidate)) continue
+    const assessed = assess(candidate)
+    // Each close can give a different base or text-only state. Keep the first result for diagnostics if none covers.
+    selected ??= assessed
+    if (!assessed.result.unseen.length) {
+      selected = assessed
+      break
+    }
+  }
+  selected ??= assess(null)
+  const { tipClose, anchor, base, textOnly, changes, result } = selected
   const used = new Map(), covered = new Set(result.covered)
   for (const r of usable) if (tipClose && r.head === tipClose.head) used.set(r, [])
   for (const [p, s0, s1] of changes) {
@@ -4828,13 +4865,17 @@ function manifestCover(entries, tip, checkedTip = tip) {
   }
   const usedList = [...used].map(([r, files]) => ({ ...r, files }))
   return { ...result, failed: [...new Set(usedList.flatMap((r) => chainEvidence(r.records).failed))], covered: !!tipClose && !result.unseen.length,
-    base, tipClose, anchor, used: usedList, legacy: usable.filter((r) => r.records.some(predatesManifests)) }
+    base, tipClose, anchor, textOnly, used: usedList, legacy: usable.filter((r) => r.records.some(predatesManifests)) }
 }
 // The PR body for a covered tip: one unsliced close keeps the single-close summary, slices closed together at one head
 // keep the sliced one, and anything else lists every close that covers a file.
 function coverSummary(entries, result, tip, carry = null) {
   const summary = coveredBy(entries, result, tip, carry)
-  return { ...summary, text: [summary.text, ...(result.exempt.length ? [exemptLine(result.exempt)] : [])].join('\n') }
+  const lines = [summary.text]
+  // PR facts treats trailing summary lines as deferred findings unless it knows their prefix.
+  if (result.textOnly.length) lines.unshift(`Text-only since the close, not reviewed: ${result.textOnly.join(', ')}`)
+  if (result.exempt.length) lines.push(exemptLine(result.exempt))
+  return { ...summary, text: lines.join('\n') }
 }
 const exemptLine = (files) => `Coverage exempt (not reviewed): ${files.join(', ')}`
 function coveredBy(entries, result, tip, carry) {
@@ -4850,7 +4891,7 @@ function coveredBy(entries, result, tip, carry) {
   used.forEach((r, i) => {
     const paths = sliceOf(r.review)
     lines.push(`Close ${i + 1} of ${used.length}: review ${r.review.id} at ${r.head}${paths ? ` for paths ${paths.join(', ')}` : ''}; covers ${r.files.length} file(s)` +
-      (r === used[0] ? ', and the tests ran at the tip' : ''), ...closeLines(entries, r.close, tip).lines)
+      (r === used[0] ? `, and the tests ran at the ${result.textOnly.length ? 'close' : 'tip'}` : ''), ...closeLines(entries, r.close, tip).lines)
     if (r.close.noTests) lines.push(`No tests: ${r.close.noTests}`)
   })
   const { items, criteria, findings, preExisting, preExistingItems } = deferredLines(entries, tipClose.review, coverOf(used.map((r) => r.close), tip, carry))
@@ -4885,18 +4926,34 @@ function uncoveredNote(result) {
   return `; ${where} ${unseen.length} file(s) uncovered: ${shown}${more} — review them as a slice (REVIEW_PATHS=${unseen.join(',')}) and close it at the tip` +
     `${[...new Set(legacy)].join('')}${exempt}`
 }
-// The summary for HEAD: its own coverage, then a carried tip. { summary } or, uncovered, { reason }.
+// The summary for HEAD: its own coverage, then a carried tip. An uncovered tip keeps its coverage result for display.
 function headSummary(entries, head) {
   const result = manifestCover(entries, head)
   if (result?.covered) return { summary: coverSummary(entries, result, head) }
   const carry = carriedCover(entries, head)
-  if (!carry) return { reason: `No complete close covers HEAD${uncoveredNote(result)}` }
+  if (!carry) return { result, reason: `No complete close covers HEAD${uncoveredNote(result)}` }
   return { summary: coverSummary(entries, carry.result, head, carry) }
 }
 function printSummary() {
-  const { summary, reason } = headSummary(readLog(), headNow())
-  if (!summary) throw new Error(reason)
-  console.log(summary.text)
+  const entries = readLog(), head = headNow()
+  const { summary, reason, result } = headSummary(entries, head)
+  if (summary) {
+    console.log(summary.text)
+    return
+  }
+  // A pushed override leaves no covering close; the PR body still gets its reason and the files nobody reviewed.
+  // --tier-json does not do this, so merge.mjs still refuses an agent merge.
+  const repoId = repoIdentity()
+  const override = entries.findLast((e) => e.type === 'override' && e.action === 'push' && e.repoId === repoId &&
+    Array.isArray(e.tips) && e.tips.includes(head))
+  if (!override) throw new Error(reason)
+  let uncovered = result?.unseen
+  if (!uncovered) {
+    let base
+    try { base = reviewBase(BASE, head) } catch { base = emptyTree() }
+    uncovered = filesBetween(base, head).filter((path) => !path.startsWith('builds/'))
+  }
+  console.log(`Push review override: ${override.reason}\nUncovered files: ${uncovered.join(', ') || 'none'}`)
 }
 // --tier-json: the tier the summary prints, as one JSON line, from the same lookup. Uncovered: covered false, exit 3.
 function printTierJson() {

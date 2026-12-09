@@ -128,6 +128,10 @@ function gh({ view = prView(), checks = [check('syntax', 'pass'), check('docs', 
 const NEVER = ['--auto', '--admin', '--squash', '--rebase']
 const neverFlags = () => { for (const a of calls()) for (const flag of NEVER) assert.ok(!a.includes(flag), `${flag} in ${a.join(' ')}`) }
 const lastOutcome = (path = MERGE_LOG) => jsonl(path).filter((e) => e.phase === 'outcome').at(-1)
+function installRealReview() {
+  copyFileSync(REVIEW, INSTALLED)
+  copyFileSync(join(RUNTIME, 'context-pass.mjs'), join(dirname(INSTALLED), 'context-pass.mjs'))
+}
 
 beforeEach(() => {
   for (const path of [HOME, REPO, GH_LOG, GH_TABLE, dirname(FAKE_LOG)]) rmSync(path, { recursive: true, force: true })
@@ -151,7 +155,7 @@ test('B1 policy off: no gh call at all, none, exit 0, logged', () => {
 })
 
 test('B1 with the real review.mjs and no config the policy is off: no gh call', () => {
-  copyFileSync(REVIEW, INSTALLED)
+  installRealReview()
   assert.equal(run(process.execPath, [REVIEW], {}).status, 0)
   const id = jsonl(REAL_LOG).filter((e) => e.type === 'review').at(-1).id
   writeFileSync(join(ROOT, 'statuses.json'), '{}')
@@ -411,7 +415,7 @@ test('B10 an intent record, then an outcome record, on every path, in merge-log.
 
 // Real review.mjs: review, close, then merge.mjs reads the real --tier-json.
 function realClose(extra = {}) {
-  copyFileSync(REVIEW, INSTALLED)
+  installRealReview()
   const r = run(process.execPath, [REVIEW], extra)
   assert.equal(r.status, 0, r.out)
   const id = jsonl(REAL_LOG).filter((e) => e.type === 'review').at(-1).id
@@ -430,6 +434,21 @@ test('B10 with the real review.mjs the merge log sits beside the review log, and
   const log = jsonl(join(dirname(REAL_LOG), 'merge-log.jsonl'))
   assert.deepEqual(log.map((e) => e.phase), ['intent', 'outcome'])
   assert.equal(log[1].tier, 'low')
+})
+
+test('a text-only follow-up needs a human with the real review runtime under standard and always policies', () => {
+  realClose()
+  commit({ 'docs/guide.md': '# Guide\nUpdated reader instructions\n' })
+  for (const policy of ['standard', 'always']) {
+    homeConfig({ merge: { policy, onHuman: 'none' } })
+    gh()
+    const r = merge([], { REVIEW_BASE: 'origin/main' })
+    assert.equal(r.status, 11, r.out)
+    assert.match(r.stdout, /^none: .*onHuman none/)
+    assert.deepEqual(writes(), [])
+    const outcome = jsonl(join(dirname(REAL_LOG), 'merge-log.jsonl')).at(-1)
+    assert.equal(outcome.tier, 'high')
+  }
 })
 
 test('B9 a tracked repo config cannot set requireChecks, allowBehind, humanComment or a looser policy; onHuman it may', () => {
