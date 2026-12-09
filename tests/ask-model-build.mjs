@@ -43,6 +43,7 @@ function fixture(t) {
   const called = path.join(base, 'agy-called');
   const versionCalled = path.join(base, 'agy-version-called');
   const ready = path.join(base, 'agy-ready');
+  const builderEnv = path.join(base, 'agy-builder-env');
   const token = path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
   const fakeAgy = (kind = 'success') => {
     fs.writeFileSync(bin, `#!${process.execPath}
@@ -84,6 +85,12 @@ else if (kind === 'fifo-log') {
 }
 if (kind === 'left-token') writeToken();
 fs.writeFileSync('source.txt', 'native fixture edit');
+fs.writeFileSync(${JSON.stringify(builderEnv)}, process.env.ACS_BUILDER ?? '(unset)');
+if (kind === 'commit-empty') {
+  const git = (...a) => { if (spawnSync('/usr/bin/git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...a]).status) process.exit(91); };
+  git('add', 'source.txt');
+  git('commit', '-q', '-m', 'Neon fixture commit');
+}
 const id = value('--model');
 // Kinds not listed stream a clean build: one edit and no refusal.
 const refused = ['denied', 'mismatch', 'empty', 'nonzero', 'bad-status', 'large-trace', 'complete-trace', 'ambiguous-trace', 'invalid-stream', 'unknown-event'].includes(kind);
@@ -125,7 +132,7 @@ const refused = ['denied', 'mismatch', 'empty', 'nonzero', 'bad-status', 'large-
     ] : []),
     { event: 'result', result: {
       status: kind === 'bad-status' ? 'ERROR' : 'SUCCESS',
-      response: kind === 'bad-status' ? diagnostic : kind === 'empty' ? '' : 'fixture answer',
+      response: kind === 'bad-status' ? diagnostic : kind === 'empty' || kind === 'commit-empty' ? '' : 'fixture answer',
       ...(refused ? { denied_actions: [{ action: 'outside read' }] } : {}),
     } },
   ];
@@ -169,7 +176,7 @@ if (kind === 'cancel-sign-in' || kind === 'cancel') {
   const call = () => JSON.parse(fs.readFileSync(called, 'utf8'));
   const askAsync = () => spawn(launch, askFlags([]), { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   return { ask, askAsync, home, root, base, launch, resolverBin, install, fakeAgy, called, call, versionCalled,
-    ready, token, sessionTmp, vendorCalled, setRoles };
+    ready, token, sessionTmp, vendorCalled, setRoles, builderEnv, env };
 }
 
 test('build requires an explicit canonical cwd and rejects other modes, roles and vendors before dispatch', (t) => {
@@ -556,4 +563,31 @@ test('an npm launch ignores retired helper copies and reports a stale ask-model 
   const reinstall = f.install();
   assert.equal(reinstall.status, 0, reinstall.stderr);
   assert.doesNotMatch(start().stdout, reminder);
+});
+
+test('an agy build that commits and answers nothing exits 4 with answerMissing and a git report of its commit', (t) => {
+  const f = fixture(t);
+  f.fakeAgy('commit-empty');
+  const r = f.ask([]);
+  assert.equal(r.status, 4, r.stderr);
+  const doc = JSON.parse(r.stdout);
+  assert.match(doc.error, /^agy returned an empty answer\. Inspect the worktree/);
+  assert.equal(doc.answer, null);
+  const head = spawnSync('/usr/bin/git', ['rev-parse', 'HEAD'], { cwd: f.root, env: f.env, encoding: 'utf8' }).stdout.trim();
+  assert.deepEqual(doc.build, {
+    execution: 'native', completed: false, answerMissing: true,
+    git: { headBefore: null, headAfter: head, commits: [{ sha: head, subject: 'Neon fixture commit' }], files: ['source.txt'], dirty: false, uncommitted: [] },
+  });
+  assert.equal(fs.readFileSync(f.builderEnv, 'utf8'), '1', 'the agy child runs with ACS_BUILDER set');
+});
+
+test('a successful agy build carries a git report', (t) => {
+  const f = fixture(t);
+  f.fakeAgy();
+  const r = f.ask([]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).build, {
+    execution: 'native', completed: true,
+    git: { headBefore: null, headAfter: null, commits: [], files: [], dirty: true, uncommitted: ['?? source.txt'] },
+  });
 });

@@ -344,3 +344,26 @@ test('a remote whose name is a mode flag is data: the gate still runs and blocks
   assert.notEqual(mixed.status, 0, mixed.out)
   assert.match(mixed.out, /--gate runs alone/)
 })
+const BUILDER_REFUSAL = /You are running as a builder \(ACS_BUILDER is set\), and builders do not run reviews, fix checks, closes, disputes or grades: the orchestrator does that after you finish\. Finish your task, commit your work, and report what you changed and checked\./
+test('under ACS_BUILDER a review, close, fix check, dispute or grade is refused and runs no model, while the push gate still runs', () => {
+  const record = review()
+  const status = join(ROOT, 'statuses.json')
+  writeFileSync(status, '{}')
+  for (const [label, args] of [
+    ['a review', ['what the branch does']],
+    ['a close', ['--close', record.id, '--status', status, '--test-cmd', 'true']],
+    ['a fix check', ['--fix-check', record.id]],
+    ['a dispute', ['--dispute', 'f1', 'REFUTED', '--reason', 'r', '--evidence', 'e']],
+    ['a grade', ['--log-grade', join(ROOT, 'verdict.json')]],
+  ]) {
+    const before = records().length
+    const r = run(process.execPath, [SCRIPT, ...args], { REVIEW_BASE: 'main', ACS_BUILDER: '1' })
+    assert.equal(r.status, 1, `${label}: ${r.out}`)
+    assert.match(r.stderr, BUILDER_REFUSAL, label)
+    assert.equal(records().length, before, `${label}: nothing is recorded`)
+    assert.ok(!existsSync(join(ROOT, 'unexpected-model')), `${label}: no model CLI ran`)
+  }
+  blocked(push(undefined, { ACS_BUILDER: '1' }))
+  close(record)
+  allowed(push(undefined, { ACS_BUILDER: '1' }))
+})

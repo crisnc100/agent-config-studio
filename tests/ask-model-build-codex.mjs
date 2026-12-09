@@ -46,10 +46,19 @@ if (argv[0] === 'mcp') { fs.writeFileSync(${JSON.stringify(marks.mcp)}, JSON.str
 const kind = process.env.FAKE_CODEX || 'success';
 const devNull = fs.statSync('/dev/null');
 const stdin = fs.fstatSync(0);
-fs.writeFileSync(${JSON.stringify(marks.call)}, JSON.stringify({ argv, cwd: process.cwd(), stdinIsDevNull: stdin.rdev === devNull.rdev && stdin.isCharacterDevice() }));
+fs.writeFileSync(${JSON.stringify(marks.call)}, JSON.stringify({ argv, cwd: process.cwd(), builder: process.env.ACS_BUILDER ?? null,
+  stdinIsDevNull: stdin.rdev === devNull.rdev && stdin.isCharacterDevice() }));
 const out = argv[argv.indexOf('-o') + 1];
 const ev = (e) => console.log(JSON.stringify(e));
 fs.writeFileSync('source.txt', 'codex fixture edit');
+if (kind.startsWith('commit')) {
+  const { spawnSync } = require('node:child_process');
+  fs.writeFileSync('added.txt', 'new file');
+  const git = (...a) => { if (spawnSync('/usr/bin/git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...a]).status) process.exit(91); };
+  git('add', 'source.txt', 'added.txt');
+  git('commit', '-q', '-m', 'Builder fixture commit');
+  fs.writeFileSync('scratch.txt', 'left uncommitted');
+}
 const thread = kind === 'bad-thread' ? 'not a thread id!' : kind === 'name-thread' ? 'missing-thread'
   : kind === 'upper-thread' ? ${JSON.stringify(THREAD.toUpperCase())} : kind === 'other-thread' ? ${JSON.stringify(OTHER_THREAD)} : ${JSON.stringify(THREAD)};
 if (kind !== 'no-thread') ev({ type: 'thread.started', thread_id: thread });
@@ -64,8 +73,8 @@ const emit = () => {
     return;
   }
   if (kind === 'nonzero') { console.error('fixture stderr'); process.exitCode = 3; return; }
-  if (kind !== 'empty' && kind !== 'no-output-file') fs.writeFileSync(out, 'fixture answer\\n');
-  if (kind === 'empty') fs.writeFileSync(out, '  \\n');
+  if (kind !== 'empty' && kind !== 'commit-empty' && kind !== 'no-output-file') fs.writeFileSync(out, 'fixture answer\\n');
+  if (kind === 'empty' || kind === 'commit-empty') fs.writeFileSync(out, '  \\n');
   ev({ type: 'item.completed', item: { id: 'item_2', type: 'agent_message', text: 'fixture answer' } });
   if (kind !== 'no-turn-completed') ev({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } });
 };
@@ -98,7 +107,12 @@ if (kind === 'cancel') {
     fs.mkdirSync(path.join(home, '.agent-config-studio'), { recursive: true });
     fs.writeFileSync(path.join(home, '.agent-config-studio', 'roles.json'), JSON.stringify({ version: 1, ...doc }));
   };
-  return { ask, askAsync, started, call, setRoles, work, tmp, marks };
+  const gitIn = (...a) => {
+    const r = spawnSync('/usr/bin/git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...a], { cwd: work, env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  return { ask, askAsync, started, call, setRoles, work, tmp, marks, gitIn };
 }
 
 test('a codex family builds with workspace-write from the worktree root, stdin closed, and reports its thread', (t) => {
@@ -287,4 +301,62 @@ test('a --cwd below the worktree root is refused before codex runs', (t) => {
   assert.equal(r.status, 4, r.stderr);
   assert.match(JSON.parse(r.stdout).error, /--build requires a canonical Git worktree root in --cwd, so codex was not run/);
   assert.deepEqual(f.started(), []);
+});
+
+test('a build that commits and answers nothing exits 4 with answerMissing and a git report of its commit', (t) => {
+  const f = fixture(t);
+  f.gitIn('add', 'source.txt');
+  f.gitIn('commit', '-q', '-m', 'Base');
+  const base = f.gitIn('rev-parse', 'HEAD');
+  const r = f.ask(['--effort', 'medium'], { kind: 'commit-empty' });
+  assert.equal(r.status, 4, r.stderr);
+  const doc = JSON.parse(r.stdout);
+  assert.match(doc.error, /^codex returned an empty answer\. Inspect the worktree/);
+  assert.equal(doc.answer, null);
+  const head = f.gitIn('rev-parse', 'HEAD');
+  assert.notEqual(head, base);
+  assert.deepEqual(doc.build, {
+    execution: 'native', completed: false, answerMissing: true,
+    git: { headBefore: base, headAfter: head, commits: [{ sha: head, subject: 'Builder fixture commit' }],
+      files: ['added.txt', 'source.txt'], dirty: true, uncommitted: ['?? scratch.txt'] },
+  });
+});
+
+test('a successful build carries the same git report, and an unborn branch counts every committed file', (t) => {
+  const f = fixture(t);
+  const r = f.ask(['--effort', 'medium'], { kind: 'commit' });
+  assert.equal(r.status, 0, r.stderr);
+  const doc = JSON.parse(r.stdout);
+  assert.equal(doc.answer, 'fixture answer');
+  const head = f.gitIn('rev-parse', 'HEAD');
+  assert.deepEqual(doc.build, {
+    execution: 'native', completed: true,
+    git: { headBefore: null, headAfter: head, commits: [{ sha: head, subject: 'Builder fixture commit' }],
+      files: ['added.txt', 'source.txt'], dirty: true, uncommitted: ['?? scratch.txt'] },
+  });
+  assert.equal(f.call().builder, '1', 'the codex child runs with ACS_BUILDER set');
+});
+
+test('a build that commits nothing reports an unmoved HEAD and its uncommitted edits', (t) => {
+  const f = fixture(t);
+  f.gitIn('add', 'source.txt');
+  f.gitIn('commit', '-q', '-m', 'Base');
+  const base = f.gitIn('rev-parse', 'HEAD');
+  const r = f.ask(['--effort', 'medium']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).build.git,
+    { headBefore: base, headAfter: base, commits: [], files: [], dirty: true, uncommitted: ['M source.txt'] });
+});
+
+test('under ACS_BUILDER, ask-model refuses every call with a message to the builder and starts no CLI', (t) => {
+  const f = fixture(t);
+  for (const [label, args, opts] of [['a build', ['--effort', 'medium'], {}], ['a plain ask', [], { build: false, cwd: null }]]) {
+    const r = spawnSync(process.execPath, [ASK, ...(opts.build === false ? ['--family', 'sol', '--prompt-file', path.join(path.dirname(f.work), 'brief.md'), '--json']
+      : ['--family', 'sol', '--prompt-file', path.join(path.dirname(f.work), 'brief.md'), '--build', '--cwd', f.work, '--json', ...args])],
+    { cwd: f.work, env: { HOME: path.join(path.dirname(f.work), 'home'), PATH: `${path.join(path.dirname(f.work), 'stubs')}:/usr/bin:/bin`, TMPDIR: f.tmp, ACS_BUILDER: '1' }, encoding: 'utf8' });
+    assert.equal(r.status, 4, `${label}: ${r.stderr}`);
+    assert.equal(r.stdout, '', label);
+    assert.match(r.stderr, /^ask-model: you are running as a builder \(ACS_BUILDER is set\), and builders do not ask other models or run reviews: the orchestrator does that after you finish\. Finish your task, commit your work, and report what you changed and checked\.\n$/, label);
+    assert.deepEqual(f.started(), [], `${label}: no CLI was started`);
+  }
 });
