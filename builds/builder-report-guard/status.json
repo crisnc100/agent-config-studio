@@ -1,0 +1,6 @@
+{
+  "f1": { "status": "fixed" },
+  "x1": { "status": "deferred", "reason": "fixed in f4aec2f and 7263add (a submodule checked out during a build, or one whose repo can't be read, never reports clean); its files were reviewed at the tip in slice 2026-12-09-14-46-38-3ea92d, whose own finding was fixed and fix-checked clean" },
+  "x2": { "status": "deferred", "reason": "LOW 3/100: RUNBOOK and neon-builder.md were corrected to name --help and --supports; the build skill and a review.mjs comment still omit --supports, filed for a later PR" },
+  "x3": { "status": "deferred", "reason": "same gap as x1, fixed in f4aec2f and 7263add and reviewed in slice 2026-12-09-14-46-38-3ea92d" }
+}
