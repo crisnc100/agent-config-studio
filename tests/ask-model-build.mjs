@@ -129,6 +129,27 @@ if (kind === 'exit-three') {
   console.error('AGY_ERROR: {"short_error":"DEADLINE_EXCEEDED"}');
   process.exit(3);
 }
+if (kind === 'agy-error') {
+  console.error(diagnostic);
+  console.error('AGY_ERROR: {"short_error":"UNAVAILABLE","message":"' + diagnostic + '","error_id":"' + diagnostic + '"}');
+  console.error('model said: AGY_ERROR: {"short_error":"PERMISSION_DENIED"}');
+  console.error(diagnostic);
+  process.exit(3);
+}
+// AGY_ERROR lines whose short_error is not a bare status code, or that are not agy's JSON line.
+if (kind === 'agy-error-text') {
+  console.error('AGY_ERROR: {"short_error":"quota for ' + diagnostic + '"}');
+  console.error('AGY_ERROR ' + diagnostic);
+  console.error('AGY_ERROR: {"short_error":' + JSON.stringify('X'.repeat(65)) + '}');
+  console.error('AGY_ERROR: not json ' + diagnostic);
+  process.exit(3);
+}
+if (kind === 'agy-error-status') {
+  console.log(JSON.stringify({ event: 'init', init: { model: value('--model') } }));
+  console.log(JSON.stringify({ event: 'result', result: { status: 'ERROR', response: diagnostic } }));
+  console.error('AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED"}');
+  process.exit(0);
+}
 const id = value('--model');
 // Kinds not listed stream a clean build: one edit and no refusal.
 const refused = ['denied', 'mismatch', 'empty', 'nonzero', 'bad-status', 'large-trace', 'complete-trace', 'ambiguous-trace', 'invalid-stream', 'unknown-event'].includes(kind);
@@ -837,4 +858,31 @@ test('an agy build stopped by its print timeout says so in plain words and in --
   assert.ok(!Object.hasOwn(seven, 'timedOut'));
   f.fakeAgy();
   assert.ok(!Object.hasOwn(JSON.parse(f.ask([]).stdout), 'timedOut'));
+});
+
+test('a failed agy build names the status code on agy\'s own AGY_ERROR line and nothing else from its output', (t) => {
+  const f = fixture(t);
+  const inspect = 'Inspect the worktree before retrying because edits may remain.';
+  for (const [kind, said] of [
+    ['agy-error', `agy builder failed (exit 3): AGY_ERROR UNAVAILABLE. ${inspect}`],
+    ['agy-error-status', `agy builder did not report a successful result: AGY_ERROR RESOURCE_EXHAUSTED. ${inspect}`],
+    ['agy-error-text', `agy builder failed (exit 3). ${inspect}`],
+    ['nonzero', `agy builder failed (exit 7). ${inspect}`],
+  ]) {
+    f.fakeAgy(kind);
+    const r = f.ask([]);
+    assert.equal(r.status, 4, r.stderr);
+    const doc = JSON.parse(r.stdout);
+    assert.equal(doc.error, said, kind);
+    assert.ok(r.stderr.includes(`ask-model: ${said}\n`), r.stderr);
+    assert.ok(!Object.hasOwn(doc, 'timedOut'), kind);
+    assertBuild(doc.build, { completed: false }, kind);
+    assert.doesNotMatch(r.stderr + r.stdout, new RegExp(diagnostic, 'i'), kind);
+    assert.doesNotMatch(r.stderr + r.stdout, /PERMISSION_DENIED|quota for|XXXXX/, kind);
+  }
+  f.fakeAgy('agy-error');
+  const plain = f.ask([], { json: false });
+  assert.equal(plain.status, 4, plain.stderr);
+  assert.ok(plain.stderr.includes(`ask-model: agy builder failed (exit 3): AGY_ERROR UNAVAILABLE. ${inspect}\n`), plain.stderr);
+  assert.doesNotMatch(plain.stderr + plain.stdout, new RegExp(diagnostic, 'i'));
 });
