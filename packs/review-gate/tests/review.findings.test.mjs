@@ -522,3 +522,34 @@ test('X4 a fix-check finding whose main place is unchanged but whose instance th
     instances: [{ file: 'src/one.js', line: '2', quote: 'export const v2 = 2' }] })])
   assert.deepEqual(check.findingDetails.map((f) => [f.id, f.severity, f.inFix]), [['x1', 'high', true]])
 })
+test('A1 review, fix-check and slice records carry author when REVIEW_AUTHOR is set, and empty when unset', () => {
+  // Unset REVIEW_AUTHOR: empty string on review, fix-check, and slice records.
+  const unsetReview = reviewed([scored()], { REVIEW_REVIEWER: '' })
+  assert.equal(unsetReview.author, '')
+  commit({ 'src/one.js': lines({ 2: 'export const v2 = 22' }) })
+  allowed(script(['--fix-check', unsetReview.id], { REVIEW_REVIEWER: '' }))
+  const unsetCheck = records().at(-1)
+  assert.equal(unsetCheck.kind, 'fix-check')
+  assert.equal(unsetCheck.author, '')
+  const unsetSlice = reviewed([], { REVIEW_PATHS: 'src/one.js', REVIEW_REVIEWER: '' })
+  assert.deepEqual(unsetSlice.paths, ['src/one.js'])
+  assert.equal(unsetSlice.author, '')
+
+  // Set REVIEW_AUTHOR: resolved value (trimmed, lowercased) on pool-selected review, explicit-reviewer review,
+  // fix-check, and --slices child records.
+  commit({ 'src/one.js': lines({ 2: 'export const v2 = 20' }), 'src/two.js': 'export const w1 = 1\n' })
+  const poolReview = reviewed([scored()], { REVIEW_REVIEWER: '', REVIEW_AUTHOR: '  Opus  ' })
+  assert.equal(poolReview.author, 'opus')
+  const explicitReview = reviewed([], { REVIEW_REVIEWER: 'sol', REVIEW_AUTHOR: 'claude' })
+  assert.equal(explicitReview.author, 'claude')
+  commit({ 'src/one.js': lines({ 2: 'export const v2 = 24' }) })
+  allowed(script(['--fix-check', poolReview.id], { REVIEW_REVIEWER: 'sol', REVIEW_AUTHOR: 'opus' }))
+  const setCheck = records().at(-1)
+  assert.equal(setCheck.kind, 'fix-check')
+  assert.equal(setCheck.author, 'opus')
+  const beforeSlices = records().length
+  allowed(script(['--slices', 'src/one.js;src/two.js'], { REVIEW_REVIEWER: 'sol', REVIEW_AUTHOR: 'sol' }))
+  const sliceRecords = records().slice(beforeSlices).filter((e) => e.type === 'review' && e.kind === 'review')
+  assert.equal(sliceRecords.length, 2)
+  assert.deepEqual(sliceRecords.map((r) => r.author), ['sol', 'sol'])
+})

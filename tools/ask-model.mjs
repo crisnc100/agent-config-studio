@@ -82,7 +82,9 @@
  * --build runs a codex or agy builder with ACS_BUILDER=1 in its env, and ask-model refuses every call made under that
  * variable (exit 4), as review.mjs does: a builder does not ask other models. Once the builder has started, --json
  * carries `build`: `completed` (true only on exit 0), `answerMissing` when its turn ended with an empty answer, and `git`,
- * what it left in git (buildGitReport).
+ * what it left in git (buildGitReport), and ask-model appends one JSON line to build-log.jsonl beside the review log
+ * (warning on stderr without changing exit code or stdout if the append fails). --record-build runs no model and appends
+ * the same record with route "native-subagent" from --head-before to HEAD for builders that do not run through --build.
  *
  * Exit: 0 answered · 2 another model answered · 3 the CLI (or node) is not
  * installed · 4 the call failed or returned an error · 5 files changed under

@@ -586,6 +586,31 @@ test('--record-build appends a native-subagent line from head-before to HEAD wit
   });
   assert.ok(!Object.hasOwn(lines[0], 'threadId'));
 
+  // Optional --effort omitted, empty --effort "", short sha, and --json all work; unwritable log exits 4.
+  const noEffort = spawnSync(process.execPath, [
+    ASK, '--record-build', '--family', 'opus', '--cwd', f.work, '--head-before', base.slice(0, 7), '--prompt-file', f.prompt, '--effort', '', '--json',
+  ], { cwd: f.work, env: f.env, encoding: 'utf8', timeout: 15_000 });
+  assert.equal(noEffort.status, 0, noEffort.stderr);
+  const jsonRec = JSON.parse(noEffort.stdout);
+  assert.equal(jsonRec.effort, null);
+  assert.equal(jsonRec.route, 'native-subagent');
+  assert.equal(jsonRec.git.headBefore, base, 'short sha resolves to full commit sha');
+  assert.equal(readBuildLog(logFile).length, 2);
+
+  const logDir = path.dirname(logFile);
+  fs.rmSync(logFile);
+  fs.chmodSync(logDir, 0o500);
+  let unwritable;
+  try {
+    unwritable = spawnSync(process.execPath, [
+      ASK, '--record-build', '--family', 'opus', '--cwd', f.work, '--head-before', base, '--prompt-file', f.prompt,
+    ], { cwd: f.work, env: f.env, encoding: 'utf8', timeout: 15_000 });
+  } finally {
+    fs.chmodSync(logDir, 0o700);
+  }
+  assert.equal(unwritable.status, 4, unwritable.stderr);
+  assert.match(unwritable.stderr, /could not append to build log/i);
+
   // Missing or invalid flags exit 64; nonexistent commit sha exits 4.
   for (const [label, args, status, pattern] of [
     ['missing --head-before', ['--record-build', '--family', 'opus', '--cwd', f.work, '--prompt-file', f.prompt], 64, /--record-build requires --head-before/],
@@ -598,5 +623,5 @@ test('--record-build appends a native-subagent line from head-before to HEAD wit
     assert.equal(r.status, status, `${label}: ${r.stderr}`);
     assert.match(r.stderr, pattern, label);
   }
-  assert.equal(readBuildLog(logFile).length, 1, 'refused --record-build calls append nothing');
+  assert.equal(readBuildLog(logFile).length, 0, 'refused --record-build calls append nothing');
 });

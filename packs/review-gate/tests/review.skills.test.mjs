@@ -598,3 +598,40 @@ test('x1: every review skill and the pack instructions run only the installed ru
   assert.doesNotMatch(instructions, /scripts\/review\.mjs/)
   assert.match(instructions, /~\/\.agent-config-studio\/review-gate\/review\.mjs/)
 })
+
+test('build: both harness copies tell the orchestrator to run ask-model --record-build after a native subagent phase', () => {
+  for (const harness of ['claude', 'codex']) {
+    const body = skill(`build/skills/${harness}/build/SKILL.md`)
+    const recordBlock = block(body, /ask-model --record-build/)
+    assert.match(body, /native .*subagent/i, `${harness}: names native subagent`)
+    for (const shell of SHELLS) {
+      rmSync(WORK, { recursive: true, force: true }); mkdirSync(WORK, { recursive: true })
+      rmSync(join(HOME, '.agent-config-studio/review-log'), { recursive: true, force: true })
+      const git = (...a) => {
+        const g = spawnSync('/usr/bin/git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: WORK, env: { HOME, PATH, TMPDIR: ROOT }, encoding: 'utf8' })
+        assert.equal(g.status, 0, g.stderr)
+        return g.stdout.trim()
+      }
+      git('init', '-q', '-b', 'feat')
+      put(join(WORK, 'file.txt'), 'base\n')
+      git('add', 'file.txt'); git('commit', '-qm', 'base')
+      const headBefore = git('rev-parse', 'HEAD')
+      put(join(WORK, 'file.txt'), 'phase 1\n')
+      git('add', 'file.txt'); git('commit', '-qm', 'phase 1')
+      const headAfter = git('rev-parse', 'HEAD')
+      put(join(WORK, 'brief.md'), 'Implement phase 1\n')
+      const calls = run(shell, `BUILDER=opus\nEFFORT=xhigh\nHEAD_BEFORE=${headBefore}\nBRIEF_FILE=brief.md\n${recordBlock}\n`)
+      assert.deepEqual(calls, { claude: [], codex: [], grok: [] }, `${harness} ${shell}: no model CLI runs`)
+      const logFile = join(HOME, '.agent-config-studio/review-log/build-log.jsonl')
+      assert.ok(existsSync(logFile), `${harness} ${shell}: build-log.jsonl written`)
+      const entries = readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse)
+      assert.equal(entries.length, 1, `${harness} ${shell}: one entry`)
+      assert.equal(entries[0].route, 'native-subagent')
+      assert.equal(entries[0].family, 'opus')
+      assert.equal(entries[0].effort, 'xhigh')
+      assert.equal(entries[0].git.headBefore, headBefore)
+      assert.equal(entries[0].git.headAfter, headAfter)
+      assert.deepEqual(entries[0].git.commits, [{ sha: headAfter, subject: 'phase 1' }])
+    }
+  }
+})

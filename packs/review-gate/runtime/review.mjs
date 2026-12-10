@@ -1234,6 +1234,8 @@ function unresolved(name, label, loaded) {
   stop(`${label} names "${name}", which model-id could not resolve to a model id.\n  Fix: check \`model-id ${name}\` and the families in ACS → Models.`)
 }
 
+const resolvedAuthor = () => String(cfg('REVIEW_AUTHOR', 'author', '')).trim().toLowerCase()
+
 // stats = diffStats() (null when unknown); dryRun (--show-config) never runs a classifier.
 function selectReviewer(stats, { dryRun = false } = {}) {
   const notes = []
@@ -1335,7 +1337,7 @@ function selectReviewer(stats, { dryRun = false } = {}) {
   }
   const crossFamily = CROSS_FAMILY
   notes.push(...CROSS_FAMILY_NOTES)
-  const author = String(cfg('REVIEW_AUTHOR', 'author', '')).trim().toLowerCase()
+  const author = resolvedAuthor()
   const authorVendor = author ? vendorOfName(author, members) : null
   if (author && !authorVendor) notes.push(unknownAuthorNote(author))
 
@@ -4028,7 +4030,7 @@ async function runSecurityOnly() {
   const cut = capNote(sections), diffTruncated = !!cut
   if (cut) console.warn(`⚠ ${cut}.`)
   // No code reviewer runs here, so "another vendor" means another than the branch's author, when it is known.
-  const author = String(cfg('REVIEW_AUTHOR', 'author', '')).trim().toLowerCase()
+  const author = resolvedAuthor()
   const authorVendor = author ? vendorOfName(author, null) : null
   if (author && !authorVendor) console.warn(unknownAuthorNote(author))
   const chosen = securityMembers({ vendor: authorVendor })
@@ -4372,7 +4374,7 @@ async function fixCheck(id) {
   if (security.record.status === 'ran' && securitySections) security.record.manifest = manifestOf(securitySections, 'security')
   const checkId = `fix-${Date.now()}-${randomBytes(3).toString('hex')}`
   appendLog({ type: 'review', kind: 'fix-check', rubricVersion: RUBRIC_VERSION, rescored: scored.rescored, id: checkId, review: id, ts: new Date().toISOString(), head, branch,
-    repo: repoName(), repoId: repoIdentity(), base: original.head, baseSha: original.head, family: SEL.family, model: SEL.id, vendor: SEL.vendor, copy: COPY_PATH,
+    repo: repoName(), repoId: repoIdentity(), base: original.head, baseSha: original.head, family: SEL.family, model: SEL.id, vendor: SEL.vendor, author: resolvedAuthor(), copy: COPY_PATH,
     ...(agyRun(SEL) && { modelVerified: false }),
     families: [...new Set([...reviewingFamilies(SEL), ...(security.record.status === 'ran' ? [security.record.family] : [])])],
     ...(SLICE && { paths: SLICE }), ...(FOCUS && { focus: FOCUS }), ...(CONTEXT_COMMIT && { contextCommit: CONTEXT_COMMIT.sha }), ...(SECURITY.run !== 'off' && { security: security.record }),
@@ -5812,6 +5814,7 @@ function startWatch(kind) {
     ...(SEL.modelVerified === false && { modelVerified: false }),
     effort: SEL.effort,
     vendor: SEL.vendor,
+    author: resolvedAuthor(),
     findings: allFindings.length,
     raw: raw.length + security.raw.length,
     unverified: allUnlocated.length,
