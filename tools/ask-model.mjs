@@ -2148,6 +2148,26 @@ function agyBuildActions(steps, complete, refused = new Map()) {
 }
 
 /**
+ * The status code on agy's last `AGY_ERROR: {...}` stderr line, its print mode's error report, as "STATUS" or
+ * "STATUS (code N)", or null. agy puts the code in `status` and `error_code`
+ * ({"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached…","status":"RESOURCE_EXHAUSTED","error_code":429}),
+ * or only in short_error when that is the bare code ({"short_error":"DEADLINE_EXCEEDED"}). A build's message carries
+ * nothing else: a bare code holds no text from the model, the files or agy's sign-in, while free text might.
+ */
+function agyErrorCode(stderr) {
+  const line = String(stderr || '').split('\n').map((l) => l.replace(/\r$/, '')).findLast((l) => /^AGY_ERROR: \{.*\}$/.test(l));
+  if (!line) return null;
+  let report;
+  try { report = JSON.parse(line.slice('AGY_ERROR: '.length)); } catch { return null; }
+  if (!isObject(report)) return null;
+  const bare = (value) => typeof value === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(value);
+  const status = bare(report.status) ? report.status : bare(report.short_error) ? report.short_error : null;
+  if (!status) return null;
+  return Number.isSafeInteger(report.error_code) && report.error_code >= 0 && report.error_code <= 99_999
+    ? `${status} (code ${report.error_code})` : status;
+}
+
+/**
  * agy's answer from its stream-json events: the last response turn's text (else the result event's response). agy reports no model that answered, only
  * init.model, the echo of what it was asked for, so that is kept as requested and unverified (a different echo still
  * refuses, exit 2, or 4 for a build that also had an action refused). A denied tool call does not fail agy's turn
@@ -2186,13 +2206,14 @@ function readAgy(id, r, family, build, timeoutMin = AGY_TIMEOUT_MIN) {
   if (timedOut && (r.code !== 0 || !isObject(result) || result.status !== 'SUCCESS')) {
     return { exit: 4, error: `agy${build ? ' builder' : ''} stopped at its ${timeoutMin}-minute limit (--timeout-min to raise it)`, timedOut: true, ...evidence };
   }
+  const cause = build ? agyErrorCode(r.stderr) : null;
   if (r.code !== 0 || !isObject(result)) {
-    const why = build ? `agy builder failed (exit ${r.code})`
+    const why = build ? `agy builder failed (exit ${r.code})${cause ? `: AGY_ERROR ${cause}` : ''}`
       : `agy failed (exit ${r.code}${result?.status ? `, status ${result.status}` : ''}): ${tail(r.stderr || r.stdout)}`;
     return { exit: 4, error: why, ...evidence };
   }
   if (result.status !== 'SUCCESS') {
-    const why = build ? 'agy builder did not report a successful result'
+    const why = build ? `agy builder did not report a successful result${cause ? `: AGY_ERROR ${cause}` : ''}`
       : `agy reported status ${JSON.stringify(result.status ?? null)}: ${tail(result.response ?? r.stderr)}`;
     return { exit: 4, error: why, ...evidence };
   }

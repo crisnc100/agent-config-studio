@@ -382,7 +382,13 @@ never reads it, so new data cannot break it.
   (--timeout-min to raise it)` (`agy builder stopped...` for `--build`, with
   the inspect-the-worktree sentence), and `--json` gets `timedOut: true`.
   Exit 3 alone is not a timeout, since agy also exits 3 for model errors such
-  as `DEADLINE_EXCEEDED`, which keep their messages. `build-log.jsonl` does not
+  as `DEADLINE_EXCEEDED`, which keep their messages. A failed `--build` (exit
+  nonzero, or exit 0 without a successful result) adds `: AGY_ERROR <CODE> (code N)`
+  to its message, from agy's last stderr line that is exactly `AGY_ERROR: {json}`:
+  `status`, else `short_error`, only when it is a bare code (uppercase letters,
+  digits, `_`, at most 64), and `(code N)` only for an integer `error_code` of
+  0 to 99999. Nothing else of agy's output is shown, and with no such line the
+  message is unchanged. `build-log.jsonl` does not
   carry `timedOut`. `review.mjs` keeps its own fixed 60-minute agy limit.
 - `--build` runs its codex or agy child with `ACS_BUILDER=1`, and `--json` carries
   `build.git` (HEAD before and after, commits, files, uncommitted work, read by
