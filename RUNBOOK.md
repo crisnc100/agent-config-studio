@@ -371,6 +371,19 @@ never reads it, so new data cannot break it.
   `--investigate`: headless grok refuses an unapproved call and still exits
   0). Proof: `modelUsage` must hold the resolved id, for claude and grok;
   codex has none.
+- Agy's `--print-timeout` is `--timeout-min <N>` minutes, else
+  `ASK_MODEL_AGY_TIMEOUT_MIN` (empty counts as unset; the flag wins), else 30.
+  N is a whole number from 1 to 153722867 (Go's duration limit); anything else,
+  or the flag on a family agy does not run, or with `--record-build`, exits 64.
+  A bad env value is ignored on codex, claude and grok calls. A call is called
+  timed out only when it failed and agy's own marker is there (a stderr line
+  starting `[agy] print timeout after`, or `finished_reason` `print_timeout`
+  on the result event): exit 4, `agy stopped at its N-minute limit
+  (--timeout-min to raise it)` (`agy builder stopped...` for `--build`, with
+  the inspect-the-worktree sentence), and `--json` gets `timedOut: true`.
+  Exit 3 alone is not a timeout, since agy also exits 3 for model errors such
+  as `DEADLINE_EXCEEDED`, which keep their messages. `build-log.jsonl` does not
+  carry `timedOut`. `review.mjs` keeps its own fixed 60-minute agy limit.
 - `--build` runs its codex or agy child with `ACS_BUILDER=1`, and `--json` carries
   `build.git` (HEAD before and after, commits, files, uncommitted work, read by
   confined git so nothing the builder wrote to `.git` is run) and, for an empty

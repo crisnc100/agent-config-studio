@@ -952,7 +952,10 @@ skill.
   so its answer is labelled unverified (`--json` adds `served` with
   `verified: false`), and each call keeps its own agy log under
   `~/.agent-config-studio/logs/agy/` (`logFile`). A failed status, an empty
-  answer (a turn its deny list ended, say) or a deadline exits 4.
+  answer (a turn its deny list ended, say) or a deadline exits 4. Agy's
+  print timeout is 30 minutes unless `--timeout-min <N>` (or
+  `ASK_MODEL_AGY_TIMEOUT_MIN`) sets another whole number of minutes; a call it
+  stops says so, and `--json` adds `timedOut: true`.
 - The answer goes to stdout, and one line on stderr names the family, id,
   effort and mode. `--json` prints `family`, `id`, `effort`, `mode`, `answer`,
   `changed` and `error` instead. `--cwd <dir>` is where the model works.

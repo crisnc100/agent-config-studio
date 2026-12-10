@@ -22,7 +22,7 @@ effort on every build call. Both phases and fixes use the same choice.
 
 ## What runs
 
-agy runs with `--mode accept-edits`, your normal HOME, its normal Antigravity permissions and configuration, the resolved model and effort, `stream-json` output and a finite print timeout. The wrapper adds no private source copy, OS sandbox or broker, and no permission rule except the allow rules `--allow-command` asks for (below). It never passes `--dangerously-skip-permissions`, `--sandbox` or another `--mode`. Normal permission prompts still apply.
+agy runs with `--mode accept-edits`, your normal HOME, its normal Antigravity permissions and configuration, the resolved model and effort, `stream-json` output and a print timeout of 30 minutes unless `--timeout-min <N>` (or `ASK_MODEL_AGY_TIMEOUT_MIN`) sets another whole number of minutes. The wrapper adds no private source copy, OS sandbox or broker, and no permission rule except the allow rules `--allow-command` asks for (below). It never passes `--dangerously-skip-permissions`, `--sandbox` or another `--mode`. Normal permission prompts still apply.
 
 The worktree is where the build is pointed, not an enforced boundary: agy can reach whatever its own permissions allow. The wrapper prefixes the prompt with instructions not to call other models, run reviews or grades, push, open a PR or merge. Those are instructions, not a security boundary.
 
@@ -59,6 +59,8 @@ After the call a private per-call log must be a readable regular file you own, a
 ## Failures and cancellation
 
 A signal sent to `ask-model` (INT, TERM or HUP) is remembered and kills agy's process group. The call then fails with exit 4 even if agy exits 0, and no completion is claimed. Edits made before an error or cancellation stay in the worktree; there is no rollback. Inspect the worktree before retrying.
+
+A build agy stopped at its print timeout exits 4 with `agy builder stopped at its N-minute limit (--timeout-min to raise it)` and `timedOut: true` in `--json`; the same inspect-the-worktree advice applies. Other agy failures, `DEADLINE_EXCEEDED` included, keep their own messages.
 
 A refused action fails the build with exit 4, `answer: null` and `build: { completed: false, git }`, even when agy's turn ends SUCCESS with an answer. A refusal is a tool step that ends `DENIED`, or `ERROR` on a deny rule, a missing approval or consent, a user who denied permission, or a permission error (EACCES, EPERM, permission denied, operation not permitted); or an entry in agy's `denied_actions` on any result event.
 
