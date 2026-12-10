@@ -1,0 +1,12 @@
+{
+  "mode": "pr",
+  "purpose": "A failed Antigravity (agy) --build says why it failed, without letting agy's raw output out of build mode.",
+  "mechanism": "tools/ask-model.mjs: agyErrorCode reads only the last stderr line that is exactly 'AGY_ERROR: {json}'. It shows the status field (or short_error) only when that is a bare code (uppercase letters, digits, _, at most 64 chars), plus '(code N)' when error_code is an integer 0-99999. The build failure message becomes 'agy builder failed (exit N): AGY_ERROR <CODE> (code N). Inspect the worktree…', in stderr and the --json error, for a nonzero exit or exit 0 with an unsuccessful result. With no qualifying line the message is unchanged. The print-timeout message (#138) is unchanged. Read-only calls already show a stderr tail and are unchanged.",
+  "decisions": "Build mode keeps agy's raw stderr out on purpose (#122: sign-in/keychain diagnostics, file contents, model text; pinned by the auth-diagnostic-canary tests), so only a bare code is shown, never free text. Quota reset times stay out because agy prints them only as free text.",
+  "readers": "RUNBOOK.md and docs/neon-builder.md → people driving builders; code comments → the next maintainer.",
+  "base": "main",
+  "docMap": [
+    {"behavior": "agy --build failure message carries agy's AGY_ERROR status code", "docs": ["RUNBOOK.md", "docs/neon-builder.md"]}
+  ],
+  "untouchable": ["tests/**", "packs/*/tests/**", "builds/agy-error-text/plan.md"]
+}
