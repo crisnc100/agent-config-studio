@@ -131,6 +131,14 @@ Give each worker the objective, read-first files, constraints, validation and st
 - For a `gpt-…` model, use a native Codex subagent on the recorded model and effort. Select those explicitly in the native agent controls and give the worker the self-contained brief. Use fresh context if required to set model and effort. If the native controls cannot honor the recorded settings, surface that blocker.
 - For a `claude-…` model, use the cross-vendor CLI from the worktree. Leave `CLAUDE_SESSION_ID` unset for a fresh worker. On a callback or resume, use the `session_id` identified in that worker's JSON result.
 
+**Native subagent build log.** A native subagent does not run through `ask-model --build`, so capture `HEAD_BEFORE=$(git rev-parse HEAD)` before launching the phase and run the record command after the native subagent's phase ends, setting `OUTCOME` to `completed`, `failed`, or `interrupted` (runs no model; appends `route: "native-subagent"` to `build-log.jsonl` beside the review log):
+
+```bash
+BUILD_CWD=$(git rev-parse --show-toplevel) || exit 2
+BUILD_CWD=$(cd "$BUILD_CWD" && pwd -P) || exit 2
+ask-model --record-build --family "$BUILDER" --cwd "$BUILD_CWD" --head-before "$HEAD_BEFORE" --prompt-file "$BRIEF_FILE" --effort "$EFFORT" --outcome "$OUTCOME"
+```
+
 The orchestrator writes the exact validation, staging and commit commands in the brief. Add a `Bash(...)` rule for each command in `CLAUDE_BASH_RULES` before launching the worker. Specify the staging paths and use a fixed commit message. For example, a fixture phase that edits `outcome.txt` could use these rules.
 
 ```bash
@@ -178,7 +186,7 @@ ask-model --family "$BUILDER" --build --cwd "$WORKTREE" --effort "$EFFORT" --pro
 
 A successful call exits 0 with `build.execution: "native"`, `build.completed: true` and `served.verified: false`. It uses normal agy permissions. Inspect the actual worktree and commits after a call. A failed call can leave edits. Record the dispatched family as the builder and report the served model as unverified.
 
-**What an `ask-model --build` result shows.** Once the builder has started, the JSON carries `build.git`, read from git alone: `headBefore`, `headAfter`, `commits` (sha and subject), the `files` those commits changed, `dirty` and the `uncommitted` paths. `build.completed` is true only on exit 0. `build.answerMissing: true` (exit 4) means the builder finished its turn and its final answer was empty: do not re-dispatch. Read `build.git`, run the phase's checks yourself, and report from those; git cannot say whether the builder ran its tests. The builder runs with `ACS_BUILDER` set, under which review.mjs (all but `--gate`) and ask-model refuse to start.
+**What an `ask-model --build` result shows.** Once the builder has started, the JSON carries `build.git`, read from git alone: `headBefore`, `headAfter`, `commits` (sha and subject), the `files` those commits changed, `dirty` and the `uncommitted` paths. `build.completed` is true only on exit 0. `build.answerMissing: true` (exit 4) means the builder finished its turn and its final answer was empty: do not re-dispatch. Read `build.git`, run the phase's checks yourself, and report from those; git cannot say whether the builder ran its tests. Every started `ask-model --build` also appends one JSON line to `build-log.jsonl` beside the review log. The builder runs with `ACS_BUILDER` set, under which review.mjs (all but `--gate`) and ask-model refuse to start.
 
 Grok is a judgment lane. If the recorded ID has no supported builder route, report the configuration blocker.
 

@@ -1,0 +1,10 @@
+Fix round for review 2026-12-10-02-47-08-acea31, in this worktree, starting from HEAD. Leave builds/ alone except msg.txt. Commit exactly as before: write the message to builds/builder-attribution/msg.txt, `git add -A`, then `git commit -F builds/builder-attribution/msg.txt`, ending with a blank line and: Claude-Session: https://claude.ai/code/session_01QQJ3FNG3WLpnptNs1uCHGW. Only the allowed commands work.
+
+1. f1 MEDIUM 35/100 (likelihood 5/10 × impact 7/10), tools/ask-model.mjs:2292: "Failed native builds are recorded as successful. Both skills instruct recording after the native phase ends, including interrupted or failed phases, but the recorder always stores exitCode 0, completed true, and answerMissing false. Git changes cannot establish those outcomes, so failed attempts silently become successful build data."
+   Goal: a --record-build line never claims an outcome nobody told it. Suggestion: an `--outcome completed|failed|interrupted` flag the orchestrator passes; without it, `completed` and `exitCode` are null (unknown), and answerMissing is left out. Update both build skill copies to pass the outcome. The skill test you added that runs the skill block must still pass.
+2. f2 MEDIUM 21/100 (3 × 7), tools/ask-model.mjs:2322: "Interruption during postflight skips the build log. run() removes its signal handlers when the child closes, before buildGitReport() collects git facts and finish() appends the record. SIGINT, SIGTERM, or SIGHUP during that collection terminates ask-model without recording the started build."
+   Goal: once the builder child has started, an interrupt during the git report or the log write still leaves one build-log line, marked as not completed, before ask-model exits with the interrupt's status. Check the agy path the same way.
+
+LOW s1 (--record-build locates the repo after the build with unconfined git) is filed; don't fix it.
+
+Test-first for both. Run: node tests/ask-model-build.mjs, node tests/ask-model-build-codex.mjs, node tests/ask-model.mjs, node packs/review-gate/tests/review.skills.test.mjs. Report short: the change, pass counts, commit sha, and a one-line sibling check for each.

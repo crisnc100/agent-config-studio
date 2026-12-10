@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -197,9 +198,9 @@ if (kind === 'cancel-sign-in' || kind === 'cancel') {
   };
   const setRoles = (doc) => fs.writeFileSync(path.join(studio, 'roles.json'), JSON.stringify({ version: 1, ...doc }));
   const call = () => JSON.parse(fs.readFileSync(called, 'utf8'));
-  const askAsync = () => spawn(launch, askFlags([]), { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  return { ask, askAsync, home, root, base, launch, resolverBin, install, fakeAgy, called, call, versionCalled,
-    ready, token, sessionTmp, vendorCalled, setRoles, builderEnv, env };
+  const askAsync = (extraEnv = {}) => spawn(launch, askFlags([]), { cwd: root, env: { ...env, ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
+  return { ask, askAsync, home, root, base, stubs, launch, resolverBin, install, fakeAgy, called, call, versionCalled,
+    ready, token, sessionTmp, vendorCalled, setRoles, builderEnv, env, prompt };
 }
 
 test('build requires an explicit canonical cwd and rejects other modes, roles and vendors before dispatch', (t) => {
@@ -618,4 +619,155 @@ test('assertBuild rejects a build record whose git report is empty, a list or a 
   for (const git of [{}, [], 'placeholder', { headBefore: null, headAfter: null, commits: [], files: [], dirty: 'no', uncommitted: [] }]) {
     assert.throws(() => assertBuild({ execution: 'native', completed: true, git }, { completed: true }), assert.AssertionError, JSON.stringify(git));
   }
+});
+
+test('an agy build appends one build-log line with route agy on success and failure, and warns without failing when log is unwritable', (t) => {
+  const f = fixture(t);
+  const logFile = path.join(f.home, '.agent-config-studio', 'review-log', 'build-log.jsonl');
+  const readLog = () => (fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : []);
+  const briefHash = crypto.createHash('sha256').update(fs.readFileSync(f.prompt)).digest('hex');
+  const branch = spawnSync('/usr/bin/git', ['symbolic-ref', '--short', 'HEAD'], { cwd: f.root, env: f.env, encoding: 'utf8' }).stdout.trim();
+
+  // Preflight refusal before agy starts logs nothing.
+  f.fakeAgy('wrong-version');
+  assert.equal(f.ask([]).status, 4);
+  assert.deepEqual(readLog(), []);
+
+  // Successful agy build appends one line with route agy.
+  f.fakeAgy();
+  const ok = f.ask(['--effort', 'high']);
+  assert.equal(ok.status, 0, ok.stderr);
+  let lines = readLog();
+  assert.equal(lines.length, 1);
+  assert.equal(typeof lines[0].ts, 'string');
+  assert.ok(!Number.isNaN(Date.parse(lines[0].ts)), lines[0].ts);
+  assert.deepEqual({ ...lines[0], ts: null }, {
+    ts: null,
+    family: 'neon',
+    model: neon,
+    effort: 'high',
+    route: 'agy',
+    cwd: f.root,
+    branch,
+    briefHash,
+    exitCode: 0,
+    completed: true,
+    answerMissing: false,
+    git: KNOWN_GIT,
+  });
+  assert.ok(!Object.hasOwn(lines[0], 'threadId'));
+
+  // Failed agy build (commit-empty) appends one line with answerMissing: true.
+  f.fakeAgy('commit-empty');
+  const failed = f.ask(['--effort', 'high']);
+  assert.equal(failed.status, 4, failed.stderr);
+  const head = spawnSync('/usr/bin/git', ['rev-parse', 'HEAD'], { cwd: f.root, env: f.env, encoding: 'utf8' }).stdout.trim();
+  lines = readLog();
+  assert.equal(lines.length, 2);
+  assert.equal(lines[1].route, 'agy');
+  assert.equal(lines[1].exitCode, 4);
+  assert.equal(lines[1].completed, false);
+  assert.equal(lines[1].answerMissing, true);
+  assert.deepEqual(lines[1].git.commits, [{ sha: head, subject: 'Neon fixture commit' }]);
+
+  // Unwritable log folder: exit code and stdout unchanged, warning on stderr.
+  const logDir = path.dirname(logFile);
+  fs.rmSync(logFile);
+  fs.chmodSync(logDir, 0o500);
+  let unwritable;
+  try {
+    f.fakeAgy();
+    unwritable = f.ask(['--effort', 'high']);
+  } finally {
+    fs.chmodSync(logDir, 0o700);
+  }
+  assert.equal(unwritable.status, 0, unwritable.stderr);
+  assert.equal(JSON.parse(unwritable.stdout).answer, 'fixture answer');
+  assert.match(unwritable.stderr, /warning: could not append to build log/i);
+});
+
+test('an agy build interrupted during postflight git report or log write still appends one incomplete build-log line and exits with the interrupt status', async (t) => {
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    const f = fixture(t);
+    f.fakeAgy();
+    const logFile = path.join(f.home, '.agent-config-studio', 'review-log', 'build-log.jsonl');
+    const gitReady = path.join(f.base, 'git-report-ready');
+    fs.writeFileSync(path.join(f.stubs, 'git'), `#!${process.execPath}
+const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const argv = process.argv.slice(2);
+if (process.env.PAUSE_GIT_ON_POSTFLIGHT && fs.existsSync(${JSON.stringify(f.called)}) && argv.includes('status')) {
+  fs.writeFileSync(${JSON.stringify(gitReady)}, 'ready');
+  setInterval(() => {}, 1000);
+} else {
+  const r = spawnSync('/usr/bin/git', argv, { stdio: 'inherit' });
+  process.exit(r.status ?? 1);
+}
+`, { mode: 0o700 });
+    const child = f.askAsync({ PAUSE_GIT_ON_POSTFLIGHT: '1' });
+    t.after(() => child.kill('SIGKILL'));
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    const finished = new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', (code, signal) => resolve({ code, signal }));
+    });
+    for (let attempt = 0; attempt < 300 && !fs.existsSync(gitReady); attempt++) await delay(10);
+    assert.ok(fs.existsSync(gitReady), `${sig}: git postflight never reached: ${stderr}`);
+    assert.ok(child.kill(sig));
+    const expectedCode = 128 + os.constants.signals[sig];
+    assert.deepEqual(await finished, { code: expectedCode, signal: null }, `${sig}: ${stderr}`);
+    const lines = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
+    assert.equal(lines.length, 1, `${sig}: exactly one build-log line`);
+    assert.equal(lines[0].route, 'agy', sig);
+    assert.equal(lines[0].completed, false, sig);
+    assert.equal(lines[0].exitCode, expectedCode, sig);
+    assert.match(lines[0].git.error, new RegExp(`interrupted by ${sig}`), sig);
+    const doc = JSON.parse(stdout);
+    assert.equal(doc.answer, null, sig);
+    assert.equal(doc.build.completed, false, sig);
+    assert.deepEqual(fs.readdirSync(f.sessionTmp), [], `${sig}: temp dir cleaned`);
+  }
+
+  // Interrupt during the log write phase (after git report completes) still leaves one incomplete line and exits 143.
+  const f = fixture(t);
+  f.fakeAgy();
+  const logFile = path.join(f.home, '.agent-config-studio', 'review-log', 'build-log.jsonl');
+  const preload = path.join(f.base, 'interrupt-log-write.cjs');
+  fs.writeFileSync(preload, `const fs = require('node:fs');
+if (process.argv[1] && process.argv[1].endsWith('ask-model.mjs')) {
+  const orig = fs.promises.mkdir.bind(fs.promises);
+  let sent = false;
+  fs.promises.mkdir = async (p, opts) => {
+    if (!sent && String(p).endsWith('review-log')) {
+      sent = true;
+      process.kill(process.pid, 'SIGTERM');
+    }
+    return orig(p, opts);
+  };
+}
+`);
+  const child = f.askAsync({ NODE_OPTIONS: `--require=${preload}` });
+  t.after(() => child.kill('SIGKILL'));
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk; });
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  const finished = new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (code, signal) => resolve({ code, signal }));
+  });
+  const expectedCode = 128 + os.constants.signals.SIGTERM;
+  assert.deepEqual(await finished, { code: expectedCode, signal: null }, stderr);
+  const lines = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
+  assert.equal(lines.length, 1, 'exactly one build-log line on log-write interrupt');
+  assert.equal(lines[0].route, 'agy');
+  assert.equal(lines[0].completed, false);
+  assert.equal(lines[0].exitCode, expectedCode);
+  assert.deepEqual(lines[0].git, KNOWN_GIT);
+  const doc = JSON.parse(stdout);
+  assert.equal(doc.answer, null);
+  assert.equal(doc.build.completed, false);
 });

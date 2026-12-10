@@ -379,6 +379,16 @@ never reads it, so new data cannot break it.
   `review.mjs` stops in every mode but `--gate`, the pre-push hook's check, and
   `--supports`, which answers before the guard and runs nothing. It
   is a nudge for a builder that forgot its brief: the builder can unset it.
+- Every `--build` whose child started also appends one line to `build-log.jsonl`,
+  in the folder the review log resolves to (family, model, effort, route, cwd,
+  branch, brief hash, exit code, `completed`, `build.git`), so real builds can
+  feed evals; nothing gates on it. A failed append warns on stderr and changes
+  neither exit code nor stdout. `--record-build --family <f> --cwd <worktree>
+  --head-before <sha> --prompt-file <brief>` appends the same line, with route
+  `native-subagent`, for a builder that ran as a native subagent; it runs no
+  model, is refused under `ACS_BUILDER`, and without `--outcome` leaves
+  `completed` and `exitCode` null. Review, fix-check and slice records in the
+  review log carry `author`, the resolved `REVIEW_AUTHOR` (empty when unset).
 - The `--investigate` shell is sandboxed per CLI. claude gets
   `--settings` with `CLAUDE_SANDBOX` (sandbox on, `failIfUnavailable`, no
   unsandboxed commands, `allowedDomains: []` with `strictAllowlist`) and

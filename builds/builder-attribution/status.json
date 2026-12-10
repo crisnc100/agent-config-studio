@@ -1,0 +1,5 @@
+{
+  "f1": { "status": "fixed" },
+  "f2": { "status": "fixed" },
+  "x1": { "status": "deferred", "reason": "MEDIUM 14/100 (2x7): a signal that lands during the synchronous build-log append itself is swallowed (exit 0 instead of 128+signal). The log line is still written and true; only the exit status is wrong in a sub-millisecond window. After one fix round and one fix check, filed per policy rather than another loop." }
+}

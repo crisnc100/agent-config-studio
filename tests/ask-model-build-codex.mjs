@@ -5,7 +5,9 @@
  */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -126,9 +128,9 @@ if (kind === 'cancel') {
     assert.ifError(r.error);
     return r;
   };
-  const askAsync = (kind) => {
+  const askAsync = (kind, extraEnv = {}) => {
     for (const m of Object.values(marks)) fs.rmSync(m, { force: true });
-    return spawn(process.execPath, [ASK, ...flags(['--effort', 'medium'], {})], { cwd: work, env: { ...env, FAKE_CODEX: kind }, stdio: ['ignore', 'pipe', 'pipe'] });
+    return spawn(process.execPath, [ASK, ...flags(['--effort', 'medium'], {})], { cwd: work, env: { ...env, FAKE_CODEX: kind, ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
   };
   const started = () => Object.entries(marks).filter(([k, m]) => k !== 'ready' && fs.existsSync(m)).map(([k]) => k);
   const call = () => JSON.parse(fs.readFileSync(marks.call, 'utf8'));
@@ -141,7 +143,7 @@ if (kind === 'cancel') {
     assert.equal(r.status, 0, r.stderr);
     return r.stdout.trim();
   };
-  return { ask, askAsync, started, call, setRoles, work, tmp, marks, gitIn };
+  return { ask, askAsync, started, call, setRoles, work, home, tmp, stubs, dir, marks, prompt, env, gitIn };
 }
 
 test('a codex family builds with workspace-write from the worktree root, stdin closed, and reports its thread', (t) => {
@@ -426,4 +428,307 @@ test('assertBuild rejects a build record whose git report is empty, a list or a 
   for (const git of [{}, [], 'placeholder', { headBefore: null, headAfter: null, commits: [], files: [], dirty: 'no', uncommitted: [] }]) {
     assert.throws(() => assertBuild({ execution: 'native', completed: true, git }, { completed: true }), assert.AssertionError, JSON.stringify(git));
   }
+});
+
+const readBuildLog = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : []);
+const sha256File = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+
+test('a codex build appends one build-log line on success and on failure, and skips logging when the child never starts', (t) => {
+  const f = fixture(t);
+  const logFile = path.join(f.home, '.agent-config-studio', 'review-log', 'build-log.jsonl');
+  f.gitIn('add', 'source.txt');
+  f.gitIn('commit', '-q', '-m', 'Base');
+  const base = f.gitIn('rev-parse', 'HEAD');
+  const branch = f.gitIn('symbolic-ref', '--short', 'HEAD');
+  const expectedHash = sha256File(f.prompt);
+
+  // Preflight refusal before codex starts logs nothing.
+  const nested = path.join(f.work, 'nested');
+  fs.mkdirSync(nested);
+  const refused = f.ask(['--effort', 'medium'], { cwd: nested });
+  assert.equal(refused.status, 4, refused.stderr);
+  assert.deepEqual(readBuildLog(logFile), []);
+
+  // Clean build appends exactly one line with all plan fields.
+  fs.rmSync(nested, { recursive: true, force: true });
+  const ok = f.ask(['--effort', 'high'], { kind: 'commit' });
+  assert.equal(ok.status, 0, ok.stderr);
+  const head1 = f.gitIn('rev-parse', 'HEAD');
+  let lines = readBuildLog(logFile);
+  assert.equal(lines.length, 1);
+  assert.equal(typeof lines[0].ts, 'string');
+  assert.ok(!Number.isNaN(Date.parse(lines[0].ts)), lines[0].ts);
+  assert.deepEqual({ ...lines[0], ts: null }, {
+    ts: null,
+    family: 'sol',
+    model: SOL,
+    effort: 'high',
+    route: 'codex',
+    cwd: f.work,
+    branch,
+    briefHash: expectedHash,
+    threadId: THREAD,
+    exitCode: 0,
+    completed: true,
+    answerMissing: false,
+    git: {
+      headBefore: base,
+      headAfter: head1,
+      commits: [{ sha: head1, subject: 'Builder fixture commit' }],
+      files: ['added.txt', 'source.txt'],
+      dirty: true,
+      uncommitted: ['?? scratch.txt'],
+    },
+  });
+
+  // Failed builds also append one line each (nonzero and answerMissing).
+  const failed = f.ask(['--effort', 'medium'], { kind: 'nonzero' });
+  assert.equal(failed.status, 4, failed.stderr);
+  const empty = f.ask(['--effort', 'medium'], { kind: 'empty' });
+  assert.equal(empty.status, 4, empty.stderr);
+  lines = readBuildLog(logFile);
+  assert.equal(lines.length, 3);
+  assert.equal(lines[1].exitCode, 4);
+  assert.equal(lines[1].completed, false);
+  assert.equal(lines[1].answerMissing, false);
+  assert.equal(lines[1].route, 'codex');
+  assert.equal(lines[1].threadId, THREAD);
+  assert.equal(lines[2].exitCode, 4);
+  assert.equal(lines[2].completed, false);
+  assert.equal(lines[2].answerMissing, true);
+  assert.equal(lines[2].route, 'codex');
+});
+
+test('build-log path resolves beside the review log and an unwritable log folder warns without changing exit or stdout', (t) => {
+  // ~/.claude/review-log/ when ACS review-log/ does not exist.
+  const f1 = fixture(t);
+  const claudeDir = path.join(f1.home, '.claude', 'review-log');
+  fs.mkdirSync(claudeDir, { recursive: true });
+  assert.equal(f1.ask(['--effort', 'medium']).status, 0);
+  assert.equal(readBuildLog(path.join(claudeDir, 'build-log.jsonl')).length, 1);
+
+  // Legacy ~/.claude/review-log.jsonl when neither review-log/ folder exists.
+  const f2 = fixture(t);
+  fs.mkdirSync(path.join(f2.home, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(f2.home, '.claude', 'review-log.jsonl'), '');
+  assert.equal(f2.ask(['--effort', 'medium']).status, 0);
+  assert.equal(readBuildLog(path.join(f2.home, '.claude', 'build-log.jsonl')).length, 1);
+
+  // Unwritable log folder: exit code and stdout unchanged, warning on stderr.
+  const f3 = fixture(t);
+  const logDir = path.join(f3.home, '.agent-config-studio', 'review-log');
+  fs.mkdirSync(logDir, { recursive: true });
+  fs.chmodSync(logDir, 0o500);
+  let r;
+  try {
+    r = f3.ask(['--effort', 'medium']);
+  } finally {
+    fs.chmodSync(logDir, 0o700);
+  }
+  assert.equal(r.status, 0, r.stderr);
+  const doc = JSON.parse(r.stdout);
+  assert.equal(doc.answer, 'fixture answer');
+  assertBuild(doc.build, { completed: true, git: KNOWN_GIT });
+  assert.match(r.stderr, /warning: could not append to build log/i);
+});
+
+test('--record-build appends a native-subagent line from head-before to HEAD without running a model, and refuses under ACS_BUILDER', (t) => {
+  const f = fixture(t);
+  const logFile = path.join(f.home, '.agent-config-studio', 'review-log', 'build-log.jsonl');
+  f.gitIn('add', 'source.txt');
+  f.gitIn('commit', '-q', '-m', 'Base');
+  const base = f.gitIn('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(f.work, 'feature.txt'), 'implemented\n');
+  f.gitIn('add', 'feature.txt');
+  f.gitIn('commit', '-q', '-m', 'Phase 1 commit');
+  const head = f.gitIn('rev-parse', 'HEAD');
+  const branch = f.gitIn('symbolic-ref', '--short', 'HEAD');
+
+  // Refuses under ACS_BUILDER without logging.
+  const blocked = spawnSync(process.execPath, [
+    ASK, '--record-build', '--family', 'opus', '--cwd', f.work, '--head-before', base, '--prompt-file', f.prompt, '--effort', 'xhigh',
+  ], { cwd: f.work, env: { ...f.env, ACS_BUILDER: '1' }, encoding: 'utf8', timeout: 15_000 });
+  assert.equal(blocked.status, 4, blocked.stderr);
+  assert.equal(blocked.stdout, '');
+  assert.match(blocked.stderr, /ACS_BUILDER is set/);
+  assert.deepEqual(readBuildLog(logFile), []);
+  assert.deepEqual(f.started(), []);
+
+  // Without --outcome, --record-build never claims an outcome: completed and exitCode are null, answerMissing and outcome omitted.
+  const rec = spawnSync(process.execPath, [
+    ASK, '--record-build', '--family', 'opus', '--cwd', f.work, '--head-before', base, '--prompt-file', f.prompt, '--effort', 'xhigh',
+  ], { cwd: f.work, env: f.env, encoding: 'utf8', timeout: 15_000 });
+  assert.equal(rec.status, 0, rec.stderr);
+  assert.deepEqual(f.started(), [], 'no model CLI is started');
+  const lines = readBuildLog(logFile);
+  assert.equal(lines.length, 1);
+  assert.equal(typeof lines[0].ts, 'string');
+  assert.ok(!Number.isNaN(Date.parse(lines[0].ts)), lines[0].ts);
+  assert.deepEqual({ ...lines[0], ts: null }, {
+    ts: null,
+    family: 'opus',
+    model: MODELS.opus,
+    effort: 'xhigh',
+    route: 'native-subagent',
+    cwd: f.work,
+    branch,
+    briefHash: sha256File(f.prompt),
+    exitCode: null,
+    completed: null,
+    git: {
+      headBefore: base,
+      headAfter: head,
+      commits: [{ sha: head, subject: 'Phase 1 commit' }],
+      files: ['feature.txt'],
+      dirty: false,
+      uncommitted: [],
+    },
+  });
+  assert.ok(!Object.hasOwn(lines[0], 'threadId'));
+  assert.ok(!Object.hasOwn(lines[0], 'answerMissing'));
+  assert.ok(!Object.hasOwn(lines[0], 'outcome'));
+
+  // Explicit --outcome completed|failed|interrupted records the stated outcome without inventing exitCode or answerMissing.
+  for (const [outcome, expectedCompleted] of [['completed', true], ['failed', false], ['interrupted', false]]) {
+    const out = spawnSync(process.execPath, [
+      ASK, '--record-build', '--family', 'opus', '--cwd', f.work, '--head-before', base, '--prompt-file', f.prompt, '--effort', 'xhigh', '--outcome', outcome, '--json',
+    ], { cwd: f.work, env: f.env, encoding: 'utf8', timeout: 15_000 });
+    assert.equal(out.status, 0, `${outcome}: ${out.stderr}`);
+    const parsed = JSON.parse(out.stdout);
+    assert.equal(parsed.outcome, outcome, outcome);
+    assert.equal(parsed.completed, expectedCompleted, outcome);
+    assert.equal(parsed.exitCode, null, outcome);
+    assert.ok(!Object.hasOwn(parsed, 'answerMissing'), outcome);
+  }
+  assert.equal(readBuildLog(logFile).length, 4);
+
+  // Optional --effort omitted, empty --effort "", short sha, and --json all work; unwritable log exits 4.
+  const noEffort = spawnSync(process.execPath, [
+    ASK, '--record-build', '--family', 'opus', '--cwd', f.work, '--head-before', base.slice(0, 7), '--prompt-file', f.prompt, '--effort', '', '--json',
+  ], { cwd: f.work, env: f.env, encoding: 'utf8', timeout: 15_000 });
+  assert.equal(noEffort.status, 0, noEffort.stderr);
+  const jsonRec = JSON.parse(noEffort.stdout);
+  assert.equal(jsonRec.effort, null);
+  assert.equal(jsonRec.route, 'native-subagent');
+  assert.equal(jsonRec.completed, null);
+  assert.equal(jsonRec.exitCode, null);
+  assert.ok(!Object.hasOwn(jsonRec, 'answerMissing'));
+  assert.equal(jsonRec.git.headBefore, base, 'short sha resolves to full commit sha');
+  assert.equal(readBuildLog(logFile).length, 5);
+
+  const logDir = path.dirname(logFile);
+  fs.rmSync(logFile);
+  fs.chmodSync(logDir, 0o500);
+  let unwritable;
+  try {
+    unwritable = spawnSync(process.execPath, [
+      ASK, '--record-build', '--family', 'opus', '--cwd', f.work, '--head-before', base, '--prompt-file', f.prompt,
+    ], { cwd: f.work, env: f.env, encoding: 'utf8', timeout: 15_000 });
+  } finally {
+    fs.chmodSync(logDir, 0o700);
+  }
+  assert.equal(unwritable.status, 4, unwritable.stderr);
+  assert.match(unwritable.stderr, /could not append to build log/i);
+
+  // Missing or invalid flags exit 64; nonexistent commit sha exits 4.
+  for (const [label, args, status, pattern] of [
+    ['missing --head-before', ['--record-build', '--family', 'opus', '--cwd', f.work, '--prompt-file', f.prompt], 64, /--record-build requires --head-before/],
+    ['--head-before without --record-build', ['--family', 'opus', '--head-before', base, '--prompt-file', f.prompt], 64, /--head-before is only for --record-build/],
+    ['--outcome without --record-build', ['--family', 'opus', '--outcome', 'completed', '--prompt-file', f.prompt], 64, /--outcome is only for --record-build/],
+    ['invalid --outcome', ['--record-build', '--family', 'opus', '--cwd', f.work, '--head-before', base, '--prompt-file', f.prompt, '--outcome', 'bogus'], 64, /--outcome takes completed, failed or interrupted/],
+    ['empty --outcome', ['--record-build', '--family', 'opus', '--cwd', f.work, '--head-before', base, '--prompt-file', f.prompt, '--outcome', ''], 64, /--outcome needs a value/],
+    ['duplicate --outcome', ['--record-build', '--family', 'opus', '--cwd', f.work, '--head-before', base, '--prompt-file', f.prompt, '--outcome', 'completed', '--outcome', 'failed'], 64, /--outcome given twice/],
+    ['malformed --head-before', ['--record-build', '--family', 'opus', '--cwd', f.work, '--head-before', 'not-a-sha!', '--prompt-file', f.prompt], 64, /--head-before takes a commit sha/],
+    ['--record-build with --build', ['--record-build', '--build', '--family', 'sol', '--cwd', f.work, '--head-before', base, '--prompt-file', f.prompt], 64, /--record-build and --build cannot both be given/],
+    ['unknown commit sha', ['--record-build', '--family', 'opus', '--cwd', f.work, '--head-before', '0'.repeat(40), '--prompt-file', f.prompt], 4, /is not a commit in/],
+  ]) {
+    const r = spawnSync(process.execPath, [ASK, ...args], { cwd: f.work, env: f.env, encoding: 'utf8', timeout: 15_000 });
+    assert.equal(r.status, status, `${label}: ${r.stderr}`);
+    assert.match(r.stderr, pattern, label);
+  }
+  assert.equal(readBuildLog(logFile).length, 0, 'refused --record-build calls append nothing');
+});
+
+test('a codex build interrupted during postflight git report or log write still appends one incomplete build-log line and exits with the interrupt status', async (t) => {
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    const f = fixture(t);
+    const logFile = path.join(f.home, '.agent-config-studio', 'review-log', 'build-log.jsonl');
+    const gitReady = path.join(f.dir, 'git-report-ready');
+    fs.writeFileSync(path.join(f.stubs, 'git'), `#!${process.execPath}
+const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const argv = process.argv.slice(2);
+if (process.env.PAUSE_GIT_ON_POSTFLIGHT && fs.existsSync(${JSON.stringify(f.marks.call)}) && argv.includes('status')) {
+  fs.writeFileSync(${JSON.stringify(gitReady)}, 'ready');
+  setInterval(() => {}, 1000);
+} else {
+  const r = spawnSync('/usr/bin/git', argv, { stdio: 'inherit' });
+  process.exit(r.status ?? 1);
+}
+`, { mode: 0o700 });
+    const child = f.askAsync('success', { PAUSE_GIT_ON_POSTFLIGHT: '1' });
+    t.after(() => child.kill('SIGKILL'));
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    const finished = new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', (code, signal) => resolve({ code, signal }));
+    });
+    for (let attempt = 0; attempt < 300 && !fs.existsSync(gitReady); attempt++) await delay(10);
+    assert.ok(fs.existsSync(gitReady), `${sig}: git postflight never reached: ${stderr}`);
+    assert.ok(child.kill(sig));
+    const expectedCode = 128 + os.constants.signals[sig];
+    assert.deepEqual(await finished, { code: expectedCode, signal: null }, `${sig}: ${stderr}`);
+    const lines = readBuildLog(logFile);
+    assert.equal(lines.length, 1, `${sig}: exactly one build-log line`);
+    assert.equal(lines[0].route, 'codex', sig);
+    assert.equal(lines[0].completed, false, sig);
+    assert.equal(lines[0].exitCode, expectedCode, sig);
+    assert.match(lines[0].git.error, new RegExp(`interrupted by ${sig}`), sig);
+    const doc = JSON.parse(stdout);
+    assert.equal(doc.answer, null, sig);
+    assert.equal(doc.build.completed, false, sig);
+    assert.deepEqual(fs.readdirSync(f.tmp), [], `${sig}: temp dir cleaned`);
+  }
+
+  // Interrupt during the log write phase (after git report completes) still leaves one incomplete line and exits 143.
+  const f = fixture(t);
+  const logFile = path.join(f.home, '.agent-config-studio', 'review-log', 'build-log.jsonl');
+  const preload = path.join(f.dir, 'interrupt-log-write.cjs');
+  fs.writeFileSync(preload, `const fs = require('node:fs');
+if (process.argv[1] && process.argv[1].endsWith('ask-model.mjs')) {
+  const orig = fs.promises.mkdir.bind(fs.promises);
+  let sent = false;
+  fs.promises.mkdir = async (p, opts) => {
+    if (!sent && String(p).endsWith('review-log')) {
+      sent = true;
+      process.kill(process.pid, 'SIGTERM');
+    }
+    return orig(p, opts);
+  };
+}
+`);
+  const child = f.askAsync('success', { NODE_OPTIONS: `--require=${preload}` });
+  t.after(() => child.kill('SIGKILL'));
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk; });
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  const finished = new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (code, signal) => resolve({ code, signal }));
+  });
+  const expectedCode = 128 + os.constants.signals.SIGTERM;
+  assert.deepEqual(await finished, { code: expectedCode, signal: null }, stderr);
+  const lines = readBuildLog(logFile);
+  assert.equal(lines.length, 1, 'exactly one build-log line on log-write interrupt');
+  assert.equal(lines[0].route, 'codex');
+  assert.equal(lines[0].completed, false);
+  assert.equal(lines[0].exitCode, expectedCode);
+  assert.deepEqual(lines[0].git, KNOWN_GIT);
+  const doc = JSON.parse(stdout);
+  assert.equal(doc.answer, null);
+  assert.equal(doc.build.completed, false);
 });
