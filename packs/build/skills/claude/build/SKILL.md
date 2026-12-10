@@ -213,12 +213,12 @@ ask-model picks the CLI from the id, keeps it read-only with no MCP, and checks 
 - For a `claude-…` model, use a native Claude subagent on the recorded model and effort. Set both through the native agent controls or the agent's model and effort configuration. If the native controls cannot honor the recorded settings, surface that blocker.
 - For a `gpt-…` or `gemini-…` model, use the cross-vendor builder through `ask-model --build`, the same command shape for both, run against the canonical worktree root. Grants and resume differ by CLI, as below.
 
-**Native subagent build log.** A native subagent does not run through `ask-model --build`, so capture `HEAD_BEFORE=$(git rev-parse HEAD)` before launching the phase and run the record command after the native subagent's phase ends (runs no model; appends `route: "native-subagent"` to `build-log.jsonl` beside the review log):
+**Native subagent build log.** A native subagent does not run through `ask-model --build`, so capture `HEAD_BEFORE=$(git rev-parse HEAD)` before launching the phase and run the record command after the native subagent's phase ends, setting `OUTCOME` to `completed`, `failed`, or `interrupted` (runs no model; appends `route: "native-subagent"` to `build-log.jsonl` beside the review log):
 
 ```bash
 WORKTREE=$(git rev-parse --show-toplevel) || exit 2
 WORKTREE=$(cd "$WORKTREE" && pwd -P) || exit 2
-ask-model --record-build --family "$BUILDER" --cwd "$WORKTREE" --head-before "$HEAD_BEFORE" --prompt-file "$BRIEF_FILE" --effort "$EFFORT"
+ask-model --record-build --family "$BUILDER" --cwd "$WORKTREE" --head-before "$HEAD_BEFORE" --prompt-file "$BRIEF_FILE" --effort "$EFFORT" --outcome "$OUTCOME"
 ```
 
 **Codex builder.** For a `gpt-…` model, ask-model runs codex with `workspace-write` and stdin closed. Start a fresh session for every fresh worker: leave `THREAD_ID` unset.

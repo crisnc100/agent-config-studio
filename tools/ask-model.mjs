@@ -83,8 +83,10 @@
  * variable (exit 4), as review.mjs does: a builder does not ask other models. Once the builder has started, --json
  * carries `build`: `completed` (true only on exit 0), `answerMissing` when its turn ended with an empty answer, and `git`,
  * what it left in git (buildGitReport), and ask-model appends one JSON line to build-log.jsonl beside the review log
- * (warning on stderr without changing exit code or stdout if the append fails). --record-build runs no model and appends
- * the same record with route "native-subagent" from --head-before to HEAD for builders that do not run through --build.
+ * (warning on stderr without changing exit code or stdout if the append fails); a signal during postflight still logs
+ * one incomplete line before exiting with the signal's status. --record-build runs no model and appends the same record
+ * with route "native-subagent" from --head-before to HEAD for builders that do not run through --build; --outcome
+ * records completed, failed or interrupted (without it, completed and exitCode are null and answerMissing is omitted).
  *
  * Exit: 0 answered · 2 another model answered · 3 the CLI (or node) is not
  * installed · 4 the call failed or returned an error · 5 files changed under
@@ -112,14 +114,16 @@ const BUILD_PREAMBLE = 'You are the implementer for this task. Do not invoke oth
 const BUILDER_ENV = 'ACS_BUILDER';
 const BUILDER_REFUSAL = 'you are running as a builder (ACS_BUILDER is set), and builders do not ask other models or run reviews: '
   + 'the orchestrator does that after you finish. Finish your task, commit your work, and report what you changed and checked.';
-const USAGE = 'usage: ask-model (--role <role> [--second] | --family <family> [--effort-from <role>[,<role>…]]) [--effort <e>] --prompt-file <path> [--schema <file.json>] [--investigate | --no-tools | --min-tools | --x-search | --build [--allow-command <command>]… [--resume <thread-id>] | --record-build --head-before <sha>] [--json] [--cwd <dir>]'
+const USAGE = 'usage: ask-model (--role <role> [--second] | --family <family> [--effort-from <role>[,<role>…]]) [--effort <e>] --prompt-file <path> [--schema <file.json>] [--investigate | --no-tools | --min-tools | --x-search | --build [--allow-command <command>]… [--resume <thread-id>] | --record-build --head-before <sha> [--outcome completed|failed|interrupted]] [--json] [--cwd <dir>]'
   + '\n  --x-search: grok only; leaves x_keyword_search, x_semantic_search, x_user_search and x_thread_fetch; open_page and open_page_with_find '
   + 'cannot be disallowed by name; each run is checked afterwards against grok\'s session record'
   + '\n  --build: uses the tested agy version with normal Antigravity permissions, or codex under its workspace-write sandbox; requires --family or --role builder and an explicit canonical Git worktree root in --cwd'
   + '\n  --allow-command: an agy --build only, up to 16 times; gives agy a session allow rule for that one command string (letters, digits, spaces and _ - . / : = @ , + " \' only)'
   + '\n  --resume: a codex --build only; continues the thread id an earlier codex build reported as threadId'
-  + '\n  --record-build: records a build that did not run through ask-model (route "native-subagent") to build-log.jsonl without running any model; requires --family, --cwd, --head-before <sha> and --prompt-file';
-const VALUE_FLAGS = { '--role': 'role', '--family': 'family', '--effort': 'effort', '--effort-from': 'effortFrom', '--prompt-file': 'promptFile', '--schema': 'schemaFile', '--cwd': 'cwd', '--resume': 'resume', '--head-before': 'headBefore' };
+  + '\n  --record-build: records a build that did not run through ask-model (route "native-subagent") to build-log.jsonl without running any model; requires --family, --cwd, --head-before <sha> and --prompt-file'
+  + '\n  --outcome: a --record-build only; completed, failed or interrupted (without it, completed and exitCode are null and answerMissing is omitted)';
+const VALUE_FLAGS = { '--role': 'role', '--family': 'family', '--effort': 'effort', '--effort-from': 'effortFrom', '--prompt-file': 'promptFile', '--schema': 'schemaFile', '--cwd': 'cwd', '--resume': 'resume', '--head-before': 'headBefore', '--outcome': 'outcome' };
+const RECORD_OUTCOMES = new Set(['completed', 'failed', 'interrupted']);
 // --allow-command strings become agy rules, command(<string>), for one build. The live probes saw such a rule let through
 // the one command written in it; whether agy matches a rule exactly or as a prefix is unverified. So the set leaves out
 // what would chain, redirect, expand or glob a command, and the parentheses that would end the rule early.
@@ -1176,11 +1180,15 @@ function parse(argv) {
     if (!THREAD_ID_RE.test(o.resume)) return { error: `--resume takes a codex thread id (a lowercase UUID), not ${JSON.stringify(o.resume)}` };
   }
   if (o.headBefore !== undefined && !o.recordBuild) return { error: '--head-before is only for --record-build' };
+  if (o.outcome !== undefined && !o.recordBuild) return { error: '--outcome is only for --record-build' };
   if (o.recordBuild) {
     if (o.family === undefined) return { error: '--record-build requires --family' };
     if (o.cwd === undefined) return { error: '--record-build requires --cwd' };
     if (o.headBefore === undefined) return { error: '--record-build requires --head-before <sha>' };
     if (!/^[0-9a-f]{7,64}$/i.test(o.headBefore)) return { error: `--head-before takes a commit sha, not ${JSON.stringify(o.headBefore)}` };
+    if (o.outcome !== undefined && !RECORD_OUTCOMES.has(o.outcome)) {
+      return { error: `--outcome takes completed, failed or interrupted, not ${JSON.stringify(o.outcome)}` };
+    }
     const other = o.build ? '--build' : o.investigate ? '--investigate' : o.noTools ? '--no-tools' : o.minTools ? '--min-tools'
       : o.xSearch ? '--x-search' : o.schemaFile !== undefined ? '--schema' : null;
     if (other) return { error: `--record-build and ${other} cannot both be given` };
@@ -1361,7 +1369,37 @@ function confinedGit(bin, repo) {
   Object.assign(env, { GIT_DIR: dir, GIT_COMMON_DIR: dir, GIT_WORK_TREE: repo.root, GIT_INDEX_FILE: path.join(repo.gitDir, 'index'),
     GIT_OBJECT_DIRECTORY: path.join(repo.commonDir, 'objects'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull, GIT_ATTR_NOSYSTEM: '1' });
   const git = (...a) => spawnSync(bin, ['--no-optional-locks', ...a], { cwd: repo.root, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  return { git, done: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  const gitAsync = (abortSignal, ...a) => new Promise((resolve) => {
+    if (abortSignal?.aborted) { resolve({ aborted: true }); return; }
+    let child;
+    const out = [];
+    const err = [];
+    let settled = false;
+    const settle = (r) => {
+      if (settled) return;
+      settled = true;
+      abortSignal?.removeEventListener('abort', onAbort);
+      resolve(r);
+    };
+    const onAbort = () => {
+      try { if (child?.pid) process.kill(-child.pid, 'SIGKILL'); } catch { try { child?.kill('SIGKILL'); } catch {} }
+      settle({ aborted: true });
+    };
+    abortSignal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      child = spawn(bin, ['--no-optional-locks', ...a], { cwd: repo.root, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    } catch (error) {
+      settle({ error });
+      return;
+    }
+    child.stdout.on('data', (d) => out.push(d));
+    child.stderr.on('data', (d) => err.push(d));
+    child.on('error', (error) => settle({ error }));
+    child.on('close', (status, signal) => settle({
+      status, signal, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8'),
+    }));
+  });
+  return { git, gitAsync, done: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
 /** The guarded files of `repo` and its pinned submodules that changed, relative to `top`. */
@@ -1498,7 +1536,37 @@ function buildLogPath(home = os.homedir()) {
   return path.join(acs, 'build-log.jsonl');
 }
 
-function buildLogRecord({ family, model, effort, route, cwd, branch, briefHash, threadId = null, exitCode, completed, answerMissing, git }) {
+const BUILD_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+const signalExitCode = (sig) => {
+  const num = os.constants.signals[sig];
+  return Number.isInteger(num) ? 128 + num : 4;
+};
+
+function createPostflightGuard() {
+  const controller = new AbortController();
+  const guard = {
+    armed: false,
+    signal: null,
+    abortSignal: controller.signal,
+    onSignal(sig) {
+      guard.signal ??= sig;
+      if (!controller.signal.aborted) controller.abort();
+    },
+    arm() {
+      if (guard.armed) return;
+      guard.armed = true;
+      for (const s of BUILD_SIGNALS) process.on(s, guard.onSignal);
+    },
+    disarm() {
+      if (!guard.armed) return;
+      guard.armed = false;
+      for (const s of BUILD_SIGNALS) process.off(s, guard.onSignal);
+    },
+  };
+  return guard;
+}
+
+function buildLogRecord({ family, model, effort, route, cwd, branch, briefHash, threadId = null, exitCode = null, completed = null, outcome = null, answerMissing, git }) {
   return {
     ts: new Date().toISOString(),
     family,
@@ -1509,17 +1577,17 @@ function buildLogRecord({ family, model, effort, route, cwd, branch, briefHash, 
     branch: branch ?? null,
     briefHash,
     ...(threadId && { threadId }),
-    exitCode,
-    completed: Boolean(completed),
-    answerMissing: Boolean(answerMissing),
+    exitCode: exitCode ?? null,
+    completed: typeof completed === 'boolean' ? completed : null,
+    ...(outcome && { outcome }),
+    ...(answerMissing !== undefined && { answerMissing: Boolean(answerMissing) }),
     git,
   };
 }
 
-function appendBuildLog(record, { warn = true } = {}) {
-  const file = buildLogPath();
+function appendBuildLog(record, { warn = true, file = buildLogPath(), createDir = true } = {}) {
   try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (createDir) fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.appendFileSync(file, `${JSON.stringify(record)}\n`);
     return { ok: true, file };
   } catch (e) {
@@ -1596,16 +1664,21 @@ function pinSubmodules(bin, repo, git) {
  * submodules included) has changes, one not checked out before whose folder listing changed, and any submodule that
  * was not or cannot be read. { error } when the gitlinks themselves cannot be read.
  */
-function submoduleStatus(bin, subs, git, root, prefix = '') {
+async function submoduleStatus(bin, subs, git, root, prefix = '', interrupt = null) {
   const lines = [];
-  const index = git('ls-files', '--stage', '-z');
+  const index = await git('ls-files', '--stage', '-z');
+  if (index.aborted) return { aborted: true };
   if (index.error || index.status !== 0) return { error: `git ls-files failed in ${prefix || 'the work tree'}` };
-  const hasHead = git('rev-parse', '--verify', '-q', 'HEAD^{commit}').status === 0;
-  const head = hasHead ? git('ls-tree', '-r', '-z', 'HEAD') : null;
+  const headCheck = await git('rev-parse', '--verify', '-q', 'HEAD^{commit}');
+  if (headCheck.aborted) return { aborted: true };
+  const hasHead = headCheck.status === 0;
+  const head = hasHead ? await git('ls-tree', '-r', '-z', 'HEAD') : null;
+  if (head?.aborted) return { aborted: true };
   if (head && (head.error || head.status !== 0)) return { error: `git ls-tree failed in ${prefix || 'the work tree'}` };
   const staged = gitlinks(index.stdout);
   const committed = gitlinks(head ? head.stdout : '');
   for (const p of new Set([...committed.keys(), ...staged.keys()])) {
+    if (interrupt?.signal) return { aborted: true };
     const x = !staged.has(p) ? 'D' : !committed.has(p) ? 'A' : staged.get(p) !== committed.get(p) ? 'M' : ' ';
     let y = ' ';
     const nested = [];
@@ -1618,9 +1691,13 @@ function submoduleStatus(bin, subs, git, root, prefix = '') {
       if (c.error) y = 'M';
       else {
         try {
-          const now = c.git('rev-parse', '--verify', '-q', 'HEAD^{commit}');
-          const st = c.git('status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all');
-          const inner = pinned.subs ? submoduleStatus(bin, pinned.subs, c.git, pinned.repo.root, `${prefix}${p}/`) : { error: 'not listed' };
+          const subGit = (...a) => c.gitAsync(interrupt?.abortSignal, ...a);
+          const now = await subGit('rev-parse', '--verify', '-q', 'HEAD^{commit}');
+          if (now.aborted) return { aborted: true };
+          const st = await subGit('status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all');
+          if (st.aborted) return { aborted: true };
+          const inner = pinned.subs ? await submoduleStatus(bin, pinned.subs, subGit, pinned.repo.root, `${prefix}${p}/`, interrupt) : { error: 'not listed' };
+          if (inner.aborted) return { aborted: true };
           if (inner.error) y = 'M';
           else nested.push(...inner.lines);
           if (now.status !== 0 || now.stdout.trim() !== staged.get(p) || st.status !== 0 || st.stdout || nested.length) y = 'M';
@@ -1641,13 +1718,16 @@ function submoduleStatus(bin, subs, git, root, prefix = '') {
  * hook or filter it wrote is read. Git cannot say whether the builder ran its checks. Each list stops at
  * BUILD_GIT_LIST_MAX, and `truncated` says one did.
  */
-function buildGitReport(start) {
+async function buildGitReport(start, interrupt = null) {
+  const interrupted = (branch) => ({ git: { error: `git report interrupted by ${interrupt?.signal || 'signal'}` }, branch });
+  if (interrupt?.signal) return interrupted(null);
   if (!start || start.error) return { git: { error: start?.error ?? 'the work tree was not read before the build' }, branch: null };
   const c = confinedGit(start.bin, start.repo);
   if (c.error) return { git: { error: c.error }, branch: null };
   try {
-    const { git } = c;
-    const br = git('symbolic-ref', '-q', '--short', 'HEAD');
+    const git = (...a) => c.gitAsync(interrupt?.abortSignal, ...a);
+    const br = await git('symbolic-ref', '-q', '--short', 'HEAD');
+    if (br.aborted) return interrupted(null);
     const branch = br.status === 0 ? br.stdout.trim() || null : null;
     const fail = (what, r) => ({ git: { error: `git ${what} failed: ${(r.stderr || r.error?.message || '').trim().slice(0, 300) || `exit ${r.status}`}` }, branch });
     let truncated = false;
@@ -1656,23 +1736,27 @@ function buildGitReport(start) {
       truncated = true;
       return list.slice(0, BUILD_GIT_LIST_MAX);
     };
-    const head = git('rev-parse', '--verify', '-q', 'HEAD^{commit}');
+    const head = await git('rev-parse', '--verify', '-q', 'HEAD^{commit}');
+    if (head.aborted) return interrupted(branch);
     const after = head.status === 0 ? head.stdout.trim() : null;
     let commits = [];
     let files = [];
     if (after && after !== start.head) {
-      const log = git('log', '-z', `--max-count=${BUILD_GIT_LIST_MAX + 1}`, '--format=%H %s', ...(start.head ? [`${start.head}..${after}`] : [after]));
+      const log = await git('log', '-z', `--max-count=${BUILD_GIT_LIST_MAX + 1}`, '--format=%H %s', ...(start.head ? [`${start.head}..${after}`] : [after]));
+      if (log.aborted) return interrupted(branch);
       if (log.error || log.status !== 0) return fail('log', log);
       commits = cap(log.stdout.split('\0').filter(Boolean).map((e) => {
         const at = e.indexOf(' ');
         return { sha: e.slice(0, at), subject: e.slice(at + 1).slice(0, 200) };
       }));
       // An unborn branch before: every file in the new HEAD is the builder's.
-      const changed = start.head ? git('diff', '--name-only', '-z', '--no-renames', start.head, after) : git('ls-tree', '-r', '-z', '--name-only', after);
+      const changed = start.head ? await git('diff', '--name-only', '-z', '--no-renames', start.head, after) : await git('ls-tree', '-r', '-z', '--name-only', after);
+      if (changed.aborted) return interrupted(branch);
       if (changed.error || changed.status !== 0) return fail(start.head ? 'diff' : 'ls-tree', changed);
       files = cap(changed.stdout.split('\0').filter(Boolean));
     }
-    const st = git('status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all');
+    const st = await git('status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all');
+    if (st.aborted) return interrupted(branch);
     if (st.error || st.status !== 0) return fail('status', st);
     const uncommitted = [];
     const fields = st.stdout.split('\0');
@@ -1685,7 +1769,8 @@ function buildGitReport(start) {
     }
     // Status leaves submodules out (--ignore-submodules=all), so a change made only inside one is read here.
     if (!start.subs) return { git: { error: 'the submodules could not be listed before the build' }, branch };
-    const subs = submoduleStatus(start.bin, start.subs, git, start.repo.root);
+    const subs = await submoduleStatus(start.bin, start.subs, git, start.repo.root, '', interrupt);
+    if (subs.aborted) return interrupted(branch);
     if (subs.error) return { git: subs, branch };
     uncommitted.push(...subs.lines);
     return {
@@ -1697,9 +1782,9 @@ function buildGitReport(start) {
 }
 
 /** Run the CLI with stdin from /dev/null (or `input` on a pipe); a signal to ask-model goes on to the CLI. */
-function run(bin, argv, cwd, env, { nativeBuild = false, input } = {}) {
+function run(bin, argv, cwd, env, { nativeBuild = false, input, postflight = null } = {}) {
   return new Promise((done) => {
-    const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+    const signals = BUILD_SIGNALS;
     let child;
     let finished = false;
     let cancelledBy;
@@ -1714,6 +1799,8 @@ function run(bin, argv, cwd, env, { nativeBuild = false, input } = {}) {
     const finish = (r) => {
       if (finished) return;
       finished = true;
+      // Arm postflight handlers before removing run()'s so a signal never hits an unguarded gap.
+      if (postflight && !r.error) postflight.arm();
       for (const s of signals) process.off(s, forward);
       clearTimeout(escalation);
       if (cancelledBy) signalGroup('SIGKILL');
@@ -2277,7 +2364,7 @@ async function main(argv) {
     process.stderr.write(`ask-model: ${m.family} (${m.id}, effort ${m.effort || 'none'}, record-build)\n`);
     const gitStart = buildGitStart(cwd, o.headBefore);
     if (gitStart.error) { process.stderr.write(`ask-model: ${gitStart.error}\n`); return 4; }
-    const { git, branch } = buildGitReport(gitStart);
+    const { git, branch } = await buildGitReport(gitStart);
     if (git.error) { process.stderr.write(`ask-model: ${git.error}\n`); return 4; }
     let repoRoot = gitStart.repo.root;
     try { repoRoot = fs.realpathSync.native(repoRoot); } catch {}
@@ -2289,9 +2376,9 @@ async function main(argv) {
       cwd: repoRoot,
       branch,
       briefHash,
-      exitCode: 0,
-      completed: true,
-      answerMissing: false,
+      exitCode: null,
+      completed: o.outcome === undefined ? null : o.outcome === 'completed',
+      outcome: o.outcome ?? null,
       git,
     });
     const written = appendBuildLog(record, { warn: false });
@@ -2315,14 +2402,34 @@ async function main(argv) {
   let agyTmp = null;
   let codexTmp = null;
   let buildMeta = null;
-  const finish = (exit) => {
+  const postflight = o.build ? createPostflightGuard() : null;
+  const finish = async (exit) => {
     grokCall?.done();
-    if (agyTmp) fs.rmSync(agyTmp, { recursive: true, force: true });
-    if (codexTmp) fs.rmSync(codexTmp, { recursive: true, force: true });
+    if (agyTmp) { fs.rmSync(agyTmp, { recursive: true, force: true }); agyTmp = null; }
+    if (codexTmp) { fs.rmSync(codexTmp, { recursive: true, force: true }); codexTmp = null; }
+    let finalExit = exit;
     if (o.build && result.build) {
       let repoRoot = buildMeta?.repoRoot ?? cwd;
       try { repoRoot = fs.realpathSync.native(repoRoot); } catch {}
-      appendBuildLog(buildLogRecord({
+      const file = buildLogPath();
+      let dirError = null;
+      try {
+        await fs.promises.mkdir(path.dirname(file), { recursive: true });
+      } catch (e) {
+        dirError = e.code || e.message;
+      }
+      // Give any signal queued during synchronous postflight work or mkdir a poll turn before building the log line.
+      if (postflight?.armed && !postflight.signal) await new Promise((r) => setTimeout(r, 0));
+      if (postflight?.signal) {
+        finalExit = signalExitCode(postflight.signal);
+        result.answer = null;
+        result.build = { ...result.build, completed: false };
+        delete result.build.answerMissing;
+        const note = `${vendor} builder postflight interrupted by ${postflight.signal}. Inspect the worktree before retrying because edits may remain.`;
+        if (!result.error) result.error = note;
+        else if (!result.error.includes('postflight interrupted by')) result.error = `${result.error} ${note}`;
+      }
+      const record = buildLogRecord({
         family: m.family,
         model: m.id,
         effort: m.effort || null,
@@ -2331,16 +2438,19 @@ async function main(argv) {
         branch: buildMeta?.branch ?? null,
         briefHash,
         threadId: result.threadId ?? null,
-        exitCode: exit,
+        exitCode: finalExit,
         completed: result.build.completed,
-        answerMissing: result.build.answerMissing,
+        answerMissing: Boolean(result.build.answerMissing),
         git: result.build.git,
-      }));
+      });
+      if (dirError) process.stderr.write(`ask-model: warning: could not append to build log ${file}: ${dirError}\n`);
+      else appendBuildLog(record, { file, createDir: false });
     }
     if (result.error) process.stderr.write(`ask-model: ${result.error}\n`);
     if (o.json) process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     else if (result.answer !== null) process.stdout.write(`${result.answer}\n`);
-    return exit;
+    postflight?.disarm();
+    return finalExit;
   };
 
   if (vendor === 'agy' && o.role === 'security') {
@@ -2486,7 +2596,7 @@ async function main(argv) {
   try { args = argvFor(vendor, { ...m, prompt, cwd, mode, mcpOff, schema, logFile, allowCommands: o.allowCommands ?? [], resultFile, resume: o.resume ?? null }); } catch (e) { result.error = `${e.message} — ${vendor} was not run`; return finish(4); }
   const gitStart = o.build ? buildGitStart(cwd) : null;
   const r = wall ? await run(SANDBOX_EXEC, agyWall(wall, [bin, ...args]), cwd, env)
-    : await run(bin, args, cwd, env, { nativeBuild: o.build, ...(vendor === 'claude' && { input: prompt }) });
+    : await run(bin, args, cwd, env, { nativeBuild: o.build, postflight, ...(vendor === 'claude' && { input: prompt }) });
   // A call grok refused for want of approval leaves only this line, and grok still exits 0.
   if (vendor === 'grok') {
     for (const line of String(r.stderr || '').split('\n')) if (/permission required:/.test(line)) process.stderr.write(`ask-model: grok: ${line.trim()}\n`);
@@ -2503,8 +2613,17 @@ async function main(argv) {
     fs.rmSync(codexTmp, { recursive: true, force: true });
     codexTmp = null;
     if (r.error) { result.error = `codex could not start: ${r.error.message}`; return finish(r.error.code === 'ENOENT' ? 3 : 4); }
-    const { git, branch } = buildGitReport(gitStart);
+    const { git, branch } = await buildGitReport(gitStart, postflight);
     buildMeta = { repoRoot: gitStart?.repo?.root ?? cwd, branch };
+    if (postflight?.signal) {
+      result.build = { execution: 'native', completed: false, git };
+      result.error = [
+        r.cancelledBy && `codex builder cancelled by ${r.cancelledBy}`,
+        `codex builder postflight interrupted by ${postflight.signal}`,
+        'Inspect the worktree before retrying because edits may remain.',
+      ].filter(Boolean).join('. ');
+      return finish(signalExitCode(postflight.signal));
+    }
     // A resume that reports another thread, or none, may have run as a fresh session.
     const why = r.cancelledBy ? `codex builder cancelled by ${r.cancelledBy}`
       : r.signal ? `codex builder was stopped by ${r.signal}`
@@ -2529,9 +2648,19 @@ async function main(argv) {
     const inspect = 'Inspect the worktree before retrying because edits may remain.';
     fs.rmSync(agyTmp, { recursive: true, force: true });
     agyTmp = null;
-    const report = r.error ? null : buildGitReport(gitStart);
+    const report = r.error ? null : await buildGitReport(gitStart, postflight);
     const git = report?.git ?? null;
     buildMeta = { repoRoot: gitStart?.repo?.root ?? cwd, branch: report?.branch ?? null };
+    if (postflight?.signal && git) {
+      result.build = { execution: 'native', completed: false, git };
+      result.error = [
+        r.cancelledBy && `agy builder cancelled by ${r.cancelledBy}`,
+        `agy builder postflight interrupted by ${postflight.signal}`,
+        signIn,
+        inspect,
+      ].filter(Boolean).join('. ');
+      return finish(signalExitCode(postflight.signal));
+    }
     if (r.cancelledBy) {
       if (git) result.build = { execution: 'native', completed: false, git };
       result.error = [`agy builder cancelled by ${r.cancelledBy}`, signIn, inspect].filter(Boolean).join('. ');
