@@ -136,12 +136,23 @@ if (kind === 'agy-error') {
   console.error(diagnostic);
   process.exit(3);
 }
-// AGY_ERROR lines whose short_error is not a bare status code, or that are not agy's JSON line.
-if (kind === 'agy-error-text') {
-  console.error('AGY_ERROR: {"short_error":"quota for ' + diagnostic + '"}');
-  console.error('AGY_ERROR ' + diagnostic);
-  console.error('AGY_ERROR: {"short_error":' + JSON.stringify('X'.repeat(65)) + '}');
-  console.error('AGY_ERROR: not json ' + diagnostic);
+// agy's quota error as the review gate's eval tests record it: free text in short_error, the code in its own fields.
+if (kind === 'agy-error-quota') {
+  console.error('error: Individual quota reached. ' + diagnostic);
+  console.error('AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached. ' + diagnostic + '","status":"RESOURCE_EXHAUSTED","error_code":429}');
+  process.exit(3);
+}
+// One AGY_ERROR line per kind with no bare status code to show, or one that is not agy's JSON line.
+if (kind.startsWith('agy-error-bad-')) {
+  console.error([
+    'AGY_ERROR: {"short_error":"quota for ' + diagnostic + '","status":"' + diagnostic + '","error_code":"429 ' + diagnostic + '"}',
+    'AGY_ERROR: {"status":"unavailable ' + diagnostic + '","error_code":4290000000}',
+    'AGY_ERROR: {"short_error":' + JSON.stringify('X'.repeat(65)) + ',"status":' + JSON.stringify('Y'.repeat(65)) + '}',
+    'AGY_ERROR UNAVAILABLE ' + diagnostic,
+    'AGY_ERROR: not json ' + diagnostic,
+    'model said: AGY_ERROR: {"status":"PERMISSION_DENIED"}',
+  ][Number(kind.slice('agy-error-bad-'.length))]);
+  console.error(diagnostic);
   process.exit(3);
 }
 if (kind === 'agy-error-status') {
@@ -866,7 +877,8 @@ test('a failed agy build names the status code on agy\'s own AGY_ERROR line and 
   for (const [kind, said] of [
     ['agy-error', `agy builder failed (exit 3): AGY_ERROR UNAVAILABLE. ${inspect}`],
     ['agy-error-status', `agy builder did not report a successful result: AGY_ERROR RESOURCE_EXHAUSTED. ${inspect}`],
-    ['agy-error-text', `agy builder failed (exit 3). ${inspect}`],
+    ['agy-error-quota', `agy builder failed (exit 3): AGY_ERROR RESOURCE_EXHAUSTED (code 429). ${inspect}`],
+    ...[0, 1, 2, 3, 4, 5].map((i) => [`agy-error-bad-${i}`, `agy builder failed (exit 3). ${inspect}`]),
     ['nonzero', `agy builder failed (exit 7). ${inspect}`],
   ]) {
     f.fakeAgy(kind);
@@ -878,7 +890,7 @@ test('a failed agy build names the status code on agy\'s own AGY_ERROR line and 
     assert.ok(!Object.hasOwn(doc, 'timedOut'), kind);
     assertBuild(doc.build, { completed: false }, kind);
     assert.doesNotMatch(r.stderr + r.stdout, new RegExp(diagnostic, 'i'), kind);
-    assert.doesNotMatch(r.stderr + r.stdout, /PERMISSION_DENIED|quota for|XXXXX/, kind);
+    assert.doesNotMatch(r.stderr + r.stdout, /PERMISSION_DENIED|quota|XXXXX|YYYYY|4290000000/, kind);
   }
   f.fakeAgy('agy-error');
   const plain = f.ask([], { json: false });
