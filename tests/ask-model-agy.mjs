@@ -234,7 +234,7 @@ else {
   const st = ask(['--family', 'neon', '--json'], { env: { STUB_MODE: 'status-error' } });
   ok('status other than SUCCESS → exit 4 naming it', st.code === 4 && /agy failed \(exit 1, status ERROR\)|agy reported status "ERROR"/.test(st.j?.error ?? ''), show(st));
   const dl = ask(['--family', 'neon', '--json'], { env: { STUB_MODE: 'deadline' } });
-  ok('the print timeout (agy exit 3) → exit 4, never 3 (3 means not installed)', dl.code === 4 && /DEADLINE_EXCEEDED/.test(dl.j?.error ?? ''), show(dl));
+  ok('an AGY_ERROR exit 3 that is not the print timeout → exit 4, never 3 (3 means not installed)', dl.code === 4 && /DEADLINE_EXCEEDED/.test(dl.j?.error ?? ''), show(dl));
   const nr = ask(['--family', 'neon', '--json'], { env: { STUB_MODE: 'no-result' } });
   ok('no result event → exit 4', nr.code === 4 && /agy failed/.test(nr.j?.error ?? ''), show(nr));
   const de = ask(['--family', 'neon', '--json'], { env: { STUB_MODE: 'denied-empty' } });
