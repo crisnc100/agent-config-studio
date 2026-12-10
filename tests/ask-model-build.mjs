@@ -850,7 +850,7 @@ test('an agy build stopped by its print timeout says so in plain words and in --
   const other = f.ask([]);
   assert.equal(other.status, 4, other.stderr);
   const doc = JSON.parse(other.stdout);
-  assert.match(doc.error, /^agy builder failed \(exit 3\)\. Inspect the worktree/);
+  assert.match(doc.error, /^agy builder failed \(exit 3\): AGY_ERROR DEADLINE_EXCEEDED\. Inspect the worktree/);
   assert.ok(!Object.hasOwn(doc, 'timedOut'));
   f.fakeAgy('nonzero');
   const seven = JSON.parse(f.ask([]).stdout);
