@@ -63,6 +63,20 @@ const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
 const cid = 'c0ffee';
 out({ event: 'init', conversation_id: cid, init: { model: mode === 'other-model' ? 'gemini-other' : model, cwd: process.cwd(), tools: ['view_file'], permission_mode: 'default' } });
 if (mode === 'deadline') { process.stderr.write('AGY_ERROR DEADLINE_EXCEEDED\\n'); process.exit(3); }
+// agy 1.5.14's own print-timeout output: the stderr line its printmode writes, or a result event with finished_reason.
+if (mode === 'print-timeout') {
+  process.stderr.write('[agy] print timeout after ' + val('--print-timeout') + ' with turn in progress; returning partial output\\nAGY_ERROR: {"short_error":"print timeout"}\\n');
+  process.exit(3);
+}
+if (mode === 'print-timeout-result') {
+  out({ event: 'result', result: { conversation_id: cid, status: 'ERROR', response: 'partial', finished_reason: 'print_timeout' } });
+  process.exit(3);
+}
+if (mode === 'timeout-text') {
+  out({ event: 'result', result: { conversation_id: cid, status: 'ERROR', response: '[agy] print timeout after 1800s', finished_reason: 'error' } });
+  process.stderr.write('model said: [agy] print timeout after 1800s\\n');
+  process.exit(3);
+}
 if (mode === 'no-result') process.exit(0);
 if (mode === 'denied-empty') {
   out({ event: 'step_update', step_update: { conversation_id: cid, step_index: 2, state: 'ERROR', step_type: 'tool', tool_name: 'write_file',
@@ -240,6 +254,60 @@ else {
 {
   const none = ask(['--family', 'neon'], { pathDirs: SYSTEM });
   ok('agy not on PATH → exit 3', none.code === 3 && /the agy CLI is not on PATH/.test(none.err), show(none));
+}
+
+console.log('\nask-model agy: the print timeout, set per call');
+{
+  const timeout = (r) => r.argv?.[r.argv.indexOf('--print-timeout') + 1];
+  if (!WALLED) skip('the print timeout agy is given');
+  else {
+    const def = ask(['--family', 'neon']);
+    ok('no flag or env → 1800s, as before', def.code === 0 && timeout(def) === '1800s', show(def));
+    const flag = ask(['--family', 'neon', '--timeout-min', '45']);
+    ok('--timeout-min 45 → --print-timeout 2700s', flag.code === 0 && timeout(flag) === '2700s', show(flag));
+    const env = ask(['--family', 'neon'], { env: { ASK_MODEL_AGY_TIMEOUT_MIN: '5' } });
+    ok('ASK_MODEL_AGY_TIMEOUT_MIN=5 → --print-timeout 300s', env.code === 0 && timeout(env) === '300s', show(env));
+    const both = ask(['--family', 'neon', '--timeout-min', '90'], { env: { ASK_MODEL_AGY_TIMEOUT_MIN: '5' } });
+    ok('the flag wins over the env', both.code === 0 && timeout(both) === '5400s', show(both));
+    const empty = ask(['--family', 'neon'], { env: { ASK_MODEL_AGY_TIMEOUT_MIN: '' } });
+    ok('an empty env counts as unset → 1800s', empty.code === 0 && timeout(empty) === '1800s', show(empty));
+  }
+  for (const v of ['0', '-5', '1.5', '30m', 'abc', ' 30', '1e3', '999999999999']) {
+    const r = ask(['--family', 'neon', '--timeout-min', v]);
+    ok(`--timeout-min ${J(v)} → exit 64, agy not run`, r.code === 64 && /--timeout-min/.test(r.err) && r.calls.length === 0, show(r));
+    const e = ask(['--family', 'neon'], { env: { ASK_MODEL_AGY_TIMEOUT_MIN: v } });
+    ok(`ASK_MODEL_AGY_TIMEOUT_MIN=${J(v)} → exit 64 naming it, agy not run`, e.code === 64 && /ASK_MODEL_AGY_TIMEOUT_MIN/.test(e.err) && e.calls.length === 0, show(e));
+  }
+  const twice = ask(['--family', 'neon', '--timeout-min', '5', '--timeout-min', '6']);
+  ok('--timeout-min twice → exit 64', twice.code === 64 && /--timeout-min given twice/.test(twice.err) && twice.calls.length === 0, show(twice));
+  const notAgy = ask(['--family', 'fable', '--timeout-min', '45']);
+  ok('--timeout-min with a family agy does not run → exit 64, nothing run', notAgy.code === 64
+    && /--timeout-min sets agy's print timeout; fable resolves to/.test(notAgy.err) && notAgy.calls.length === 0, show(notAgy));
+}
+
+console.log('\nask-model agy: a call the print timeout stopped says so');
+if (!WALLED) skip('what agy reports at its print timeout');
+else {
+  const line = ask(['--family', 'neon', '--json'], { env: { STUB_MODE: 'print-timeout' } });
+  ok('agy\'s "[agy] print timeout after" line → exit 4, the limit named in plain words, timedOut in --json', line.code === 4
+    && line.j?.error === 'agy stopped at its 30-minute limit (--timeout-min to raise it)' && line.j?.timedOut === true && line.j?.answer === null, show(line));
+  ok('…and on stderr', line.err.includes('ask-model: agy stopped at its 30-minute limit (--timeout-min to raise it)\n'), line.err);
+  const result = ask(['--family', 'neon', '--json', '--timeout-min', '45'], { env: { STUB_MODE: 'print-timeout-result' } });
+  ok('a result with finished_reason print_timeout → the same, naming the limit it was given', result.code === 4
+    && result.j?.error === 'agy stopped at its 45-minute limit (--timeout-min to raise it)' && result.j?.timedOut === true, show(result));
+  const env = ask(['--family', 'neon'], { env: { STUB_MODE: 'print-timeout', ASK_MODEL_AGY_TIMEOUT_MIN: '7' } });
+  ok('without --json: the limit from the env on stderr', env.code === 4 && env.err.includes('agy stopped at its 7-minute limit') && env.out === '', show(env));
+  const dl = ask(['--family', 'neon', '--json'], { env: { STUB_MODE: 'deadline' } });
+  ok('another exit 3 keeps agy\'s own error, with no timedOut', dl.code === 4 && /^agy failed \(exit 3\): AGY_ERROR DEADLINE_EXCEEDED/.test(dl.j?.error ?? '')
+    && !Object.hasOwn(dl.j ?? {}, 'timedOut') && !/limit/.test(dl.err), show(dl));
+  const text = ask(['--family', 'neon', '--json'], { env: { STUB_MODE: 'timeout-text' } });
+  ok('the marker text inside a response or mid-line on stderr is not the timeout', text.code === 4 && /^agy failed \(exit 3, status ERROR\)/.test(text.j?.error ?? '')
+    && !Object.hasOwn(text.j ?? {}, 'timedOut'), show(text));
+  const st = ask(['--family', 'neon', '--json'], { env: { STUB_MODE: 'status-error' } });
+  ok('a failed status keeps its old message, with no timedOut', st.code === 4 && /agy failed \(exit 1, status ERROR\)/.test(st.j?.error ?? '')
+    && !Object.hasOwn(st.j ?? {}, 'timedOut'), show(st));
+  const fine = ask(['--family', 'neon', '--json']);
+  ok('an answered call carries no timedOut', fine.code === 0 && !Object.hasOwn(fine.j ?? {}, 'timedOut'), show(fine));
 }
 
 console.log('\nask-model agy: modes it refuses, nothing run');
