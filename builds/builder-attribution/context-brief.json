@@ -1,0 +1,14 @@
+{
+  "mode": "pr",
+  "purpose": "Every real build records which builder made it, so real builds become eval data for the builder-intent eval (operator decision 2026-12-09).",
+  "mechanism": "tools/ask-model.mjs: every --build (codex or agy) that started its child appends one JSON line to build-log.jsonl, in the folder the review log resolves to (rule copied from review.mjs logPath): ts, family, model, effort, route, cwd (repo top level), branch, briefHash (sha256 of the prompt file), threadId when known, exitCode, completed, answerMissing, git (the build.git report). A write failure warns on stderr and changes neither exit code nor stdout. A SIGINT/SIGTERM/SIGHUP after the child closes, during the git report or log write, still appends one line with completed false and exitCode 128+signal, then exits with that status; buildGitReport and submoduleStatus are async confined git for this. --record-build --family <f> --cwd <worktree> --head-before <sha> --prompt-file <brief> [--effort <e>] [--outcome completed|failed|interrupted] records a native-subagent build with route native-subagent, runs no model, is refused under ACS_BUILDER; without --outcome, completed and exitCode are null. packs/review-gate/runtime/review.mjs: review, fix-check and slice records carry author, the resolved REVIEW_AUTHOR (trimmed, lowercased, empty when unset), via resolvedAuthor(); no decision changes. Build skill (both copies): capture HEAD_BEFORE before a native subagent phase and run ask-model --record-build with --outcome after it.",
+  "decisions": "The log-folder rule is copied rather than imported so ask-model does not depend on review.mjs. The recorder never claims an outcome it was not told. --record-build locates the repo with unconfined git after the build (filed LOW). Builder attribution feeds evals; nothing gates on it.",
+  "readers": "RUNBOOK.md and docs/neon-builder.md → maintainers and people driving builders; code comments → next maintainer; SKILL.md files untouchable for the writer.",
+  "base": "main",
+  "docMap": [
+    {"behavior": "ask-model --build appends a build-log line; interrupt-safe", "docs": ["RUNBOOK.md", "docs/neon-builder.md"]},
+    {"behavior": "ask-model --record-build for native subagent builds", "docs": ["RUNBOOK.md", "packs/build/skills/claude/build/SKILL.md", "packs/build/skills/codex/build/SKILL.md"]},
+    {"behavior": "review records carry author", "docs": ["RUNBOOK.md"]}
+  ],
+  "untouchable": ["tests/**", "packs/*/tests/**", "builds/builder-attribution/plan.md"]
+}
