@@ -1,0 +1,12 @@
+{
+  "mode": "pr",
+  "purpose": "Antigravity (agy) calls are no longer cut off at a hidden 30 minutes: the limit can be raised per call, and a timeout is named in plain words.",
+  "mechanism": "tools/ask-model.mjs: --timeout-min <N> (flag) or ASK_MODEL_AGY_TIMEOUT_MIN (env; empty counts as unset; flag wins) sets agy's --print-timeout to N*60 seconds; with neither it stays 1800s. N must be a whole number from 1 to 153722867 (Go's duration limit); otherwise exit 64, as for a repeated flag, a family agy doesn't run, or with --record-build. An invalid env value is ignored on codex/claude/grok calls. A print timeout is recognized only from agy's own markers on a failed call: a stderr line starting '[agy] print timeout after' or finished_reason 'print_timeout' on the result event. Then ask-model exits 4 with 'agy stopped at its N-minute limit (--timeout-min to raise it)' (or 'agy builder stopped…' for --build, followed by the Inspect-the-worktree sentence), in stderr and the --json error, and --json gets timedOut: true. Other agy failures (e.g. an AGY_ERROR exit 3 such as DEADLINE_EXCEEDED) keep their messages and have no timedOut key. review.mjs keeps its own 30-minute agy limit for reviews.",
+  "decisions": "Exit 3 alone is not treated as a timeout because agy also exits 3 for model errors. The 30-minute default is unchanged. build-log.jsonl does not carry timedOut (its record keys are fixed by a test).",
+  "readers": "RUNBOOK.md, docs/neon-builder.md and README.md → people driving builders and maintainers; code comments → the next maintainer; SKILL.md files untouchable for the writer.",
+  "base": "main",
+  "docMap": [
+    {"behavior": "ask-model --timeout-min / ASK_MODEL_AGY_TIMEOUT_MIN for agy, and the timeout message", "docs": ["RUNBOOK.md", "docs/neon-builder.md", "README.md", "packs/build/skills/claude/build/SKILL.md", "packs/build/skills/codex/build/SKILL.md"]}
+  ],
+  "untouchable": ["tests/**", "packs/*/tests/**", "builds/agy-timeout/plan.md"]
+}

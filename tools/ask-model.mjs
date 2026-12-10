@@ -36,6 +36,10 @@
  * While agy's plaintext token file exists a call refuses before it starts (agyTokenLeft), and a call that leaves it
  * behind fails after it ends (agyAfterCall).
  *
+ * Every agy call, read-only or --build, ends at agy's print timeout: --timeout-min <N>, else ASK_MODEL_AGY_TIMEOUT_MIN,
+ * else 30 minutes (any other value, or --timeout-min for a family agy does not run, exits 64). A call agy stopped there
+ * exits 4 saying so, and --json carries `timedOut: true`.
+ *
  * --investigate adds a shell (claude's Bash; grok's run_terminal_cmd, with
  * shell commands allowed; codex's read-only sandbox already runs commands) and
  * compares the git work tree before and after the call. Anything that changed
@@ -114,15 +118,16 @@ const BUILD_PREAMBLE = 'You are the implementer for this task. Do not invoke oth
 const BUILDER_ENV = 'ACS_BUILDER';
 const BUILDER_REFUSAL = 'you are running as a builder (ACS_BUILDER is set), and builders do not ask other models or run reviews: '
   + 'the orchestrator does that after you finish. Finish your task, commit your work, and report what you changed and checked.';
-const USAGE = 'usage: ask-model (--role <role> [--second] | --family <family> [--effort-from <role>[,<role>…]]) [--effort <e>] --prompt-file <path> [--schema <file.json>] [--investigate | --no-tools | --min-tools | --x-search | --build [--allow-command <command>]… [--resume <thread-id>] | --record-build --head-before <sha> [--outcome completed|failed|interrupted]] [--json] [--cwd <dir>]'
+const USAGE = 'usage: ask-model (--role <role> [--second] | --family <family> [--effort-from <role>[,<role>…]]) [--effort <e>] --prompt-file <path> [--schema <file.json>] [--investigate | --no-tools | --min-tools | --x-search | --build [--allow-command <command>]… [--resume <thread-id>] | --record-build --head-before <sha> [--outcome completed|failed|interrupted]] [--timeout-min <N>] [--json] [--cwd <dir>]'
   + '\n  --x-search: grok only; leaves x_keyword_search, x_semantic_search, x_user_search and x_thread_fetch; open_page and open_page_with_find '
   + 'cannot be disallowed by name; each run is checked afterwards against grok\'s session record'
   + '\n  --build: uses the tested agy version with normal Antigravity permissions, or codex under its workspace-write sandbox; requires --family or --role builder and an explicit canonical Git worktree root in --cwd'
   + '\n  --allow-command: an agy --build only, up to 16 times; gives agy a session allow rule for that one command string (letters, digits, spaces and _ - . / : = @ , + " \' only)'
+  + '\n  --timeout-min: an agy call only; agy\'s print timeout in whole minutes (default 30, or ASK_MODEL_AGY_TIMEOUT_MIN)'
   + '\n  --resume: a codex --build only; continues the thread id an earlier codex build reported as threadId'
   + '\n  --record-build: records a build that did not run through ask-model (route "native-subagent") to build-log.jsonl without running any model; requires --family, --cwd, --head-before <sha> and --prompt-file'
   + '\n  --outcome: a --record-build only; completed, failed or interrupted (without it, completed and exitCode are null and answerMissing is omitted)';
-const VALUE_FLAGS = { '--role': 'role', '--family': 'family', '--effort': 'effort', '--effort-from': 'effortFrom', '--prompt-file': 'promptFile', '--schema': 'schemaFile', '--cwd': 'cwd', '--resume': 'resume', '--head-before': 'headBefore', '--outcome': 'outcome' };
+const VALUE_FLAGS = { '--role': 'role', '--family': 'family', '--effort': 'effort', '--effort-from': 'effortFrom', '--prompt-file': 'promptFile', '--schema': 'schemaFile', '--cwd': 'cwd', '--resume': 'resume', '--head-before': 'headBefore', '--outcome': 'outcome', '--timeout-min': 'timeoutMin' };
 const RECORD_OUTCOMES = new Set(['completed', 'failed', 'interrupted']);
 // --allow-command strings become agy rules, command(<string>), for one build. The live probes saw such a rule let through
 // the one command written in it; whether agy matches a rule exactly or as a prefix is unverified. So the set leaves out
@@ -229,8 +234,17 @@ const AGY_VERSION = '1.5.14';
 // plugins and agents (agents.json, and custom agents in agents/, whose frontmatter can name hooks and plugins). Any of these names, in any of these folders, from the cwd up to the filesystem root, refuses.
 // The review runtime carries the same literal; tests/vendor-prefixes.mjs keeps them identical.
 const AGY_WORKSPACE = { dirs: ['.agents', '.agent', '_agents', '_agent'], names: ['hooks.json', 'mcp_config.json', 'plugins.json', 'agents.json', 'plugins', 'agents'] };
-// A bound on the turn: agy exits 3 with DEADLINE_EXCEEDED past it, which ask-model reads as a failed call.
-const AGY_PRINT_TIMEOUT = '1800s';
+// A bound on the turn, in minutes (--timeout-min, else ASK_MODEL_AGY_TIMEOUT_MIN, else this). agy reads it as a Go
+// duration, which holds at most about 292 years, hence the cap.
+const AGY_TIMEOUT_MIN = 30;
+const AGY_TIMEOUT_MIN_MAX = 153_722_867;
+const AGY_TIMEOUT_ENV = 'ASK_MODEL_AGY_TIMEOUT_MIN';
+/** The whole, positive number of minutes `value` names, or null. */
+const agyTimeoutMin = (value) => (/^[1-9][0-9]{0,8}$/.test(value) && Number(value) <= AGY_TIMEOUT_MIN_MAX ? Number(value) : null);
+// How agy 1.5.14 reports its print timeout (its changelog, 1.4.11 and 1.5.0): a stderr line from its print mode, and
+// finished_reason "print_timeout" on the result event. Its exit code, 3, is shared with every model or agent error
+// (AGY_ERROR, DEADLINE_EXCEEDED from the API included), so it alone does not tell a timeout.
+const AGY_PRINT_TIMED_OUT = /^\[agy\] print timeout after /m;
 // cmux writes its own hooks into ~/.gemini/config/hooks.json, every one this exact command with only the socket path
 // and the event name filled in; under CMUX_ANTIGRAVITY_HOOKS_DISABLED=1 it reads stdin, prints {} and does nothing
 // else. A hook is let through only when its whole command is this template (agyCmuxHook): a marker alone, or the
@@ -617,7 +631,7 @@ const VENDORS = ['claude', 'codex', 'grok', 'agy'];
 const unwired = (vendor) => `ask-model has no ${vendor} CLI wiring (it runs ${VENDORS.join(', ')})`;
 
 /** The argv for one call. `mcpOff` is codex's overrides that switch its MCP servers off (codexMcpOff). */
-function argvFor(vendor, { id, effort, prompt, cwd, mode, mcpOff = [], schema = null, logFile = null, allowCommands = [], resultFile = null, resume = null }) {
+function argvFor(vendor, { id, effort, prompt, cwd, mode, mcpOff = [], schema = null, logFile = null, allowCommands = [], resultFile = null, resume = null, timeoutMin = AGY_TIMEOUT_MIN }) {
   if (allowCommands.length && (vendor !== 'agy' || mode !== 'build')) throw new Error('--allow-command is only for an agy --build');
   // The structured-output flags review.mjs passes: the schema's JSON for claude and grok, its file for codex.
   const json = schema ? ['--json-schema', JSON.stringify(schema.doc)] : [];
@@ -655,7 +669,7 @@ function argvFor(vendor, { id, effort, prompt, cwd, mode, mcpOff = [], schema = 
     // stream-json for its init event (the model agy was asked for) and each tool step (a denied one ends ERROR);
     // --disable-slash-commands so a prompt starting with / is text; --log-file so the call's own log is kept.
     return ['-p', prompt, '--model', id, ...(effort ? ['--effort', effort] : []), '--output-format', 'stream-json',
-      '--print-timeout', AGY_PRINT_TIMEOUT, '--disable-slash-commands',
+      '--print-timeout', `${timeoutMin * 60}s`, '--disable-slash-commands',
       ...(mode === 'build' ? ['--mode', 'accept-edits', ...allow] : ['--settings', JSON.stringify(AGY_SETTINGS)]),
       '--log-file', logFile, ...json];
   }
@@ -1179,6 +1193,10 @@ function parse(argv) {
     if (!o.build) return { error: '--resume is only for --build' };
     if (!THREAD_ID_RE.test(o.resume)) return { error: `--resume takes a codex thread id (a lowercase UUID), not ${JSON.stringify(o.resume)}` };
   }
+  if (o.timeoutMin !== undefined) {
+    if (agyTimeoutMin(o.timeoutMin) === null) return { error: `--timeout-min takes a whole number of minutes, 1 to ${AGY_TIMEOUT_MIN_MAX}, not ${JSON.stringify(o.timeoutMin)}` };
+    o.timeoutMin = agyTimeoutMin(o.timeoutMin);
+  }
   if (o.headBefore !== undefined && !o.recordBuild) return { error: '--head-before is only for --record-build' };
   if (o.outcome !== undefined && !o.recordBuild) return { error: '--outcome is only for --record-build' };
   if (o.recordBuild) {
@@ -1190,7 +1208,7 @@ function parse(argv) {
       return { error: `--outcome takes completed, failed or interrupted, not ${JSON.stringify(o.outcome)}` };
     }
     const other = o.build ? '--build' : o.investigate ? '--investigate' : o.noTools ? '--no-tools' : o.minTools ? '--min-tools'
-      : o.xSearch ? '--x-search' : o.schemaFile !== undefined ? '--schema' : null;
+      : o.xSearch ? '--x-search' : o.schemaFile !== undefined ? '--schema' : o.timeoutMin !== undefined ? '--timeout-min' : null;
     if (other) return { error: `--record-build and ${other} cannot both be given` };
   }
   if (o.build) {
@@ -2136,7 +2154,7 @@ function agyBuildActions(steps, complete, refused = new Map()) {
  * (status SUCCESS, exit 0); it shows as a tool step that ended ERROR on a deny rule, and with no answer beside it the
  * call failed. A build fails on any refused action, answer or not (agyBuildDenials).
  */
-function readAgy(id, r, family, build) {
+function readAgy(id, r, family, build, timeoutMin = AGY_TIMEOUT_MIN) {
   const events = [];
   let streamParsed = true;
   for (const line of String(r.stdout || '').split('\n')) {
@@ -2164,6 +2182,10 @@ function readAgy(id, r, family, build) {
     events[0]?.event === 'init' && events.at(-1)?.event === 'result' && events.slice(1, -1).every((event) =>
       event?.event === 'step_update' && isObject(event.step_update)), buildDenials.byStep) : {};
   const evidence = build ? { denied, notes, ...trace } : {};
+  const timedOut = results.some((x) => x?.finished_reason === 'print_timeout') || AGY_PRINT_TIMED_OUT.test(String(r.stderr || ''));
+  if (timedOut && (r.code !== 0 || !isObject(result) || result.status !== 'SUCCESS')) {
+    return { exit: 4, error: `agy${build ? ' builder' : ''} stopped at its ${timeoutMin}-minute limit (--timeout-min to raise it)`, timedOut: true, ...evidence };
+  }
   if (r.code !== 0 || !isObject(result)) {
     const why = build ? `agy builder failed (exit ${r.code})`
       : `agy failed (exit ${r.code}${result?.status ? `, status ${result.status}` : ''}): ${tail(r.stderr || r.stdout)}`;
@@ -2245,14 +2267,14 @@ function agySubagentDenials(steps, home = os.homedir(), who = 'the model', { inc
  * The answer from one CLI's output, or an exit code and why. With a schema, the structured answer: claude's
  * structured_output (else its result), grok's structuredOutput (else its text), codex's stdout, as JSON text.
  */
-function readAnswer(vendor, id, r, schema = null, { cwd, grokHome, family, xSearch = false, agyBuild = false } = {}) {
+function readAnswer(vendor, id, r, schema = null, { cwd, grokHome, family, xSearch = false, agyBuild = false, agyTimeoutMin = AGY_TIMEOUT_MIN } = {}) {
   if (!VENDORS.includes(vendor)) return { exit: 4, error: unwired(vendor) };
   if (r.error) return { exit: r.error.code === 'ENOENT' ? 3 : 4, error: `${vendor} could not start: ${r.error.message}` };
   if (r.signal) return { exit: 4, error: `${vendor} was stopped by ${r.signal}` };
   let answer;
   let extra = {};
   if (vendor === 'agy') {
-    const got = readAgy(id, r, family, agyBuild);
+    const got = readAgy(id, r, family, agyBuild, agyTimeoutMin);
     if (got.answer === undefined) return got;
     ({ answer, ...extra } = got);
   } else if (vendor === 'codex') {
@@ -2389,6 +2411,12 @@ async function main(argv) {
   if (o.build && vendor !== 'agy' && vendor !== 'codex') return usage(`--build runs the agy or codex builder; ${m.family} resolves to "${m.id}" (${vendor})`);
   if (o.allowCommands && vendor !== 'agy') {
     return usage(`--allow-command is only for an agy build; ${m.family} resolves to "${m.id}" (${vendor}), whose workspace-write sandbox governs commands`);
+  }
+  if (o.timeoutMin !== undefined && vendor !== 'agy') return usage(`--timeout-min sets agy's print timeout; ${m.family} resolves to "${m.id}" (${vendor})`);
+  let timeoutMin = o.timeoutMin ?? AGY_TIMEOUT_MIN;
+  if (vendor === 'agy' && o.timeoutMin === undefined && (process.env[AGY_TIMEOUT_ENV] ?? '') !== '') {
+    timeoutMin = agyTimeoutMin(process.env[AGY_TIMEOUT_ENV]);
+    if (timeoutMin === null) return usage(`${AGY_TIMEOUT_ENV} takes a whole number of minutes, 1 to ${AGY_TIMEOUT_MIN_MAX}, not ${JSON.stringify(process.env[AGY_TIMEOUT_ENV])}`);
   }
   if (o.resume !== undefined && vendor !== 'codex') return usage(`--resume continues a codex builder's thread; ${m.family} resolves to "${m.id}" (${vendor})`);
   if (o.xSearch && vendor !== 'grok') return usage(`--x-search uses grok's own X tools, so it needs a family grok runs; ${m.family} resolves to "${m.id}" (${vendor})`);
@@ -2593,7 +2621,7 @@ async function main(argv) {
   // A role name is a watch kind as it stands; a family names no job, so its line says ask.
   startWatch(o.role !== undefined && /^[a-z][a-z0-9-]{0,31}$/.test(o.role) ? o.role : 'ask');
   let args;
-  try { args = argvFor(vendor, { ...m, prompt, cwd, mode, mcpOff, schema, logFile, allowCommands: o.allowCommands ?? [], resultFile, resume: o.resume ?? null }); } catch (e) { result.error = `${e.message} — ${vendor} was not run`; return finish(4); }
+  try { args = argvFor(vendor, { ...m, prompt, cwd, mode, mcpOff, schema, logFile, allowCommands: o.allowCommands ?? [], resultFile, resume: o.resume ?? null, timeoutMin }); } catch (e) { result.error = `${e.message} — ${vendor} was not run`; return finish(4); }
   const gitStart = o.build ? buildGitStart(cwd) : null;
   const r = wall ? await run(SANDBOX_EXEC, agyWall(wall, [bin, ...args]), cwd, env)
     : await run(bin, args, cwd, env, { nativeBuild: o.build, postflight, ...(vendor === 'claude' && { input: prompt }) });
@@ -2666,7 +2694,8 @@ async function main(argv) {
       result.error = [`agy builder cancelled by ${r.cancelledBy}`, signIn, inspect].filter(Boolean).join('. ');
       return finish(4);
     }
-    const got = readAnswer(vendor, m.id, r, schema, { family: m.family, agyBuild: true });
+    const got = readAnswer(vendor, m.id, r, schema, { family: m.family, agyBuild: true, agyTimeoutMin: timeoutMin });
+    if (got.timedOut) result.timedOut = true;
     if (got.actions) {
       result.actions = got.actions;
       result.actionsTruncated = got.actionsTruncated;
@@ -2691,7 +2720,8 @@ async function main(argv) {
     process.stderr.write(`ask-model: agy does not report which model answered; ${m.id} was requested (unverified).\n`);
     return finish(0);
   }
-  const got = readAnswer(vendor, m.id, r, schema, { cwd, grokHome: grokCall?.grokHome, family: m.family, xSearch: mode === 'x-search' });
+  const got = readAnswer(vendor, m.id, r, schema, { cwd, grokHome: grokCall?.grokHome, family: m.family, xSearch: mode === 'x-search', agyTimeoutMin: timeoutMin });
+  if (got.timedOut) result.timedOut = true;
   const signIn = wall ? agyAfterCall(logFile) : null;
   if (signIn && got.answer !== undefined) {
     got.answer = undefined;

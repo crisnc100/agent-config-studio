@@ -115,6 +115,20 @@ if (kind === 'commit-empty') {
   git('add', 'source.txt');
   git('commit', '-q', '-m', 'Neon fixture commit');
 }
+if (kind === 'print-timeout') {
+  console.error('[agy] print timeout after ' + value('--print-timeout') + ' with turn in progress; returning partial output');
+  console.error(diagnostic);
+  process.exit(3);
+}
+if (kind === 'print-timeout-result') {
+  console.log(JSON.stringify({ event: 'init', init: { model: value('--model') } }));
+  console.log(JSON.stringify({ event: 'result', result: { status: 'ERROR', response: diagnostic, finished_reason: 'print_timeout' } }));
+  process.exit(3);
+}
+if (kind === 'exit-three') {
+  console.error('AGY_ERROR: {"short_error":"DEADLINE_EXCEEDED"}');
+  process.exit(3);
+}
 const id = value('--model');
 // Kinds not listed stream a clean build: one edit and no refusal.
 const refused = ['denied', 'mismatch', 'empty', 'nonzero', 'bad-status', 'large-trace', 'complete-trace', 'ambiguous-trace', 'invalid-stream', 'unknown-event'].includes(kind);
@@ -770,4 +784,57 @@ if (process.argv[1] && process.argv[1].endsWith('ask-model.mjs')) {
   const doc = JSON.parse(stdout);
   assert.equal(doc.answer, null);
   assert.equal(doc.build.completed, false);
+});
+
+test('an agy build takes its print timeout from --timeout-min or ASK_MODEL_AGY_TIMEOUT_MIN, 30 minutes by default', (t) => {
+  const f = fixture(t);
+  f.fakeAgy();
+  const printTimeout = () => { const { argv } = f.call(); return argv[argv.indexOf('--print-timeout') + 1]; };
+  assert.equal(f.ask([]).status, 0);
+  assert.equal(printTimeout(), '1800s');
+  assert.equal(f.ask(['--timeout-min', '120']).status, 0);
+  assert.equal(printTimeout(), '7200s');
+  const viaEnv = spawnSync(f.launch, ['--family', 'neon', '--prompt-file', f.prompt, '--build', '--cwd', f.root, '--json'],
+    { env: { ...f.env, ASK_MODEL_AGY_TIMEOUT_MIN: '75' }, cwd: f.root, encoding: 'utf8', timeout: 15_000 });
+  assert.equal(viaEnv.status, 0, viaEnv.stderr);
+  assert.equal(printTimeout(), '4500s');
+  for (const bad of ['0', '2.5', 'ten']) {
+    const r = f.ask(['--timeout-min', bad]);
+    assert.equal(r.status, 64, r.stderr);
+    assert.match(r.stderr, /--timeout-min/);
+    assert.ok(!fs.existsSync(f.called));
+  }
+  const codex = f.ask(['--timeout-min', '45'], { family: ['--family', 'sol'] });
+  assert.equal(codex.status, 64, codex.stderr);
+  assert.match(codex.stderr, /--timeout-min sets agy's print timeout; sol resolves to/);
+  assert.ok(!fs.existsSync(f.vendorCalled));
+});
+
+test('an agy build stopped by its print timeout says so in plain words and in --json; another exit 3 keeps its message', (t) => {
+  const f = fixture(t);
+  for (const [kind, args, minutes] of [['print-timeout', [], 30], ['print-timeout-result', ['--timeout-min', '45'], 45]]) {
+    f.fakeAgy(kind);
+    const r = f.ask(args);
+    assert.equal(r.status, 4, r.stderr);
+    const doc = JSON.parse(r.stdout);
+    const said = `agy builder stopped at its ${minutes}-minute limit (--timeout-min to raise it). Inspect the worktree before retrying because edits may remain.`;
+    assert.equal(doc.error, said, kind);
+    assert.equal(doc.timedOut, true, kind);
+    assert.equal(doc.answer, null, kind);
+    assertBuild(doc.build, { completed: false }, kind);
+    assert.ok(r.stderr.includes(`ask-model: ${said}\n`), r.stderr);
+    assert.doesNotMatch(r.stderr + r.stdout, new RegExp(diagnostic));
+  }
+  f.fakeAgy('exit-three');
+  const other = f.ask([]);
+  assert.equal(other.status, 4, other.stderr);
+  const doc = JSON.parse(other.stdout);
+  assert.match(doc.error, /^agy builder failed \(exit 3\)\. Inspect the worktree/);
+  assert.ok(!Object.hasOwn(doc, 'timedOut'));
+  f.fakeAgy('nonzero');
+  const seven = JSON.parse(f.ask([]).stdout);
+  assert.match(seven.error, /^agy builder failed \(exit 7\)/);
+  assert.ok(!Object.hasOwn(seven, 'timedOut'));
+  f.fakeAgy();
+  assert.ok(!Object.hasOwn(JSON.parse(f.ask([]).stdout), 'timedOut'));
 });
