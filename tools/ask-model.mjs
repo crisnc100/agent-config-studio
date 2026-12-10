@@ -110,13 +110,14 @@ const BUILD_PREAMBLE = 'You are the implementer for this task. Do not invoke oth
 const BUILDER_ENV = 'ACS_BUILDER';
 const BUILDER_REFUSAL = 'you are running as a builder (ACS_BUILDER is set), and builders do not ask other models or run reviews: '
   + 'the orchestrator does that after you finish. Finish your task, commit your work, and report what you changed and checked.';
-const USAGE = 'usage: ask-model (--role <role> [--second] | --family <family> [--effort-from <role>[,<role>…]]) [--effort <e>] --prompt-file <path> [--schema <file.json>] [--investigate | --no-tools | --min-tools | --x-search | --build [--allow-command <command>]… [--resume <thread-id>]] [--json] [--cwd <dir>]'
+const USAGE = 'usage: ask-model (--role <role> [--second] | --family <family> [--effort-from <role>[,<role>…]]) [--effort <e>] --prompt-file <path> [--schema <file.json>] [--investigate | --no-tools | --min-tools | --x-search | --build [--allow-command <command>]… [--resume <thread-id>] | --record-build --head-before <sha>] [--json] [--cwd <dir>]'
   + '\n  --x-search: grok only; leaves x_keyword_search, x_semantic_search, x_user_search and x_thread_fetch; open_page and open_page_with_find '
   + 'cannot be disallowed by name; each run is checked afterwards against grok\'s session record'
   + '\n  --build: uses the tested agy version with normal Antigravity permissions, or codex under its workspace-write sandbox; requires --family or --role builder and an explicit canonical Git worktree root in --cwd'
   + '\n  --allow-command: an agy --build only, up to 16 times; gives agy a session allow rule for that one command string (letters, digits, spaces and _ - . / : = @ , + " \' only)'
-  + '\n  --resume: a codex --build only; continues the thread id an earlier codex build reported as threadId';
-const VALUE_FLAGS = { '--role': 'role', '--family': 'family', '--effort': 'effort', '--effort-from': 'effortFrom', '--prompt-file': 'promptFile', '--schema': 'schemaFile', '--cwd': 'cwd', '--resume': 'resume' };
+  + '\n  --resume: a codex --build only; continues the thread id an earlier codex build reported as threadId'
+  + '\n  --record-build: records a build that did not run through ask-model (route "native-subagent") to build-log.jsonl without running any model; requires --family, --cwd, --head-before <sha> and --prompt-file';
+const VALUE_FLAGS = { '--role': 'role', '--family': 'family', '--effort': 'effort', '--effort-from': 'effortFrom', '--prompt-file': 'promptFile', '--schema': 'schemaFile', '--cwd': 'cwd', '--resume': 'resume', '--head-before': 'headBefore' };
 // --allow-command strings become agy rules, command(<string>), for one build. The live probes saw such a rule let through
 // the one command written in it; whether agy matches a rule exactly or as a prefix is unverified. So the set leaves out
 // what would chain, redirect, expand or glob a command, and the parentheses that would end the rule early.
@@ -1139,6 +1140,7 @@ function parse(argv) {
     if (a === '--no-tools') { o.noTools = true; continue; }
     if (a === '--min-tools') { o.minTools = true; continue; }
     if (a === '--x-search') { o.xSearch = true; continue; }
+    if (a === '--record-build') { o.recordBuild = true; continue; }
     // Repeatable, so it is read before the one-value flags, which refuse a second use.
     if (a === '--allow-command') {
       const v = argv[++i];
@@ -1170,6 +1172,16 @@ function parse(argv) {
   if (o.resume !== undefined) {
     if (!o.build) return { error: '--resume is only for --build' };
     if (!THREAD_ID_RE.test(o.resume)) return { error: `--resume takes a codex thread id (a lowercase UUID), not ${JSON.stringify(o.resume)}` };
+  }
+  if (o.headBefore !== undefined && !o.recordBuild) return { error: '--head-before is only for --record-build' };
+  if (o.recordBuild) {
+    if (o.family === undefined) return { error: '--record-build requires --family' };
+    if (o.cwd === undefined) return { error: '--record-build requires --cwd' };
+    if (o.headBefore === undefined) return { error: '--record-build requires --head-before <sha>' };
+    if (!/^[0-9a-f]{7,64}$/i.test(o.headBefore)) return { error: `--head-before takes a commit sha, not ${JSON.stringify(o.headBefore)}` };
+    const other = o.build ? '--build' : o.investigate ? '--investigate' : o.noTools ? '--no-tools' : o.minTools ? '--min-tools'
+      : o.xSearch ? '--x-search' : o.schemaFile !== undefined ? '--schema' : null;
+    if (other) return { error: `--record-build and ${other} cannot both be given` };
   }
   if (o.build) {
     if (o.cwd === undefined) return { error: '--build requires an explicit --cwd at the canonical Git worktree root' };
@@ -1212,7 +1224,7 @@ function resolve(o) {
   const m = resolveModel(o.family);
   if (m.error) return { error: m.error };
   if (o.effort !== undefined) return { family: o.family, id: m.id, effort: o.effort };
-  if (o.effortFrom !== undefined || o.build) {
+  if (o.effortFrom !== undefined || o.build || o.recordBuild) {
     const e = familyEffort(o.family, o.effortFrom ?? ['builder'], { alt: o.effortFrom !== undefined });
     if (e.error) return { error: e.error };
     return { family: o.family, id: m.id, effort: e.effort };
@@ -1469,17 +1481,70 @@ function changedPaths(before, after) {
 const BUILD_GIT_LIST_MAX = 200;
 
 /**
- * Where a build starts, for its git report: the repository (found as the caller's git would) and HEAD's commit, null
- * on an unborn branch; or { error }. Read through confined git, as every read after the call is too.
+ * Where the build log lives, beside the review log: the same folder review.mjs resolves (ACS's review-log/ when it
+ * exists; else ~/.claude/review-log/ when it exists; else ~/.claude/ when the older ~/.claude/review-log.jsonl exists;
+ * else ACS's review-log/, created on first write). Copied rather than imported so ask-model stays standalone.
  */
-function buildGitStart(cwd) {
+function buildLogPath(home = os.homedir()) {
+  const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+  const acs = path.join(home, '.agent-config-studio', 'review-log');
+  if (isDir(acs)) return path.join(acs, 'build-log.jsonl');
+  const claudeDir = path.join(home, '.claude', 'review-log');
+  if (isDir(claudeDir)) return path.join(claudeDir, 'build-log.jsonl');
+  const legacy = path.join(home, '.claude', 'review-log.jsonl');
+  if (fs.existsSync(legacy)) return path.join(home, '.claude', 'build-log.jsonl');
+  return path.join(acs, 'build-log.jsonl');
+}
+
+function buildLogRecord({ family, model, effort, route, cwd, branch, briefHash, threadId = null, exitCode, completed, answerMissing, git }) {
+  return {
+    ts: new Date().toISOString(),
+    family,
+    model,
+    effort: effort || null,
+    route,
+    cwd,
+    branch: branch ?? null,
+    briefHash,
+    ...(threadId && { threadId }),
+    exitCode,
+    completed: Boolean(completed),
+    answerMissing: Boolean(answerMissing),
+    git,
+  };
+}
+
+function appendBuildLog(record, { warn = true } = {}) {
+  const file = buildLogPath();
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, `${JSON.stringify(record)}\n`);
+    return { ok: true, file };
+  } catch (e) {
+    const error = e.code || e.message;
+    if (warn) process.stderr.write(`ask-model: warning: could not append to build log ${file}: ${error}\n`);
+    return { ok: false, file, error };
+  }
+}
+
+/**
+ * Where a build starts, for its git report: the repository (found as the caller's git would, or with local git routing
+ * stripped when recording a given headBefore) and HEAD's commit, null on an unborn branch; or { error }. Read through
+ * confined git, as every read after the call is too.
+ */
+function buildGitStart(cwd, headBefore = undefined) {
   const bin = which('git');
   if (!bin) return { error: 'git is not on PATH' };
-  const repo = locateRepo(bin, cwd);
+  const repo = locateRepo(bin, cwd, headBefore !== undefined ? localEnv(bin) : process.env);
   if (!repo) return { error: `${cwd} could not be read as a git work tree` };
   const c = confinedGit(bin, repo);
   if (c.error) return { error: c.error };
   try {
+    if (headBefore !== undefined) {
+      const before = c.git('rev-parse', '--verify', '-q', `${headBefore}^{commit}`);
+      if (before.error || before.status !== 0) return { error: `--head-before ${headBefore} is not a commit in ${repo.root}` };
+      return { bin, repo, head: before.stdout.trim(), subs: pinSubmodules(bin, repo, c.git) };
+    }
     const head = c.git('rev-parse', '--verify', '-q', 'HEAD^{commit}');
     return { bin, repo, head: head.status === 0 ? head.stdout.trim() : null, subs: pinSubmodules(bin, repo, c.git) };
   } finally { c.done(); }
@@ -1569,17 +1634,20 @@ function submoduleStatus(bin, subs, git, root, prefix = '') {
 /**
  * What a build left in git, from facts alone, so a build whose answer is empty or wrong can still be audited: HEAD
  * before and after, the commits between them (sha and subject), the files those commits changed, and the work tree's
- * uncommitted paths, a submodule that may hold work included (submoduleStatus). The builder can write .git, so this
- * runs confined git (confinedGit): no config, hook or filter it wrote is read. Git cannot say whether the builder ran its
- * checks. Each list stops at BUILD_GIT_LIST_MAX, and `truncated` says one did.
+ * uncommitted paths, a submodule that may hold work included (submoduleStatus); plus the current branch name (null
+ * when detached) for the build log. The builder can write .git, so this runs confined git (confinedGit): no config,
+ * hook or filter it wrote is read. Git cannot say whether the builder ran its checks. Each list stops at
+ * BUILD_GIT_LIST_MAX, and `truncated` says one did.
  */
 function buildGitReport(start) {
-  if (!start || start.error) return { error: start?.error ?? 'the work tree was not read before the build' };
+  if (!start || start.error) return { git: { error: start?.error ?? 'the work tree was not read before the build' }, branch: null };
   const c = confinedGit(start.bin, start.repo);
-  if (c.error) return { error: c.error };
+  if (c.error) return { git: { error: c.error }, branch: null };
   try {
     const { git } = c;
-    const fail = (what, r) => ({ error: `git ${what} failed: ${(r.stderr || r.error?.message || '').trim().slice(0, 300) || `exit ${r.status}`}` });
+    const br = git('symbolic-ref', '-q', '--short', 'HEAD');
+    const branch = br.status === 0 ? br.stdout.trim() || null : null;
+    const fail = (what, r) => ({ git: { error: `git ${what} failed: ${(r.stderr || r.error?.message || '').trim().slice(0, 300) || `exit ${r.status}`}` }, branch });
     let truncated = false;
     const cap = (list) => {
       if (list.length <= BUILD_GIT_LIST_MAX) return list;
@@ -1614,12 +1682,15 @@ function buildGitReport(start) {
       if (/[RC]/.test(e.slice(0, 2))) i++;
     }
     // Status leaves submodules out (--ignore-submodules=all), so a change made only inside one is read here.
-    if (!start.subs) return { error: 'the submodules could not be listed before the build' };
+    if (!start.subs) return { git: { error: 'the submodules could not be listed before the build' }, branch };
     const subs = submoduleStatus(start.bin, start.subs, git, start.repo.root);
-    if (subs.error) return subs;
+    if (subs.error) return { git: subs, branch };
     uncommitted.push(...subs.lines);
-    return { headBefore: start.head, headAfter: after, commits, files, dirty: uncommitted.length > 0, uncommitted: cap(uncommitted),
-      ...(truncated && { truncated: true }) };
+    return {
+      git: { headBefore: start.head, headAfter: after, commits, files, dirty: uncommitted.length > 0, uncommitted: cap(uncommitted),
+        ...(truncated && { truncated: true }) },
+      branch,
+    };
   } finally { c.done(); }
 }
 
@@ -2178,8 +2249,10 @@ async function main(argv) {
   const usage = (why) => { process.stderr.write(`ask-model: ${why}\n${USAGE}\n`); return 64; };
   if (o.error) return usage(o.error);
 
-  let prompt;
-  try { prompt = fs.readFileSync(o.promptFile, 'utf8'); } catch (e) { return usage(`cannot read --prompt-file: ${e.code || e.message}`); }
+  let promptBuf;
+  try { promptBuf = fs.readFileSync(o.promptFile); } catch (e) { return usage(`cannot read --prompt-file: ${e.code || e.message}`); }
+  const briefHash = crypto.createHash('sha256').update(promptBuf).digest('hex');
+  let prompt = promptBuf.toString('utf8');
   if (!prompt.trim()) return usage(`--prompt-file ${o.promptFile} is empty`);
   if (prompt.includes('\0')) return usage(`--prompt-file ${o.promptFile} holds a NUL byte`);
   // A leading '-' would be read as a flag by every one of these CLIs; a newline before it is not.
@@ -2198,6 +2271,32 @@ async function main(argv) {
   if (m.error) return usage(m.error);
   const vendor = vendorOf(m.id);
   if (!vendor) return usage(`${m.family} resolves to "${m.id}", whose prefix names no known CLI (${Object.keys(VENDOR_PREFIXES).join(', ')})`);
+  if (o.recordBuild) {
+    process.stderr.write(`ask-model: ${m.family} (${m.id}, effort ${m.effort || 'none'}, record-build)\n`);
+    const gitStart = buildGitStart(cwd, o.headBefore);
+    if (gitStart.error) { process.stderr.write(`ask-model: ${gitStart.error}\n`); return 4; }
+    const { git, branch } = buildGitReport(gitStart);
+    if (git.error) { process.stderr.write(`ask-model: ${git.error}\n`); return 4; }
+    let repoRoot = gitStart.repo.root;
+    try { repoRoot = fs.realpathSync.native(repoRoot); } catch {}
+    const record = buildLogRecord({
+      family: m.family,
+      model: m.id,
+      effort: m.effort || null,
+      route: 'native-subagent',
+      cwd: repoRoot,
+      branch,
+      briefHash,
+      exitCode: 0,
+      completed: true,
+      answerMissing: false,
+      git,
+    });
+    const written = appendBuildLog(record, { warn: false });
+    if (!written.ok) { process.stderr.write(`ask-model: could not append to build log ${written.file}: ${written.error}\n`); return 4; }
+    if (o.json) process.stdout.write(`${JSON.stringify(record, null, 2)}\n`);
+    return 0;
+  }
   if (o.build && vendor !== 'agy' && vendor !== 'codex') return usage(`--build runs the agy or codex builder; ${m.family} resolves to "${m.id}" (${vendor})`);
   if (o.allowCommands && vendor !== 'agy') {
     return usage(`--allow-command is only for an agy build; ${m.family} resolves to "${m.id}" (${vendor}), whose workspace-write sandbox governs commands`);
@@ -2213,10 +2312,29 @@ async function main(argv) {
   let grokCall = null;
   let agyTmp = null;
   let codexTmp = null;
+  let buildMeta = null;
   const finish = (exit) => {
     grokCall?.done();
     if (agyTmp) fs.rmSync(agyTmp, { recursive: true, force: true });
     if (codexTmp) fs.rmSync(codexTmp, { recursive: true, force: true });
+    if (o.build && result.build) {
+      let repoRoot = buildMeta?.repoRoot ?? cwd;
+      try { repoRoot = fs.realpathSync.native(repoRoot); } catch {}
+      appendBuildLog(buildLogRecord({
+        family: m.family,
+        model: m.id,
+        effort: m.effort || null,
+        route: vendor,
+        cwd: repoRoot,
+        branch: buildMeta?.branch ?? null,
+        briefHash,
+        threadId: result.threadId ?? null,
+        exitCode: exit,
+        completed: result.build.completed,
+        answerMissing: result.build.answerMissing,
+        git: result.build.git,
+      }));
+    }
     if (result.error) process.stderr.write(`ask-model: ${result.error}\n`);
     if (o.json) process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     else if (result.answer !== null) process.stdout.write(`${result.answer}\n`);
@@ -2383,7 +2501,8 @@ async function main(argv) {
     fs.rmSync(codexTmp, { recursive: true, force: true });
     codexTmp = null;
     if (r.error) { result.error = `codex could not start: ${r.error.message}`; return finish(r.error.code === 'ENOENT' ? 3 : 4); }
-    const git = buildGitReport(gitStart);
+    const { git, branch } = buildGitReport(gitStart);
+    buildMeta = { repoRoot: gitStart?.repo?.root ?? cwd, branch };
     // A resume that reports another thread, or none, may have run as a fresh session.
     const why = r.cancelledBy ? `codex builder cancelled by ${r.cancelledBy}`
       : r.signal ? `codex builder was stopped by ${r.signal}`
@@ -2408,9 +2527,11 @@ async function main(argv) {
     const inspect = 'Inspect the worktree before retrying because edits may remain.';
     fs.rmSync(agyTmp, { recursive: true, force: true });
     agyTmp = null;
-    const git = r.error ? null : buildGitReport(gitStart);
+    const report = r.error ? null : buildGitReport(gitStart);
+    const git = report?.git ?? null;
+    buildMeta = { repoRoot: gitStart?.repo?.root ?? cwd, branch: report?.branch ?? null };
     if (r.cancelledBy) {
-      result.build = { execution: 'native', completed: false, git };
+      if (git) result.build = { execution: 'native', completed: false, git };
       result.error = [`agy builder cancelled by ${r.cancelledBy}`, signIn, inspect].filter(Boolean).join('. ');
       return finish(4);
     }

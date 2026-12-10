@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -199,7 +200,7 @@ if (kind === 'cancel-sign-in' || kind === 'cancel') {
   const call = () => JSON.parse(fs.readFileSync(called, 'utf8'));
   const askAsync = () => spawn(launch, askFlags([]), { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   return { ask, askAsync, home, root, base, launch, resolverBin, install, fakeAgy, called, call, versionCalled,
-    ready, token, sessionTmp, vendorCalled, setRoles, builderEnv, env };
+    ready, token, sessionTmp, vendorCalled, setRoles, builderEnv, env, prompt };
 }
 
 test('build requires an explicit canonical cwd and rejects other modes, roles and vendors before dispatch', (t) => {
@@ -618,4 +619,69 @@ test('assertBuild rejects a build record whose git report is empty, a list or a 
   for (const git of [{}, [], 'placeholder', { headBefore: null, headAfter: null, commits: [], files: [], dirty: 'no', uncommitted: [] }]) {
     assert.throws(() => assertBuild({ execution: 'native', completed: true, git }, { completed: true }), assert.AssertionError, JSON.stringify(git));
   }
+});
+
+test('an agy build appends one build-log line with route agy on success and failure, and warns without failing when log is unwritable', (t) => {
+  const f = fixture(t);
+  const logFile = path.join(f.home, '.agent-config-studio', 'review-log', 'build-log.jsonl');
+  const readLog = () => (fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : []);
+  const briefHash = crypto.createHash('sha256').update(fs.readFileSync(f.prompt)).digest('hex');
+  const branch = spawnSync('/usr/bin/git', ['symbolic-ref', '--short', 'HEAD'], { cwd: f.root, env: f.env, encoding: 'utf8' }).stdout.trim();
+
+  // Preflight refusal before agy starts logs nothing.
+  f.fakeAgy('wrong-version');
+  assert.equal(f.ask([]).status, 4);
+  assert.deepEqual(readLog(), []);
+
+  // Successful agy build appends one line with route agy.
+  f.fakeAgy();
+  const ok = f.ask(['--effort', 'high']);
+  assert.equal(ok.status, 0, ok.stderr);
+  let lines = readLog();
+  assert.equal(lines.length, 1);
+  assert.equal(typeof lines[0].ts, 'string');
+  assert.ok(!Number.isNaN(Date.parse(lines[0].ts)), lines[0].ts);
+  assert.deepEqual({ ...lines[0], ts: null }, {
+    ts: null,
+    family: 'neon',
+    model: neon,
+    effort: 'high',
+    route: 'agy',
+    cwd: f.root,
+    branch,
+    briefHash,
+    exitCode: 0,
+    completed: true,
+    answerMissing: false,
+    git: KNOWN_GIT,
+  });
+  assert.ok(!Object.hasOwn(lines[0], 'threadId'));
+
+  // Failed agy build (commit-empty) appends one line with answerMissing: true.
+  f.fakeAgy('commit-empty');
+  const failed = f.ask(['--effort', 'high']);
+  assert.equal(failed.status, 4, failed.stderr);
+  const head = spawnSync('/usr/bin/git', ['rev-parse', 'HEAD'], { cwd: f.root, env: f.env, encoding: 'utf8' }).stdout.trim();
+  lines = readLog();
+  assert.equal(lines.length, 2);
+  assert.equal(lines[1].route, 'agy');
+  assert.equal(lines[1].exitCode, 4);
+  assert.equal(lines[1].completed, false);
+  assert.equal(lines[1].answerMissing, true);
+  assert.deepEqual(lines[1].git.commits, [{ sha: head, subject: 'Neon fixture commit' }]);
+
+  // Unwritable log folder: exit code and stdout unchanged, warning on stderr.
+  const logDir = path.dirname(logFile);
+  fs.rmSync(logFile);
+  fs.chmodSync(logDir, 0o500);
+  let unwritable;
+  try {
+    f.fakeAgy();
+    unwritable = f.ask(['--effort', 'high']);
+  } finally {
+    fs.chmodSync(logDir, 0o700);
+  }
+  assert.equal(unwritable.status, 0, unwritable.stderr);
+  assert.equal(JSON.parse(unwritable.stdout).answer, 'fixture answer');
+  assert.match(unwritable.stderr, /warning: could not append to build log/i);
 });
