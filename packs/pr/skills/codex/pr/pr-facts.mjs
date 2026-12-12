@@ -491,6 +491,9 @@ export function facts({ cwd = process.cwd(), base: baseFlag, plan: planFlag, doc
     files: files[k].length, added: files[k].reduce((n, f) => n + f.added, 0), removed: files[k].reduce((n, f) => n + f.removed, 0),
   }]))
   const changed = KINDS.flatMap((k) => files[k].map((f) => f.path))
+  // Treat a move as removal of its old path and addition of its new one. Only the old test was already on the base.
+  const changedExistingTests = gitOk(root, 'diff', '--name-only', '-z', '--no-renames', '--diff-filter=DMT', mergeBase, head)
+    .split('\0').filter((path) => classify(path) === 'tests')
   const plan = findPlan(root, planFlag, changed, branch)
   const rev = review(root)
   const { style, warnings } = loadStyle({ reviewed: REVIEWED.includes(rev.state) })
@@ -499,7 +502,7 @@ export function facts({ cwd = process.cwd(), base: baseFlag, plan: planFlag, doc
     branch, head,
     base: { ref: found.ref, sha: baseSha, mergeBase, from: found.from },
     gh, pr,
-    commits, files, counts,
+    commits, files, counts, changedExistingTests,
     plan,
     buildLog: findBuildLog(root, plan),
     review: rev,
@@ -528,7 +531,6 @@ const folds = (body) => ranges(body, /<details\b[^>]*>[\s\S]*?<\/details>/gi)
 const comments = (body) => ranges(body, /<!--[\s\S]*?(?:-->|$)/g)
 const blank = (body, spans) => spans.reduce((t, [a, b]) => t.slice(0, a) + t.slice(a, b).replace(/[^\n]/g, ' ') + t.slice(b), body)
 const inside = (ranges, i) => ranges.some(([a, b]) => i >= a && i < b)
-const lineAt = (body, i) => body.slice(0, i).split('\n').length
 const escape = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const word = (id) => new RegExp(`(?<![\\w-])${escape(id)}(?![\\w-])`)
 const mentions = (text, id) => text.split('\n').some((l) => word(id).test(l))
@@ -625,43 +627,21 @@ export function check(body, f) {
   const closed = f.review.state === 'closed'
   const uncommented = blank(body, comments(body))
   const fold = folds(uncommented)
-  const heads = headings(uncommented)
   const visible = blank(uncommented, fold)
-  const sections = f.style.sections.filter((s) => s.id !== 'gif')
-  const byTitle = new Map(sections.map((s) => [s.title, s]))
+  const heads = headings(visible)
+  const titles = new Set(f.style.sections.map((s) => s.title))
+  for (const { title } of heads) if (!titles.has(title)) warnings.push(`"## ${title}" is not a section in your style`)
+  if (REVIEWED.includes(f.review.state) && !heads.some((h) => h.title === DEFERRED_TITLE))
+    problems.push(`missing section "## ${DEFERRED_TITLE}"`)
 
-  // Where each configured section sits: its ## heading, or for the record its <summary> inside <details>.
-  const marks = []
-  for (const h of heads) {
-    const s = byTitle.get(h.title)
-    if (!s) { warnings.push(`"## ${h.title}" is not a section in your style`); continue }
-    if (s.id === 'record') { problems.push(`the review record goes in <details>, not under a "## ${h.title}" heading`); continue }
-    if (!s.on) problems.push(`"## ${h.title}" is turned off in your style`)
-    if (inside(fold, h.at)) problems.push(`"## ${h.title}" (line ${lineAt(body, h.at)}) is inside <details>; sections stay outside the fold`)
-    marks.push({ s, at: h.at })
+  const lines = new Set(visible.split('\n').map((line) => line.trim()))
+  for (const expected of [...(f.review.reviewer || []), ...(f.review.security || [])]) {
+    if (!lines.has(expected)) problems.push(`PR body is missing review line: ${expected}`)
   }
-  const record = sections.find((s) => s.id === 'record')
-  const recordAt = uncommented.indexOf(`<summary>${record.title}</summary>`)
-  if (record.on && closed) {
-    if (recordAt < 0 || !inside(fold, recordAt)) problems.push(`the review record is on: fold it as <details><summary>${record.title}</summary> … </details>`)
-    else marks.push({ s: record, at: recordAt })
-  }
-  if (!record.on && closed) {
-    const raw = f.review.summary.split('\n').find((l) => l.startsWith('Review: '))
-    const folded = fold.some(([a, b]) => { const t = uncommented.slice(a, b); return t.includes(`<summary>${record.title}</summary>`) || (raw && t.includes(raw)) })
-    if (folded) problems.push('the review record is off in your style: leave it out, folded or not')
-  }
-  marks.sort((a, b) => a.at - b.at)
-
-  for (const s of sections) {
-    if (!s.on || s.id === 'record') continue
-    if (s.id === 'deferred' && !REVIEWED.includes(f.review.state)) continue
-    if (!marks.some((m) => m.s === s)) problems.push(`missing section "## ${s.title}"`)
-  }
-  const rank = new Map(sections.map((s, i) => [s, i]))
-  for (let i = 1; i < marks.length; i++) {
-    const prev = marks[i - 1].s, cur = marks[i].s
-    if (rank.get(cur) < rank.get(prev)) problems.push(`"${cur.title}" comes after "${prev.title}", but your style puts it first`)
+  for (const path of f.changedExistingTests || []) {
+    const boundary = '[\\p{L}\\p{N}._/@-]'
+    if (!new RegExp(`(?<!${boundary})${escape(path)}(?!${boundary})`, 'u').test(visible))
+      problems.push(`PR body is missing changed existing test: ${path}`)
   }
 
   if (closed) {
@@ -685,23 +665,15 @@ export function check(body, f) {
         else problems.push(`"Deferred findings" is missing ${d.id} with its score as the summary gives it: ${d.id} ${d.score}`)
       })
     }
-    // Unmet criteria are held in the goal section, or in Deferred findings when the style has no goal section, so
-    // turning a section off never drops them; either way the line must say "not met", never ✅.
     const criteria = f.review.criteria.map((line) => ({ line, id: line.match(CRITERION_LINE)?.[2] })).filter((c) => c.id)
-    const goal = sections.find((s) => s.id === 'goal')
-    const goalText = goal.on ? sectionText(goal.title) : null
-    const [where, whereText] = goalText !== null ? [goal.title, goalText] : [DEFERRED_TITLE, deferredText]
-    if (whereText !== null) for (const c of criteria) {
-      if (!notMetLine(whereText, c.id, items.filter((d) => d.criterionId === c.id).map((d) => d.id), known)) problems.push(`"${where}" is missing unmet criterion ${c.id}, as a not-done line: ${c.line}`)
-      if (doneLine(whereText, c.id)) problems.push(`"${where}" shows unmet criterion ${c.id} as done (✅), but the review recorded it not met: ${c.line}`)
+    for (const c of criteria) {
+      const related = items.filter((d) => d.criterionId === c.id).map((d) => d.id)
+      if (!notMetLine(visible, c.id, related, known)) problems.push(`PR body is missing unmet criterion ${c.id}, as a not-done line: ${c.line}`)
+      if (doneLine(visible, c.id)) problems.push(`PR body shows unmet criterion ${c.id} as done (✅), but the review recorded it not met: ${c.line}`)
     }
-    // Nothing goes above the first section: a deferred finding or unmet criterion there is the dump this check exists
-    // to stop, whether pasted raw or reworded, with its score or without.
     const top = visible.slice(0, heads.length ? heads[0].at : body.length)
-    for (const d of items) if (top.includes(d.line) || (d.id && mentions(top, d.id)) || (d.kind === 'criterion' && mentions(top, d.criterionId)))
+    for (const d of items) if (top.includes(d.line) || (d.id && mentions(top, d.id)))
       problems.push(`deferred findings go under "## ${DEFERRED_TITLE}", never above the first section: ${d.id ?? d.line}`)
-    for (const c of criteria) if (top.includes(c.line) || mentions(top, c.id))
-      problems.push(`unmet criteria go in "${goal.title}", never above the first section: ${c.id}`)
     const raw = f.review.summary.split('\n').find((l) => l.startsWith('Review: '))
     if (raw) for (let i = body.indexOf(raw); i >= 0; i = body.indexOf(raw, i + 1)) {
       if (!inside(fold, i)) { problems.push(`the raw review record ("${raw}") is outside <details>`); break }
@@ -723,7 +695,9 @@ export function check(body, f) {
   const paths = [...KINDS.flatMap((k) => f.files[k].map((x) => x.path)), f.plan?.path, f.buildLog?.path].filter(Boolean)
   const factsText = [reviewText, f.plan?.outcome, f.plan?.outOfScope, f.buildLog?.text, ...f.commits.map((c) => c.subject)].filter(Boolean).join('\n')
   const knownFile = (t) => paths.includes(t) || paths.some((p) => p.startsWith(t.endsWith('/') ? t : `${t}/`)) || factsText.includes(t)
-  for (const m of filesNamed(text)) if (!knownFile(m)) problems.push(`file ${m} is not in the facts`)
+  // The ordinary file scanner tokenizes prose on whitespace. Remove whole known paths containing spaces first.
+  const namedText = paths.filter((p) => /\s/.test(p)).reduce((t, p) => t.replaceAll(p, ' '), text)
+  for (const m of filesNamed(namedText)) if (!knownFile(m)) problems.push(`file ${m} is not in the facts`)
 
   if (f.gif.url && !body.includes(f.gif.url)) warnings.push(`the gif section is on: ${f.gif.url} goes at the top`)
   return { ok: problems.length === 0, problems, warnings }

@@ -616,3 +616,27 @@ never reads it, so new data cannot break it.
   leaves running could write into it before the after-call git reads it.
 - No Codex adapter yet. The contract is ready (`streams: false`, buffered
   `decode.parse`, resume as `{kind:'subcommand', argv}`).
+
+## Closing a reviewed branch
+
+Use the installed `~/.agent-config-studio/review-gate/review.mjs`.
+Run `--lane-json` for the lane and its reasons before review. An explicit
+`--lane medium` or `--lane high` raises the lane on the review record.
+
+The builder commits affected docs and comments with the build, in their
+own commit. When the orchestrator calls a context pass, it runs before
+review. Commit the fix round, run its fix check and close once at the tip.
+Use `--fix-check <review-id> --focus docs --context-commit <commit>` if a
+context-pass commit followed the review being checked. Defer fix-check
+findings with reasons. A HIGH introduced by a fix gets one more look
+under code-review rule 3.
+
+Use `--test-cmd "<targeted command>"` at a LOW or MEDIUM close and
+`--full-suite --test-cmd "<full suite command>"` in HIGH. The close names
+missing steps if the final diff raised the lane. The close's ordinary
+`--no-tests` option still records why tests did not run and produces a
+HIGH merge tier.
+
+The PR body includes the exact **Deferred findings** heading and scores,
+the reviewer and security lines, visible unmet criteria and all changed
+existing test paths. Its other sections can follow the author's style.
