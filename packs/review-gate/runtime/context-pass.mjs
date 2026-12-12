@@ -49,7 +49,7 @@ const FOLLOWUP_DOCS = /^(?:[^/]+\.md|docs\/.*\.md|docs\/[^/]+\.txt)$/is
 const TESTS = /(^|\/)(tests?|__tests__|spec|fixtures)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+$|_test\.[^/]+$/
 // The docs table the context-pass skill writes beside its brief: the skill's own output, never program input.
 const DOCS_TABLE = /^builds\/[^/]+\/docs-table\.json$/
-const AGENT = /(^|\/)(SKILL|CLAUDE|AGENTS|GEMINI)(\.[\w-]+)?\.md$|(^|\/)\.github\/copilot-instructions\.md$|(^|\/)\.github\/instructions\/|(^|\/)\.(cursor|windsurf)\/rules\/|(^|\/)packs\/[^/]+\/instructions\/|^packs\/.*\.md$|(^|\/)\.(claude|codex|agents|gemini)\//is
+export const AGENT = /(^|\/)(SKILL|CLAUDE|AGENTS|GEMINI)(\.[\w-]+)?\.md$|(^|\/)\.github\/copilot-instructions\.md$|(^|\/)\.github\/instructions\/|(^|\/)\.(cursor|windsurf)\/rules\/|(^|\/)packs\/[^/]+\/instructions\/|^packs\/.*\.md$|(^|\/)\.(claude|codex|agents|gemini)\//is
 // A doc line short enough to recur by chance ("## Usage") is not treated as pinned.
 const PINNED_MIN = 12
 

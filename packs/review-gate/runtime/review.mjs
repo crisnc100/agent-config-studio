@@ -63,7 +63,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkCommitRange } from './context-pass.mjs'
+import { AGENT as AGENT_INSTRUCTION_PATH, checkCommitRange } from './context-pass.mjs'
 
 const COPY_PATH = fileURLToPath(import.meta.url)
 console.error(`review.mjs · ${COPY_PATH} · head-aware copy`)
@@ -999,8 +999,7 @@ const untrustedPickNote = (pick) =>
 const RISK_PATHS = Array.isArray(CONFIG.riskPaths)
   ? CONFIG.riskPaths
   : ['*payment*', '*billing*', '*checkout*', '*auth*', '*migration*', '*security*', '*money*']
-const LANE_PATHS = ['packs/review-gate/runtime/**', 'packs/*/instructions/**', '.github/**',
-  '**/.claude/**', '**/.codex/**', '**/.agents/**', '**/.cursor/rules/**', 'SKILL.md', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md',
+const LANE_PATHS = ['packs/review-gate/runtime/**', '.github/**',
   '*auth*', '*payment*', '*billing*', '*checkout*', '*money*', '*migration*', '*delete*', '*purge*', '*destroy*', '*cleanup*']
 // coverageExempt (REVIEW_COVERAGE_EXEMPT, comma- or newline-separated): path patterns, same globs, that the push gate
 // does not ask coverage for, on top of DEFAULT_EXEMPT. The refusal and the summary name every exempt file as not reviewed.
@@ -3498,7 +3497,8 @@ function branchLane(base, head) {
   if (!diff) return { lane: 'high', reasons: ['the diff could not be read'] }
   const reasons = pathReasons(diff)
   const extra = Array.isArray(CONFIG.lanePaths) ? CONFIG.lanePaths : []
-  const risky = [...new Set(diff.files.flatMap(pathsOf))].filter((p) => matchesAny(p, [...LANE_PATHS, ...extra]))
+  const risky = [...new Set(diff.files.flatMap(pathsOf))]
+    .filter((p) => AGENT_INSTRUCTION_PATH.test(p) || matchesAny(p, [...LANE_PATHS, ...extra]))
   if (risky.length) reasons.push(`high-lane paths: ${listed(risky)}`)
   if (reasons.length) return { lane: 'high', reasons }
   const { kinds } = tierStats(diff)
