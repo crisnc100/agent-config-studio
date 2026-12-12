@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, beforeEach, test } from 'node:test'
@@ -370,7 +370,7 @@ test('f1 the summary judges every file the tip changes against base: a package.j
   closed(first.id)
   commit({ 'package.json': '{"name":"x"}\n', 'docs/more.md': 'more\n' })
   allowed(script(['--fix-check', first.id], { STUB_FINDINGS: JSON.stringify({ findings: [] }) }))
-  closed(first.id, {}, { tests: ['--test-cmd', 'true', '--full-suite'] })
+  closed(first.id)
   forgeLowCloses()
   homeConfig({ merge: { policy: 'standard' } })
   const [line] = tierLine(summary().stdout)
@@ -739,28 +739,26 @@ for (const path of ['sub/claude.md', 'docs/Agents.md', 'CLAUDE.local.md', 'AGENT
   })
 }
 
-test('adding AGENTS.override.md after a LOW review requires a full-suite command at close', () => {
+test('adding AGENTS.override.md after a LOW review closes at HIGH and records that no full suite is configured', () => {
   commit({ 'docs/guide.md': '# Guide\n' })
   const review = reviewed()
   assert.equal(review.lane, 'low')
   commit({ 'AGENTS.override.md': 'rules\n' })
-  const refused = close(review.id)
-  assert.notEqual(refused.status, 0, refused.out)
-  assert.equal(refused.record, null)
-  assert.match(refused.out, /LOW.*HIGH.*full (?:test )?suite/is)
+  const record = closed(review.id)
+  assert.equal(record.lane, 'high')
+  assert.ok(record.laneReasons.some((reason) => reason.includes('AGENTS.override.md')), JSON.stringify(record.laneReasons))
+  assert.equal(record.fullSuite, 'not configured')
+  assert.deepEqual(record.tests, { cmd: 'true', passed: true })
 })
 
-test('the close recomputes the branch lane and requires a full-suite command after a rise to HIGH', () => {
+test('the close recomputes the branch lane after a rise to HIGH and records the full suite from the operator setting', () => {
   commit({ 'docs/guide.md': '# Guide\n' })
   const review = reviewed()
   assert.equal(review.lane, 'low')
   commit({ '.github/CI.md': 'ci rules\n' })
-  const refused = close(review.id)
-  assert.notEqual(refused.status, 0, refused.out)
-  assert.equal(refused.record, null)
-  assert.match(refused.out, /LOW.*HIGH.*full (?:test )?suite/is)
-  const record = closed(review.id, {}, { tests: ['--test-cmd', 'true', '--full-suite'] })
+  const record = closed(review.id)
   assert.equal(record.lane, 'high')
+  assert.equal(record.fullSuite, 'not configured')
   assert.equal(record.status, 'partial', 'lane requirements do not grant coverage')
 })
 
@@ -771,7 +769,81 @@ test('a close with a pinned higher review lane preserves it and detects a newly 
   assert.equal(review.lane, 'medium')
   assert.equal(closed(review.id).lane, 'medium')
   commit({ 'src/cleanup.js': 'export const cleanup = () => null\n' })
-  const refused = close(review.id, {}, { tests: ['--test-cmd', 'true', '--full-suite'], extra: { REVIEW_SECURITY: 'required' } })
+  const refused = close(review.id, {}, { extra: { REVIEW_SECURITY: 'required' } })
   assert.notEqual(refused.status, 0, refused.out)
   assert.match(refused.out, /MEDIUM.*HIGH.*security/is)
+})
+
+// fullSuite: the operator's per-repo setting in the home config, keyed by the repo's git common dir. Only "ci" for now.
+const repoId = () => realpathSync(join(REPO, '.git'))
+const CI_LINE = /^Full suite: left to CI \(.*live watchers.*live containment.*manifest property test.*\.\/verify\.sh.*release.*\)$/m
+
+test('a HIGH-at-first-review close with fullSuite "ci" runs the targeted command and records ci', () => {
+  commit({ '.github/CI.md': 'ci rules\n' })
+  homeConfig({ fullSuite: { [repoId()]: 'ci' } })
+  const review = reviewed()
+  assert.equal(review.lane, 'high')
+  const record = closed(review.id, {}, { tests: ['--test-cmd', 'echo targeted'] })
+  assert.equal(record.lane, 'high')
+  assert.equal(record.fullSuite, 'ci')
+  assert.deepEqual(record.tests, { cmd: 'echo targeted', passed: true })
+  const text = summary().stdout
+  assert.match(text, /^Tests: echo targeted$/m)
+  assert.match(text, CI_LINE)
+  assert.doesNotMatch(text, /^Full suite: not configured$/m)
+})
+
+test('a HIGH close with no fullSuite setting records "not configured", never refuses, and the summary says so', () => {
+  commit({ '.github/CI.md': 'ci rules\n' })
+  homeConfig({ fullSuite: { '/some/other/repo/.git': 'ci' } })
+  const review = reviewed()
+  assert.equal(review.lane, 'high')
+  const record = closed(review.id)
+  assert.equal(record.fullSuite, 'not configured')
+  const text = summary().stdout
+  assert.match(text, /^Tests: true$/m)
+  assert.match(text, /^Full suite: not configured$/m)
+  assert.doesNotMatch(text, /^Full suite: left to CI/m)
+})
+
+test('a fullSuite value other than "ci" counts as not configured', () => {
+  commit({ '.github/CI.md': 'ci rules\n' })
+  homeConfig({ fullSuite: { [repoId()]: 'npm test' } })
+  const record = closed(reviewed().id)
+  assert.equal(record.fullSuite, 'not configured')
+})
+
+test('a tracked repo config or REVIEW_CONFIG that sets fullSuite is ignored', () => {
+  commit({ '.github/CI.md': 'ci rules\n', '.claude/review-config.json': JSON.stringify({ fullSuite: { [repoId()]: 'ci' } }) })
+  const fromRepo = closed(reviewed().id)
+  assert.equal(fromRepo.fullSuite, 'not configured')
+  const envConfig = join(ROOT, 'agent-config.json')
+  writeFileSync(envConfig, JSON.stringify({ fullSuite: { [repoId()]: 'ci' } }))
+  const fromEnv = closed(reviewed([], { REVIEW_CONFIG: envConfig }).id, {}, { extra: { REVIEW_CONFIG: envConfig } })
+  assert.equal(fromEnv.fullSuite, 'not configured')
+  assert.match(summary({ REVIEW_CONFIG: envConfig }).stdout, /^Full suite: not configured$/m)
+})
+
+test('LOW and MEDIUM closes record no fullSuite and print no full-suite line, but still print the test command', () => {
+  commit({ 'docs/guide.md': '# Guide\n' })
+  homeConfig({ fullSuite: { [repoId()]: 'ci' } })
+  const low = closed(reviewed().id)
+  assert.equal(low.lane, 'low')
+  assert.equal(Object.hasOwn(low, 'fullSuite'), false)
+  commit({ 'src/two.js': 'export const two = 2\n' })
+  const medium = closed(reviewed().id, {}, { tests: ['--test-cmd', 'echo medium'] })
+  assert.equal(medium.lane, 'medium')
+  assert.equal(Object.hasOwn(medium, 'fullSuite'), false)
+  const text = summary().stdout
+  assert.match(text, /^Tests: echo medium$/m)
+  assert.doesNotMatch(text, /^Full suite:/m)
+})
+
+test('--full-suite is no longer a flag: the close refuses it as unknown', () => {
+  commit({ '.github/CI.md': 'ci rules\n' })
+  const review = reviewed()
+  const refused = close(review.id, {}, { tests: ['--test-cmd', 'true', '--full-suite'] })
+  assert.notEqual(refused.status, 0, refused.out)
+  assert.equal(refused.record, null)
+  assert.match(refused.out, /unknown flag.*--full-suite|--full-suite.*unknown/i)
 })

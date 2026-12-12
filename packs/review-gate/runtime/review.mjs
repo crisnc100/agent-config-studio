@@ -110,7 +110,7 @@ const option = (flag) => {
 // Eval mode (REVIEW_EVAL, which --eval sets on each case review it runs): no security pass, verify command or second
 // opinion; the review logs to its own folder, and nothing that reads or writes the review gate's own records runs.
 const EVAL_MODE = !!String(process.env.REVIEW_EVAL ?? '').trim()
-const EVAL_REFUSED = ['--gate', '--close', '--summary', '--tier-json', '--lane-json', '--lane', '--full-suite', '--deferred', '--fix-check', '--dispute', '--waive', '--log-grade',
+const EVAL_REFUSED = ['--gate', '--close', '--summary', '--tier-json', '--lane-json', '--lane', '--deferred', '--fix-check', '--dispute', '--waive', '--log-grade',
   '--recheck-of', '--log-outcome', '--slices', '--eval', '--security-worker', '--calibrate', '--noise-report', '--security-only', '--security-findings', '--open-findings', '--manifest']
 // Git variables that move the repo, work tree or index away from the working directory: eval mode refuses them.
 const GIT_LOCATION_VARS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
@@ -123,7 +123,7 @@ const VALUE_FLAGS = ['--security-worker', '--since', '--slices', '--jobs', '--pl
 // Every flag this copy reads. Anything else is refused: an older copy that ignored an unknown flag ran a full review in
 // its place, so a skill asking for a mode this copy lacks gets an error, never a different command.
 const KNOWN_FLAGS = [...VALUE_FLAGS, '--all', '--calibrate', '--code-only', '--deferred', '--eval', '--gate', '--log-outcome', '--noise-report',
-  '--rubric', '--open-findings', '--security-findings', '--security-only', '--show-config', '--summary', '--tier-json', '--lane-json', '--full-suite', '--yes', '--cross-family', '--fresh']
+  '--rubric', '--open-findings', '--security-findings', '--security-only', '--show-config', '--summary', '--tier-json', '--lane-json', '--yes', '--cross-family', '--fresh']
 // The flags that pick a mode, with every value flag's value left out: a value is data, never a mode. --remote's value
 // (a git remote name, from the pre-push hook) and --supports' (a flag name) may start with --; option() refuses any
 // other value that does, so a --flag after any other value flag is a flag.
@@ -3231,6 +3231,15 @@ function loggedReview(entries, id) {
 }
 const headNow = () => sh('git', ['rev-parse', 'HEAD'])
 const repoIdentity = () => realpathSync(resolve(sh('git', ['rev-parse', '--git-common-dir'])))
+// fullSuite: who runs this repo's full test suite, an operator answer the close records at a HIGH lane. Only the home
+// config counts, keyed by repoIdentity(): a repo file or REVIEW_CONFIG could otherwise claim a suite that never ran.
+// "ci": this repo's CI runs it. Anything else, or no entry, is "not configured"; the close records it and never refuses.
+const FULL_SUITE_MODES = ['ci']
+function fullSuiteSetting() {
+  const all = homeKey([join(homedir(), '.agent-config-studio', 'review-gate', 'config.json'), join(homedir(), '.claude', 'review-config.json')], 'fullSuite')
+  const value = all && typeof all === 'object' && !Array.isArray(all) ? all[repoIdentity()] : undefined
+  return FULL_SUITE_MODES.includes(value) ? value : 'not configured'
+}
 const isAncestor = (a, b) => spawnSync('git', ['merge-base', '--is-ancestor', a, b]).status === 0
 // A commit's tree id, or '' when the commit is not in this repository.
 const treeOf = (rev) => sh('git', ['rev-parse', '--verify', '--quiet', `${rev}^{tree}`], { allowFailure: true })
@@ -3717,12 +3726,10 @@ async function closeReview(id) {
   const evidence = chainEvidence(chain)
   const judged = judge(scope, evidence)
   const { unseen } = judged
-  const fullSuite = hasFlag('--full-suite')
-  if (fullSuite && blankCommand(option('--test-cmd'))) throw new Error('--full-suite requires an explicit --test-cmd')
   const lane = review.lane || hasFlag('--lane') ? setLane(branchLane(base, head), review.lane) : null
+  const fullSuite = lane?.lane === 'high' ? fullSuiteSetting() : null
   if (review.lane && TIER_RANK[lane.lane] > TIER_RANK[review.lane]) {
     const missing = []
-    if (lane.lane === 'high' && !fullSuite) missing.push('run the full test suite with --full-suite --test-cmd "<full suite command>"')
     const unreadable = new Set(judged.unreadable)
     const securityMissing = scope.filter(([p, s0, s1]) => securityOwed(p) && !unreadable.has(p) &&
       !evidence.read.security.has(tripleKey(p, s0, s1))).map(([p]) => p)
@@ -4538,6 +4545,8 @@ function slicedSummary(entries, { slices, baseSha, closeHead }, head, carry = nu
   return summaryOf([...criteria, ...lines].join('\n'), tier, baseSha, items, slices[0].review)
 }
 const carriedLine = (carry, head) => `Carried: ${head} has the exact tree of ${carry.from} (${carry.tree}), which the close below covers; the history was rewritten after it`
+const FULL_SUITE_CI_LINE = 'Full suite: left to CI (CI does not run the local-only tests: live watchers, live containment and the slow ' +
+  'manifest property test; ./verify.sh covers them before a release)'
 function closeLines(entries, close, head, carry = null) {
   const review = loggedReview(entries, close.review)
   const check = close.fixCheck && loggedReview(entries, close.fixCheck)
@@ -4547,6 +4556,9 @@ function closeLines(entries, close, head, carry = null) {
   const lines = [`Reviewer: ${review.family} (${review.model})${review.modelVerified === false ? ' — model unverified' : ''}`, ...(review.security && review.security.status !== 'off' ? [securityLine(review.security)] : []),
     `Review: ${review.id}`, `HEAD: ${head}`,
     `Counts: ${findings.length} findings; ${count('fixed')} fixed; ${count('rejected')} rejected${count('deferred') ? `; ${count('deferred')} deferred` : ''}`]
+  if (close.tests?.cmd) lines.push(`Tests: ${oneLine(close.tests.cmd)}`)
+  if (close.fullSuite === 'ci') lines.push(FULL_SUITE_CI_LINE)
+  else if (close.fullSuite === 'not configured') lines.push('Full suite: not configured')
   if (carry) lines.push(carriedLine(carry, head))
   for (const c of [close.carried, ...(close.carriedAlso || [])].filter(Boolean))
     lines.push(`Carried at close: ${close.closeHead} has the exact tree of the ${c.kind} head ${c.from}`)
@@ -5715,7 +5727,6 @@ function startWatch(kind) {
   if (hasFlag('--log-grade')) return logGrade(option('--log-grade'))
   if (hasFlag('--recheck-of')) throw new Error('--recheck-of requires --log-grade <verdict.json>')
   if (hasFlag('--close')) return closeReview(option('--close'))
-  if (hasFlag('--full-suite')) throw new Error('--full-suite applies only to --close')
   if (hasFlag('--dispute')) {
     startWatch('dispute')
     return disputeFinding(option('--dispute'), args[flagAt('--dispute') + 2])
