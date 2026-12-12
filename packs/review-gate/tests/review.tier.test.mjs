@@ -370,7 +370,7 @@ test('f1 the summary judges every file the tip changes against base: a package.j
   closed(first.id)
   commit({ 'package.json': '{"name":"x"}\n', 'docs/more.md': 'more\n' })
   allowed(script(['--fix-check', first.id], { STUB_FINDINGS: JSON.stringify({ findings: [] }) }))
-  closed(first.id, {}, { tests: ['--test-cmd', 'true', '--full-suite'] })
+  closed(first.id)
   forgeLowCloses()
   homeConfig({ merge: { policy: 'standard' } })
   const [line] = tierLine(summary().stdout)
@@ -739,28 +739,26 @@ for (const path of ['sub/claude.md', 'docs/Agents.md', 'CLAUDE.local.md', 'AGENT
   })
 }
 
-test('adding AGENTS.override.md after a LOW review requires a full-suite command at close', () => {
+test('adding AGENTS.override.md after a LOW review closes at HIGH and records that no full suite is configured', () => {
   commit({ 'docs/guide.md': '# Guide\n' })
   const review = reviewed()
   assert.equal(review.lane, 'low')
   commit({ 'AGENTS.override.md': 'rules\n' })
-  const refused = close(review.id)
-  assert.notEqual(refused.status, 0, refused.out)
-  assert.equal(refused.record, null)
-  assert.match(refused.out, /LOW.*HIGH.*full (?:test )?suite/is)
+  const record = closed(review.id)
+  assert.equal(record.lane, 'high')
+  assert.ok(record.laneReasons.some((reason) => reason.includes('AGENTS.override.md')), JSON.stringify(record.laneReasons))
+  assert.equal(record.fullSuite, 'not configured')
+  assert.deepEqual(record.tests, { cmd: 'true', passed: true })
 })
 
-test('the close recomputes the branch lane and requires a full-suite command after a rise to HIGH', () => {
+test('the close recomputes the branch lane after a rise to HIGH and records the full suite from the operator setting', () => {
   commit({ 'docs/guide.md': '# Guide\n' })
   const review = reviewed()
   assert.equal(review.lane, 'low')
   commit({ '.github/CI.md': 'ci rules\n' })
-  const refused = close(review.id)
-  assert.notEqual(refused.status, 0, refused.out)
-  assert.equal(refused.record, null)
-  assert.match(refused.out, /LOW.*HIGH.*full (?:test )?suite/is)
-  const record = closed(review.id, {}, { tests: ['--test-cmd', 'true', '--full-suite'] })
+  const record = closed(review.id)
   assert.equal(record.lane, 'high')
+  assert.equal(record.fullSuite, 'not configured')
   assert.equal(record.status, 'partial', 'lane requirements do not grant coverage')
 })
 
@@ -771,7 +769,7 @@ test('a close with a pinned higher review lane preserves it and detects a newly 
   assert.equal(review.lane, 'medium')
   assert.equal(closed(review.id).lane, 'medium')
   commit({ 'src/cleanup.js': 'export const cleanup = () => null\n' })
-  const refused = close(review.id, {}, { tests: ['--test-cmd', 'true', '--full-suite'], extra: { REVIEW_SECURITY: 'required' } })
+  const refused = close(review.id, {}, { extra: { REVIEW_SECURITY: 'required' } })
   assert.notEqual(refused.status, 0, refused.out)
   assert.match(refused.out, /MEDIUM.*HIGH.*security/is)
 })
