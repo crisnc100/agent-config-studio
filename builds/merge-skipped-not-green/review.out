@@ -1,0 +1,2044 @@
+review.mjs · /Users/cortega/.agent-config-studio/review-gate/review.mjs · head-aware copy
+▶ reviewer · sol-prev (codex · gpt-6.1-sol · xhigh) — route: 75 changed line(s) → sol-prev
+▶ review · codex-gpt-6.1-sol-xhigh · merge-skipped-not-green vs origin/main · single pass (no fix, no loop)
+
+▶ security · mythos (claude · claude-mythos-5-2 · high) started beside the code reviewer
+Reading additional input from stdin...
+WARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.
+- To review requests yourself, run this turn from the TUI.
+- To change the thread's saved reviewer, pass `--config 'approvals_reviewer="auto_review"'` to `codex exec resume`.
+- To disable approval prompts for this and future turns, pass `--config 'approval_policy="never"'` to `codex exec resume`.
+OpenAI Codex v0.177.1
+--------
+workdir: /Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+model: gpt-6.1-sol
+provider: openai
+approval: on-request
+sandbox: read-only
+reasoning effort: xhigh
+reasoning summaries: none
+session id: 01a26bcf-2a7b-73d1-98a7-ad33f1a5f4a4
+--------
+user
+Review the branch diff below for CODE CORRECTNESS only — bugs, regressions, broken edge cases, bad error handling, data-integrity issues — judged against what the branch was supposed to do: PR 2a: merge.mjs no longer counts a skipped CI check as green (GREEN = ['pass']); a skipped check goes through the existing not-green path (needs-human label, or none with onHuman: none). The code-review skills' merge-rule wording matches. Test-only commit 350f638 changes the review.merge default from skipping to pass, and adds skipping to B5's loop. No per-repo allowlist: deliberately left out, since ACS CI never reports skipping. Out of scope: review.mjs close, lane and tier logic, CI files, and the frozen review.test.mjs.. Inspect the diff (open files as needed) BEFORE answering. Do NOT comment on product direction, scope, or style preference.
+
+Plan (intent, pass/fail criteria and decisions):
+# Brief: merge.mjs stops treating a skipped CI check as green (PR 2a)
+
+## Goal
+An agent merge through `packs/review-gate/runtime/merge.mjs` happens only when every required CI check actually passed.
+- Today `GREEN = ['pass', 'skipping']` (merge.mjs:26, used at :154). A skipped check counts as green, so a PR whose test job was skipped can be merged by an agent.
+- When this is done, a check in the `skipping` bucket is not green, and merge.mjs refuses or labels the PR the way it already does for other non-green checks.
+- **Except:** a repo whose CI legitimately skips a job keeps working. That has to be decided per repo, not hard-coded.
+
+**My suggestion, not a decision:** a per-repo list of check names that may skip, read from wherever merge.mjs already reads its policy. If you see a problem with that, say so before building it.
+
+## Read first
+- **packs/review-gate/runtime/merge.mjs:** the whole file. Note how it reads the policy and tier from the *installed* runtime (`~/.agent-config-studio/review-gate/review.mjs --tier-json`), never from the checkout.
+- **Config trust:** packs/review-gate/runtime/review.mjs:187 (`OWN_FILE_KEYS`) and :232-252 and :368-378, which cover what a tracked repo config may and may not set.
+  - A branch must never be able to widen its own "may skip" list. That would let the branch under review approve itself.
+  - Any new key must follow the same trust rule as `merge`.
+- **.github/workflows/ci.yml:** ACS's own CI.
+  - Find which jobs or checks can end as skipped on a normal PR (look at the `if:` conditions, e.g. the `packs` step at :119-123).
+  - ACS's own merges must not break.
+- **Tests:** packs/review-gate/tests/review.merge.test.mjs and review.basemerge.test.mjs. tests/SUITE marks review.merge `manual`, so no gate runs it: you run it.
+- **Ongoing work:** PR 1 (branch `proportionate-review`, not merged) changes review.mjs's close and lanes and several SKILL.md files. It does not touch merge.mjs.
+
+## Off limits
+- review.mjs's close, lane and tier logic;
+- every SKILL.md other than the merge rule's wording, if a skill states that skipped counts as green;
+- the frozen packs/review-gate/tests/review.test.mjs;
+- CI workflow files (.github/**).
+
+## Checks to run
+Run these in the foreground, with a long enough timeout:
+- `node packs/review-gate/tests/review.merge.test.mjs`
+- `node packs/review-gate/tests/review.basemerge.test.mjs`
+- `node packs/review-gate/tests/review.config-trust.test.mjs`
+- `node packs/review-gate/tests/review.skills.test.mjs`. It has one known failure on main, "both cross-vendor calls use the named owner".
+- `node packs/review-gate/tests/review.packs.test.mjs`. It has one known failure on main, "no shipped file names a model".
+
+Write tests first: a skipped required check refuses, and an allowed-to-skip check from the trusted config passes. Report each command's verbatim pass/fail counts.
+
+## When to stop and come back
+- **Before building any new decision logic** (the allowlist and its trust rule count), report your proposed design in a few lines and stop. I'll run it past the advisor. If you find a simpler fix that needs no new rule, say so.
+- Also stop if an existing test conflicts with the goal. Never loosen a test.
+- A change to an existing test goes in its own commit, touching test files only, with a message naming each changed assertion and the behavior it still guards.
+
+## Commits
+- Commit at the end of each phase, including this build folder.
+- Never push, never open a PR, never run reviews or other models.
+
+## Sibling check
+Before your last commit, list each check, guard, rule or output you added or changed. For each, name every other path that reaches the same data or state (other entry points, early returns, feature switches, other callers, the same pattern elsewhere) and the code that consumes it. Mark each one: applied; not needed, with the reason; or not handled. Fix what is inside this brief's scope and report the rest. Do this once and put the list in your report.
+
+
+Your shell is sandboxed read-only and cannot use bash process substitution — `<(...)` fails with "Operation not permitted". Use node one-liners or write intermediate output to files instead.
+
+Every finding MUST carry `quote`: one to three lines copied character-for-character from `file` as it is at HEAD, starting at or within 5 lines of `line` (a single line number). Open the file and copy it — never paraphrase or reconstruct it from memory. A script checks every quote against the file; a finding whose quote is not there is discarded as unlocatable.
+
+If the same defect pattern appears in several places, report it once and list every place in `instances` (file, line and quote each, quoted exactly like the main location, which is one of them); otherwise instances is null.
+
+`preExisting`: true when the defect exists at the base and this branch neither introduced it nor made it newly reachable; otherwise false. A script checks the claim against the diff: a finding near a line the branch changed counts as the branch's.
+
+Score every finding; the script derives its severity from your scores.
+trigger: the concrete input, command or call path in this project's normal use that reaches the defect. If none exists, say so and give likelihood 1. No real trigger means likelihood 1.
+likelihood (1–10): how often this project's normal use reaches it, counting how often its prerequisites occur.
+- 1: no path in normal use reaches it (no real trigger).
+- 3: a named, uncommon but supported path, a few in 100 uses.
+- 5: a regular optional path, about 1 in 10 uses.
+- 7: most uses of that feature.
+- 10: every use, deterministic.
+THREAT MODEL: one operator working alone on their own repositories.
+AI builders write the code; they are honest but make mistakes, and repository content can steer them (prompt injection).
+- In scope, at normal likelihood: a run that fails, times out or is interrupted; size caps and cut-off diffs;
+  the review, fix, fix check and close sequence giving credit for content no reviewer read; a builder weakening a test;
+  a failure treated as success; a setting the operator chose being ignored.
+- Out of scope: a hostile outside contributor; deliberately crafted file names or paths; unusual git config, attributes or drivers.
+  Score those likelihood 1 (no path in normal use), and say in the trigger which assumption the finding needs.
+impact (1–10):
+- 1: cosmetic.
+- 3: friction (minutes lost, a misleading message), with the result still correct.
+- 5: one visible failed or wrong run, redone.
+- 7: silently wrong, a safeguard doesn't apply, or the main workflow is blocked.
+- 10: can't be undone (data lost without ordinary undo, an exploitable hole, wrong money).
+A failure nobody would notice scores one band higher.
+protected: true only when you can demonstrate one of these four cases:
+- a reachable, exploitable security hole;
+- stored data destroyed or overwritten beyond ordinary undo (if revert, reflog, trash or a re-run restores it, it is not protected);
+- wrong money;
+- a way around the review gate in the gate's own logic: the push check, the close, a dispute or a
+  waiver accepting work it should refuse. A command phrasing the agent guard (agent-guard) doesn't
+  recognize is not protected: score it by likelihood × impact like any other bug, because the guard
+  is an accident barrier.
+A protected finding's band follows its likelihood: 3 or more is HIGH; likelihood 2 is MEDIUM, never filed;
+likelihood 1 is LOW and filed, and the summary and merge tier still show it as protected.
+risk = likelihood × impact:
+- HIGH when risk >= 40, or protected with likelihood >= 3;
+- LOW when risk <= 10 and not protected, or protected with likelihood 1; LOW is filed, not fixed unless the operator picks it;
+- MEDIUM otherwise.
+Fix HIGH first, then MEDIUM. Both block until fixed, REFUTED or waived by the operator.
+Missing or invalid scores are asked for again once. A finding still unscored blocks as MEDIUM.
+
+Diff (git diff origin/main...HEAD):
+diff --git a/packs/review-gate/runtime/merge.mjs b/packs/review-gate/runtime/merge.mjs
+index d1246d5..3313ba1 100644
+--- a/packs/review-gate/runtime/merge.mjs
++++ b/packs/review-gate/runtime/merge.mjs
+@@ -23,7 +23,7 @@ const REFUSED_STATES = ['DIRTY', 'UNKNOWN']
+ const UNKNOWN_DELAY = ((v) => Number.isFinite(v) && v >= 0 ? v : 5000)(Number(process.env.MERGE_UNKNOWN_DELAY_MS ?? 5000))
+ const UNKNOWN_REREADS = 3
+ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+-const GREEN = ['pass', 'skipping']
++const GREEN = ['pass']
+ const RUN = `${new Date().toISOString()}-${randomBytes(3).toString('hex')}`
+ 
+ // Every helper named by its bare name (git, gh) runs from an absolute PATH entry only, so a `.` or empty entry never
+diff --git a/packs/review-gate/tests/review.merge.test.mjs b/packs/review-gate/tests/review.merge.test.mjs
+index 1452bee..dc4f8cc 100644
+--- a/packs/review-gate/tests/review.merge.test.mjs
++++ b/packs/review-gate/tests/review.merge.test.mjs
+@@ -120,7 +120,7 @@ const prView = (over = {}) => ({ baseRefName: 'main', headRefOid: head(), isDraf
+ const check = (name, bucket, state = { pass: 'SUCCESS', fail: 'FAILURE', pending: 'IN_PROGRESS', skipping: 'SKIPPED', cancel: 'CANCELLED' }[bucket]) => ({ bucket, name, state })
+ const label = (name) => ({ id: `LA_${name}`, name, description: '', color: 'd93f0b' })
+ const out = (value, code = 0) => ({ stdout: JSON.stringify(value) + '\n', code })
+-function gh({ view = prView(), checks = [check('syntax', 'pass'), check('docs', 'skipping')], repoLabels = [], merged = { stdout: '' }, extra = {} } = {}) {
++function gh({ view = prView(), checks = [check('syntax', 'pass'), check('docs', 'pass')], repoLabels = [], merged = { stdout: '' }, extra = {} } = {}) {
+   const table = { 'pr view': out(view), 'graphql queue': graphql({ repository: { mergeQueue: null } }), 'graphql pr': prAfter(), 'pr checks': out(checks), 'pr merge': merged, 'label list': out(repoLabels),
+     'label create': { stdout: '' }, 'pr edit': { stdout: 'https://github.com/o/r/pull/41\n' }, 'pr comment': { stdout: 'https://github.com/o/r/pull/41#issuecomment-1\n' }, ...extra }
+   writeFileSync(GH_TABLE, JSON.stringify(table))
+@@ -167,7 +167,7 @@ test('B1 with the real review.mjs and no config the policy is off: no gh call',
+   assert.deepEqual(calls(), [])
+ })
+ 
+-test('B2 standard, LOW, checks pass or skipping, CLEAN: checks are read before exactly one merge at HEAD', () => {
++test('B2 standard, LOW, every check passes, CLEAN: checks are read before exactly one merge at HEAD', () => {
+   gh()
+   const r = fake()
+   assert.equal(r.status, 0, r.out)
+@@ -281,14 +281,27 @@ test('B4 a check with an unknown bucket is not green', () => {
+   assert.match(r.stdout, /checks not green: odd \(neutral\)/)
+ })
+ 
++test('B4 a skipped check beside passing ones is not green: labeled, one comment naming it, never merged', () => {
++  gh({ checks: [check('syntax', 'pass'), check('unit', 'skipping')] })
++  const r = fake()
++  assert.equal(r.status, 10, r.out)
++  assert.match(r.stdout, /^labeled: /)
++  assert.match(r.stdout, /checks not green: unit \(skipping\)/)
++  assert.doesNotMatch(r.stdout, /syntax/)
++  assert.ok(!calls().some((a) => a[1] === 'merge'), 'merged')
++  assert.ok(calls().some((a) => a[0] === 'pr' && a[1] === 'edit' && a.includes('needs-human')), 'no needs-human label added')
++  assert.match(bodyOf(), /checks not green: unit \(skipping\)/)
++  assert.equal(lastOutcome().action, 'labeled')
++})
++
+ test('B4 allowBehind (home-only) lets a BEHIND PR merge', () => {
+   gh({ view: prView({ mergeStateStatus: 'BEHIND' }) })
+   allowedMerge(fake({ merge: { onHuman: 'comment', humanComment: 'x', requireChecks: true, allowBehind: true } }))
+ })
+ 
+-test('B5 requireChecks false never lets a failing or pending check through; it only allows zero checks', () => {
++test('B5 requireChecks false never lets a failing, pending, cancelled or skipped check through; it only allows zero checks', () => {
+   const loose = { merge: { onHuman: 'comment', humanComment: 'Needs human approval before merging.', requireChecks: false, allowBehind: false } }
+-  for (const bucket of ['fail', 'pending', 'cancel']) {
++  for (const bucket of ['fail', 'pending', 'cancel', 'skipping']) {
+     rmSync(GH_LOG, { force: true })
+     gh({ checks: [check('unit', bucket)] })
+     const r = fake(loose)
+diff --git a/packs/review-gate/skills/claude/code-review/SKILL.md b/packs/review-gate/skills/claude/code-review/SKILL.md
+index 734f02d..4424016 100644
+--- a/packs/review-gate/skills/claude/code-review/SKILL.md
++++ b/packs/review-gate/skills/claude/code-review/SKILL.md
+@@ -113,7 +113,7 @@ Close uses verifyCmd from .claude/review-config.json or --test-cmd. The close's
+    **Merge tier** (`--summary` only reports it; merge.mjs below acts on it). Each close logs a tier, and `--summary` prints `Merge tier: LOW|MEDIUM|HIGH (<reasons>). Policy <policy>: would merge | needs a human`. HIGH: a riskPaths or `merge.alwaysHuman` file (plus `.github/workflows/**` and `package.json`), a deferred HIGH or protected finding (a filed protected LOW only keeps the tier from LOW), a protected pre-existing finding, a file no reviewer could read (binary, oversize, submodule), a file the security pass owed but did not read, a failed or skipped security pass, or `--no-tests`; LOW: nothing deferred and only docs, tests or static files changed; MEDIUM otherwise.
+    `merge.policy` is `off` (default: every tier needs a human) | `strict` (LOW, docs and tests only) | `standard` (LOW) | `always` (LOW and MEDIUM; never HIGH). `merge.classifier` (default null) may move only a MEDIUM to LOW at confidence ≥ `merge.threshold` (0.8); on any failure the rules' tier stands, and the record logs `tierBy` and its probabilities.
+    A tracked repo config may only make `merge.policy` stricter and cannot set `merge.classifier`; set them in the home config or an untracked repo config.
+-   **Agent merge.** After opening the PR, the orchestrator runs `node ~/.agent-config-studio/review-gate/merge.mjs` once, always the shared runtime's copy (it always reads the tier from the installed runtime, `~/.agent-config-studio/review-gate/review.mjs`, never from a script in the checkout, and refuses when that runtime is missing; `--pr <n>` names the PR, `--dry-run` only reports). Agents never merge any other way: no `gh pr merge`, no auto-merge, no merge button. It reads `--tier-json` and does one thing: policy `off` does nothing and calls no gh (`none`, exit 0); a tier the policy merges is merged with a merge commit at HEAD (`merged`, exit 0; a base with a merge queue needs a human and is never merged; a merge that only queued the PR or set auto-merge is taken back (dequeued, or auto-merge disabled) and needs a human) only when the PR is open, not a draft, its head is local HEAD, its base is the review's base, the tree is clean, GitHub reports no conflict, branch-protection block or requested changes, no `needs-human` label is on it, the base has not moved (`BEHIND`), and every check passes or is skipped; anything else needs a human: `merge.onHuman` `comment` (default) adds the `needs-human` label and one comment (`merge.humanComment`, then the tier line and why), and a PR that already has the label gets no new comment (`labeled`, exit 10); `none` writes nothing (exit 11). A `BLOCKED` PR (branch protection) needs a human. An `UNKNOWN` merge state is read again up to 3 times, 5 seconds apart. An unsafe state (head, base, draft, closed, dirty tree, conflict, still `UNKNOWN`, gh failure, failed merge) is `refused`, exit 2, with no write. Zero CI checks need a human unless `merge.requireChecks` is false; a failing or pending check never merges. `merge.allowBehind: true` lets a `BEHIND` PR merge. A tracked repo config, or a file `REVIEW_CONFIG` names (unless it is the home config), may set `merge.onHuman`, but never `merge.humanComment` or `merge.classifier`, may only make `merge.policy` stricter, and may only set `merge.requireChecks` to true and `merge.allowBehind` to false. Each run logs an intent and an outcome record to merge-log.jsonl beside the review log. Report the one line it prints; never merge a PR it did not merge.
++   **Agent merge.** After opening the PR, the orchestrator runs `node ~/.agent-config-studio/review-gate/merge.mjs` once, always the shared runtime's copy (it always reads the tier from the installed runtime, `~/.agent-config-studio/review-gate/review.mjs`, never from a script in the checkout, and refuses when that runtime is missing; `--pr <n>` names the PR, `--dry-run` only reports). Agents never merge any other way: no `gh pr merge`, no auto-merge, no merge button. It reads `--tier-json` and does one thing: policy `off` does nothing and calls no gh (`none`, exit 0); a tier the policy merges is merged with a merge commit at HEAD (`merged`, exit 0; a base with a merge queue needs a human and is never merged; a merge that only queued the PR or set auto-merge is taken back (dequeued, or auto-merge disabled) and needs a human) only when the PR is open, not a draft, its head is local HEAD, its base is the review's base, the tree is clean, GitHub reports no conflict, branch-protection block or requested changes, no `needs-human` label is on it, the base has not moved (`BEHIND`), and every check passes (a skipped check is not a pass); anything else needs a human: `merge.onHuman` `comment` (default) adds the `needs-human` label and one comment (`merge.humanComment`, then the tier line and why), and a PR that already has the label gets no new comment (`labeled`, exit 10); `none` writes nothing (exit 11). A `BLOCKED` PR (branch protection) needs a human. An `UNKNOWN` merge state is read again up to 3 times, 5 seconds apart. An unsafe state (head, base, draft, closed, dirty tree, conflict, still `UNKNOWN`, gh failure, failed merge) is `refused`, exit 2, with no write. Zero CI checks need a human unless `merge.requireChecks` is false; a failing, pending or skipped check never merges. `merge.allowBehind: true` lets a `BEHIND` PR merge. A tracked repo config, or a file `REVIEW_CONFIG` names (unless it is the home config), may set `merge.onHuman`, but never `merge.humanComment` or `merge.classifier`, may only make `merge.policy` stricter, and may only set `merge.requireChecks` to true and `merge.allowBehind` to false. Each run logs an intent and an outcome record to merge-log.jsonl beside the review log. Report the one line it prints; never merge a PR it did not merge.
+ 6. Agents never re-rate a finding (severity and score fields stay refused), defer in the first round, edit, re-log or forge review records, or ask the operator to run `--waive`.
+ 7. A history rewrite (squash, split, rebase) after a review or Grade is allowed when the final tree is byte-identical: the gate compares tree hashes with the review, Grade, fix-check, recheck and close heads, and logs the carry-over as `carried`. Any other tree gets a fresh review.
+ 8. An unexpected gate refusal: one fresh review of the final branch through the normal path, then a clean close. A refusal after merging the default branch is not unexpected: re-close the existing review at the merge tip, and slice-review only the both-sides files it names; never a fresh review of the whole branch. If the gate still refuses, stop and tell the operator in chat, quoting the gate's message.
+diff --git a/packs/review-gate/skills/codex/code-review/SKILL.md b/packs/review-gate/skills/codex/code-review/SKILL.md
+index 4490868..9e2fa93 100644
+--- a/packs/review-gate/skills/codex/code-review/SKILL.md
++++ b/packs/review-gate/skills/codex/code-review/SKILL.md
+@@ -93,7 +93,7 @@ Close runs the whole test suite using verifyCmd from .claude/review-config.json
+    **Merge tier** (`--summary` only reports it; merge.mjs below acts on it). Each close logs a tier, and `--summary` prints `Merge tier: LOW|MEDIUM|HIGH (<reasons>). Policy <policy>: would merge | needs a human`. HIGH: a riskPaths or `merge.alwaysHuman` file (plus `.github/workflows/**` and `package.json`), a deferred HIGH or protected finding (a filed protected LOW only keeps the tier from LOW), a protected pre-existing finding, a file no reviewer could read (binary, oversize, submodule), a file the security pass owed but did not read, a failed or skipped security pass, or `--no-tests`; LOW: nothing deferred and only docs, tests or static files changed; MEDIUM otherwise.
+    `merge.policy` is `off` (default: every tier needs a human) | `strict` (LOW, docs and tests only) | `standard` (LOW) | `always` (LOW and MEDIUM; never HIGH). `merge.classifier` (default null) may move only a MEDIUM to LOW at confidence ≥ `merge.threshold` (0.8); on any failure the rules' tier stands, and the record logs `tierBy` and its probabilities.
+    A tracked repo config may only make `merge.policy` stricter and cannot set `merge.classifier`; set them in the home config or an untracked repo config.
+-   **Agent merge.** After opening the PR, the orchestrator runs `node ~/.agent-config-studio/review-gate/merge.mjs` once, always the shared runtime's copy (it always reads the tier from the installed runtime, `~/.agent-config-studio/review-gate/review.mjs`, never from a script in the checkout, and refuses when that runtime is missing; `--pr <n>` names the PR, `--dry-run` only reports). Agents never merge any other way: no `gh pr merge`, no auto-merge, no merge button. It reads `--tier-json` and does one thing: policy `off` does nothing and calls no gh (`none`, exit 0); a tier the policy merges is merged with a merge commit at HEAD (`merged`, exit 0; a base with a merge queue needs a human and is never merged; a merge that only queued the PR or set auto-merge is taken back (dequeued, or auto-merge disabled) and needs a human) only when the PR is open, not a draft, its head is local HEAD, its base is the review's base, the tree is clean, GitHub reports no conflict, branch-protection block or requested changes, no `needs-human` label is on it, the base has not moved (`BEHIND`), and every check passes or is skipped; anything else needs a human: `merge.onHuman` `comment` (default) adds the `needs-human` label and one comment (`merge.humanComment`, then the tier line and why), and a PR that already has the label gets no new comment (`labeled`, exit 10); `none` writes nothing (exit 11). A `BLOCKED` PR (branch protection) needs a human. An `UNKNOWN` merge state is read again up to 3 times, 5 seconds apart. An unsafe state (head, base, draft, closed, dirty tree, conflict, still `UNKNOWN`, gh failure, failed merge) is `refused`, exit 2, with no write. Zero CI checks need a human unless `merge.requireChecks` is false; a failing or pending check never merges. `merge.allowBehind: true` lets a `BEHIND` PR merge. A tracked repo config, or a file `REVIEW_CONFIG` names (unless it is the home config), may set `merge.onHuman`, but never `merge.humanComment` or `merge.classifier`, may only make `merge.policy` stricter, and may only set `merge.requireChecks` to true and `merge.allowBehind` to false. Each run logs an intent and an outcome record to merge-log.jsonl beside the review log. Report the one line it prints; never merge a PR it did not merge.
++   **Agent merge.** After opening the PR, the orchestrator runs `node ~/.agent-config-studio/review-gate/merge.mjs` once, always the shared runtime's copy (it always reads the tier from the installed runtime, `~/.agent-config-studio/review-gate/review.mjs`, never from a script in the checkout, and refuses when that runtime is missing; `--pr <n>` names the PR, `--dry-run` only reports). Agents never merge any other way: no `gh pr merge`, no auto-merge, no merge button. It reads `--tier-json` and does one thing: policy `off` does nothing and calls no gh (`none`, exit 0); a tier the policy merges is merged with a merge commit at HEAD (`merged`, exit 0; a base with a merge queue needs a human and is never merged; a merge that only queued the PR or set auto-merge is taken back (dequeued, or auto-merge disabled) and needs a human) only when the PR is open, not a draft, its head is local HEAD, its base is the review's base, the tree is clean, GitHub reports no conflict, branch-protection block or requested changes, no `needs-human` label is on it, the base has not moved (`BEHIND`), and every check passes (a skipped check is not a pass); anything else needs a human: `merge.onHuman` `comment` (default) adds the `needs-human` label and one comment (`merge.humanComment`, then the tier line and why), and a PR that already has the label gets no new comment (`labeled`, exit 10); `none` writes nothing (exit 11). A `BLOCKED` PR (branch protection) needs a human. An `UNKNOWN` merge state is read again up to 3 times, 5 seconds apart. An unsafe state (head, base, draft, closed, dirty tree, conflict, still `UNKNOWN`, gh failure, failed merge) is `refused`, exit 2, with no write. Zero CI checks need a human unless `merge.requireChecks` is false; a failing, pending or skipped check never merges. `merge.allowBehind: true` lets a `BEHIND` PR merge. A tracked repo config, or a file `REVIEW_CONFIG` names (unless it is the home config), may set `merge.onHuman`, but never `merge.humanComment` or `merge.classifier`, may only make `merge.policy` stricter, and may only set `merge.requireChecks` to true and `merge.allowBehind` to false. Each run logs an intent and an outcome record to merge-log.jsonl beside the review log. Report the one line it prints; never merge a PR it did not merge.
+ 6. Agents never re-rate a finding (severity and score fields stay refused), defer in the first round, edit, re-log or forge review records, or ask the operator to run `--waive`.
+ 7. A history rewrite (squash, split, rebase) after a review or Grade is allowed when the final tree is byte-identical: the gate compares tree hashes with the review, Grade, fix-check, recheck and close heads, and logs the carry-over as `carried`. Any other tree gets a fresh review.
+ 8. An unexpected gate refusal: one fresh review of the final branch through the normal path, then a clean close. A refusal after merging the default branch is not unexpected: re-close the existing review at the merge tip, and slice-review only the both-sides files it names; never a fresh review of the whole branch. If the gate still refuses, stop and tell the operator in chat, quoting the gate's message.
+diff --git a/builds/merge-skipped-not-green/brief.md b/builds/merge-skipped-not-green/brief.md
+new file mode 100644
+index 0000000..1d616c0
+--- /dev/null
++++ b/builds/merge-skipped-not-green/brief.md
+@@ -0,0 +1,48 @@
++# Brief: merge.mjs stops treating a skipped CI check as green (PR 2a)
++
++## Goal
++An agent merge through `packs/review-gate/runtime/merge.mjs` happens only when every required CI check actually passed.
++- Today `GREEN = ['pass', 'skipping']` (merge.mjs:26, used at :154). A skipped check counts as green, so a PR whose test job was skipped can be merged by an agent.
++- When this is done, a check in the `skipping` bucket is not green, and merge.mjs refuses or labels the PR the way it already does for other non-green checks.
++- **Except:** a repo whose CI legitimately skips a job keeps working. That has to be decided per repo, not hard-coded.
++
++**My suggestion, not a decision:** a per-repo list of check names that may skip, read from wherever merge.mjs already reads its policy. If you see a problem with that, say so before building it.
++
++## Read first
++- **packs/review-gate/runtime/merge.mjs:** the whole file. Note how it reads the policy and tier from the *installed* runtime (`~/.agent-config-studio/review-gate/review.mjs --tier-json`), never from the checkout.
++- **Config trust:** packs/review-gate/runtime/review.mjs:187 (`OWN_FILE_KEYS`) and :232-252 and :368-378, which cover what a tracked repo config may and may not set.
++  - A branch must never be able to widen its own "may skip" list. That would let the branch under review approve itself.
++  - Any new key must follow the same trust rule as `merge`.
++- **.github/workflows/ci.yml:** ACS's own CI.
++  - Find which jobs or checks can end as skipped on a normal PR (look at the `if:` conditions, e.g. the `packs` step at :119-123).
++  - ACS's own merges must not break.
++- **Tests:** packs/review-gate/tests/review.merge.test.mjs and review.basemerge.test.mjs. tests/SUITE marks review.merge `manual`, so no gate runs it: you run it.
++- **Ongoing work:** PR 1 (branch `proportionate-review`, not merged) changes review.mjs's close and lanes and several SKILL.md files. It does not touch merge.mjs.
++
++## Off limits
++- review.mjs's close, lane and tier logic;
++- every SKILL.md other than the merge rule's wording, if a skill states that skipped counts as green;
++- the frozen packs/review-gate/tests/review.test.mjs;
++- CI workflow files (.github/**).
++
++## Checks to run
++Run these in the foreground, with a long enough timeout:
++- `node packs/review-gate/tests/review.merge.test.mjs`
++- `node packs/review-gate/tests/review.basemerge.test.mjs`
++- `node packs/review-gate/tests/review.config-trust.test.mjs`
++- `node packs/review-gate/tests/review.skills.test.mjs`. It has one known failure on main, "both cross-vendor calls use the named owner".
++- `node packs/review-gate/tests/review.packs.test.mjs`. It has one known failure on main, "no shipped file names a model".
++
++Write tests first: a skipped required check refuses, and an allowed-to-skip check from the trusted config passes. Report each command's verbatim pass/fail counts.
++
++## When to stop and come back
++- **Before building any new decision logic** (the allowlist and its trust rule count), report your proposed design in a few lines and stop. I'll run it past the advisor. If you find a simpler fix that needs no new rule, say so.
++- Also stop if an existing test conflicts with the goal. Never loosen a test.
++- A change to an existing test goes in its own commit, touching test files only, with a message naming each changed assertion and the behavior it still guards.
++
++## Commits
++- Commit at the end of each phase, including this build folder.
++- Never push, never open a PR, never run reviews or other models.
++
++## Sibling check
++Before your last commit, list each check, guard, rule or output you added or changed. For each, name every other path that reaches the same data or state (other entry points, early returns, feature switches, other callers, the same pattern elsewhere) and the code that consumes it. Mark each one: applied; not needed, with the reason; or not handled. Fix what is inside this brief's scope and report the rest. Do this once and put the list in your report.
+
+warning: Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.
+  user (/Users/cortega/.codex/config.toml): `mcp_servers.Neon.type` is ignored.
+warning: `--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation.
+warning: Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.
+  user (/Users/cortega/.codex/config.toml): `mcp_servers.Neon.type` is ignored.
+warning: `--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation.
+hook: SessionStart
+hook: SessionStart Completed
+hook: UserPromptSubmit
+hook: UserPromptSubmit
+hook: UserPromptSubmit Completed
+hook: UserPromptSubmit Completed
+codex
+I’ll inspect the diff and merge decision path for correctness, then check that the tests cover the skipped-check behavior.
+
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc pwd in /Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+ succeeded in 0ms:
+/Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+
+hook: PostToolUse
+exec
+/bin/zsh -lc 'cat /Users/cortega/.codex/skills/code-review/SKILL.md' in /Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+ succeeded in 0ms:
+---
+name: code-review
+description: Single-pass, read-only code review of the current branch's committed diff for correctness — logic bugs, regressions, edge cases, error handling, data integrity. Runs the shared review engine (review.mjs), returns structured findings by severity, fixes every HIGH and MEDIUM without asking, defers what the one fix check leaves, and reports once. The script never fixes; no loop.
+---
+
+# code-review — review → fix → one report
+
+Review the committed diff vs the remote's default branch (auto-detected from `origin/HEAD`) for **code correctness only** (not style, not product scope, not security: it runs with `--code-only`, so it never starts a security pass, whatever the review config says).
+One pass, read-only reviewer, findings come back to the seat, every HIGH and MEDIUM is fixed in-context without asking (rule 10 below), then one report.
+
+## Step 1 — run the shared engine
+
+Commit the work first, including the build folder (it reviews the committed diff). Then run the same `review.mjs` every tool shares, the installed runtime, never a copy in the checkout, which is the branch's own code and could write false review evidence:
+```bash
+SCRIPT="$HOME/.agent-config-studio/review-gate/review.mjs"
+node "$SCRIPT" --code-only "<intent: what the branch delivers, its acceptance criteria, and anything deliberately out of scope>"
+```
+Context comes from files: the orchestrator's plan via --plan <plan.md> or REVIEW_PLAN, the builder's adjacent log.md if present, and already-decided findings from the review log. Inside a build loop, pass the plan; a missing plan file refuses. The optional intent string supplements those files. Decided stays decided: same-branch, same-repository rejections arrive as "already decided; don't re-raise without new evidence".
+It writes `reviews/<ts>/code-review.md` and prints findings as JSON after a `===FINDINGS_JSON===` marker. Parse that block; keep reviewId and each finding's id, including disputed and carried unlocated findings, for the status file. All retain their stored derived severity; every non-filed finding needs a status.
+
+**Who reviews.** The `reviewer` role in ACS (Models → Roles; `model-id --role reviewer --json`) is the pool, each family at its own flavor effort. A family's CLI follows its model id (`claude-…` → claude, `gpt-…` → codex, `grok-…` → grok, `gemini-…` → agy); families whose CLI is not installed are skipped and one line names them. The run stops with a message naming the fix — never trying another vendor — when `model-id` is missing (`acs install-model-id`), the role is unset (you choose it at install: `acs packs install review-gate --set-role reviewer=<family>[,…]`) or missing, no family in it has its CLI, or a named reviewer has no CLI.
+
+**Routing by size.** With config `routing` set, e.g. `[{"maxLines": 150, "family": "<small-diff family>"}, {"family": "<everything else>"}]`, the first entry whose `maxLines` the diff's changed lines (added + removed) are under picks the reviewer, and an entry without `maxLines` takes the rest; a diff touching riskPaths is never small. Order: `REVIEW_REVIEWER` / `reviewer`, then a `force` rule, then a pick (`REVIEW_PICK` for one run, or config `pick`, which prints a note that it overrides routing), then routing. Routing ignores crossFamily (a route that lands on the author's vendor says so in the why line), each family runs at its own effort, a family must be in the reviewer role, and fix checks route on the fix diff. A family no entry names (grok, say) reviews only when named. `--show-config` shows the route and why. With no `routing`, the pick decides as before.
+
+**Scoring reviewers (`--eval`).** `node "$SCRIPT" --eval [--family <f>,…] [--cases <dir>] [--repeat N] [--timeout 15m] [--jobs N] [--fresh] [--yes]` has each family (default: the reviewer role) review every case in a throwaway repo, in eval mode: no security pass, verify or second opinion, and nothing reaches the review log, a close or the push gate. A case is a folder with `case.json` (`id`, `kind` bug|clean, `intent`; a bug lists `expect: [{file, side, lines, what}]`, a clean case may list `allow`) and `base/` + `head/` trees, kept in `~/.agent-config-studio/review-gate/eval/cases/` (two examples sit in `eval/examples/` beside the script). It prints bugs caught and missed, false alarms on clean cases, and errored reviews per family, and appends one record per family to `review-log/eval-log.jsonl` as that family finishes. Each finished review is saved to `review-log/eval-progress/` as it lands; re-running the same command (same family, model, effort, cases folder and `--repeat`, same script) runs only the reviews still missing and reuses the records of families that already finished, and `--fresh` starts over. A family whose CLI reports its quota used up stops there, says when the quota resets, and the run exits 1; re-run without `--fresh` to resume. `--jobs N` runs N families at once. Over 10 reviews needs `--yes`.
+
+**Grok runs.** A grok review runs with an empty temporary HOME and the real GROK_HOME, so nothing grok borrows from `~/.claude` or `~/.cursor` (plugin MCP servers, hooks) starts, and its login is the usual one. It is refused while grok would still start an MCP server, run the project's hooks, or run in leader mode (set in any grok config layer or by macOS device management; a layer that can't be read counts as on). `grokMcpAllow` lists servers from grok's own `config.toml` that may start anyway (their tools stay denied): operator-only, in the home config or `REVIEW_GROK_MCP_ALLOW`, never a tracked repo config, and empty by default; ask-model reads the same key from the home config.
+
+**Cross-vendor.** Cross-vendor checks follow the review gate's crossFamily setting (default prefer: another vendor when available, never a blocker; the run names who checked and why). Pass `REVIEW_AUTHOR=<family or vendor that built the branch>` and `crossFamily: "prefer"` (the default) skips the author's vendor when the pool has another; `"off"` never filters. If no other vendor can run, review with what is available — never wait — and say so. The home config is the floor: a tracked repo config, `REVIEW_CONFIG` or `REVIEW_CROSS_FAMILY` may turn it on, never off (`REVIEW_CROSS_FAMILY=off` counts only when no config sets `crossFamily`); `--cross-family` prints the setting in force.
+To name one reviewer for a run: `REVIEW_REVIEWER=<family>` (or `codex`, `claude` for the Claude multi-agent team on the role's Claude families, `grok`). Say which reviewer ran.
+
+Per-run knobs (env → config file → built-in): `REVIEW_EFFORT=xhigh` (raise codex reasoning), `REVIEW_BASE=origin/master` (non-standard default branch). The config files are `.claude/review-config.json` (this repo) and `~/.agent-config-studio/review-gate/config.json` (all projects). A repo file sets `verifyCmd`, `classifier`, `base` or a `pick` that names a command only while git doesn't track it; otherwise those are ignored with a warning. Check active config, the merge policy included: `node "$SCRIPT" --show-config`. The review log is `~/.agent-config-studio/review-log/review-log.jsonl` (an existing older log under `~/.claude` keeps being used until that folder exists).
+
+**Docs focus.** `--focus docs` adds the docs instructions to the correctness prompt, for the context pass's comment and doc edits: untrue or unbacked claims, a removed comment that carried a reason, a changed directive. In the pr-review flow it goes on the one fix check (`--fix-check <review-id> --focus docs`), which reviews the fix round and the context commit together; its docs findings are fix-check findings, deferred like any other (rule 3). With `REVIEW_PATHS` it reviews a slice of comment and doc edits as a full review, and there also reports any code-line change. Never on a whole-branch review.
+
+**Big diffs: review in slices.** The prompt inlines at most 120k characters of diff; over that, the run warns and names the largest top-level folders.
+Slice the one commit instead: run the review once per path group with `REVIEW_PATHS=<pathspec>,<pathspec>` (git pathspecs, comma- or newline-separated; config `paths` also works). A list that matches no changed file is refused.
+Each slice gets its own record, findings and close, and a sliced close ignores later changes outside its paths. Close once, at the tip: commit every fix first, then close every slice at the same HEAD, one after another, and close nothing before that.
+**Run the slices in parallel:** `node "$SCRIPT" --slices "<group>;<group>" [--jobs N] --code-only "<intent>"` reviews each group (one `REVIEW_PATHS` value, so commas inside a group, `;` between groups) as its own run, at most N at a time (default 4), in this checkout. Each slice prints under `=== slice i/n: <paths> (exit c) ===` as it finishes; then `===SLICES_JSON===` lists `{paths, exit, reviewId, result}` per slice, `result` being that slice's FINDINGS_JSON. A failed slice makes the run exit non-zero: rerun only that group. A big run outlasts a foreground shell timeout, so start it in the background and wait for it to finish. Then fix, fix-check and close each slice by its review id; one HEAD for all the closes is simplest, though a slice closed earlier still counts.
+The slices together must cover every file of the diff: the push gate and `--summary` accept them only then, and a missing slice blocks the push and names the uncovered files. Coverage is by content, so a late commit needs only its own files reviewed as one more slice, closed at the tip; the slices closed earlier still count.
+
+**What the push gate accepts.**
+- A changed file is covered only when its exact path, state at the base and state at the tip are in the read list of a prompt manifest: what a review's or its fix check's reviewer was actually shown, from a close in this repository at a commit the tip descends from. Nothing is inferred from diff text, a Grade grants nothing, and a record from before manifests covers nothing (the refusal says the close predates prompt manifests: run one fresh review at the tip).
+- The tip needs one close at it (or followed only by `builds/` commits), so the tests ran there. `builds/` files need no coverage.
+- What no pass read is unseen: a close lists it (`unseen`) and is partial, and the push names it. Slice exactly those files at the tip (`REVIEW_PATHS=…`) and close that slice. That covers any commit after the fix check (tests too) and a file the size cap left out.
+- Binary, oversize and submodule changes are named as not read and make the tier HIGH; they never block the push.
+
+**Update a reviewed branch by merging the default branch into it, never by rebasing** (a rebase changes every state). After the merge, a file only the default branch changed needs nothing, a file only the branch changed keeps its read, and a file both sides changed is unseen until a slice at the tip reads it; re-close the existing review at the merge tip so the tests run there. The base moves to the default branch only through the commit `refs/remotes/origin/HEAD` names (a symbolic ref to an existing `refs/remotes/origin/<branch>`, read locally, never set by the gate, never from `REVIEW_BASE` or config `base`), and only for a push to `origin`. A review on another branch or in another clone covers nothing. Generated dependency lockfiles (package-lock.json, yarn.lock, pnpm-lock.yaml, Cargo.lock, go.sum and the others the gate lists, by exact file name in any folder) are exempt by default; the refusal and `--summary` name every exempt file as not reviewed, so the PR shows them. The operator can list more files in `coverageExempt` (globs, like `riskPaths`) or turn the defaults off with `"coverageExemptDefaults": false`: in the home config (`coverageExempt` also through `REVIEW_COVERAGE_EXEMPT`) or an untracked repo config, never a tracked one. A tracked repo config never drops these home-config values either: the home file's `coverageExempt`, `coverageExemptDefaults`, `grokMcpAllow`, `verifyCmd`, `classifier` and `base` stay in force over it. Agents don't add to the list on their own.
+
+## Step 2 — triage, then fix without asking
+
+Verify every finding against the actual code before fixing (you have the diff loaded):
+- **Keep the scores and derived severity.** The script derives severity from scores; reviewer labels are comparison text only. Scores cannot change in triage.
+- **Derived severity.** Reviewers supply likelihood and impact (integers 1–10), protected (boolean) and a concrete trigger. HIGH is risk ≥ 40, or protected with likelihood ≥ 3; LOW is unprotected risk ≤ 10, or protected with likelihood 1, and is filed (a filed protected LOW is marked `[protected]` in `--summary` and named `filed protected` in the merge tier); MEDIUM is the rest, including protected with likelihood 2, which is never filed. Fix HIGH first, then MEDIUM. HIGH, MEDIUM and all unscored findings block until fixed, REFUTED or waived. Invalid scores are re-asked once; still-unscored findings block as MEDIUM. Legacy unscored LOW findings also block. Filed findings need no close status, are already decided, and are fixed only when the operator picks them. Grade criterion FAILs stay HIGH and are never filed.
+- **Threat model.** The rubric tells reviewers who the gate defends against: one operator on their own repositories, with honest AI builders that make mistakes and that repository content can steer. Failures, timeouts, cut-off diffs, credit for unread content, weakened tests and ignored settings score at normal likelihood; a hostile outside contributor, crafted file names or paths and unusual git config, attributes or drivers score likelihood 1.
+- **Protected cases.** A demonstrated reachable exploit, stored data lost beyond ordinary undo, wrong money, or a way around the review gate in the gate's own logic: the push check, the close, a dispute or a waiver accepting work it should refuse.
+  Guard command phrasings (agent-guard) are not protected; score them by likelihood × impact because the guard is an accident barrier.
+- **Reject with a reason and evidence** (file:line or a test). HIGH/MEDIUM and unscored rejections need a REFUTED verdict from --dispute, a prior REFUTED reference on the same branch and repository, or an operator waiver. One real verdict per finding; no back-and-forth. NO-VERDICT means it stands and may be retried. If CONFIRMED, fix it. When the reviewer role has only one family, so no second family can give a verdict, only an operator waiver can reject the finding: --waive from a real terminal is the operator's own tool, and agents never ask for it (rule 9).
+- **Pre-existing findings.** A reviewer marks `preExisting: true` when the defect exists at the base and this branch neither introduced it nor made it newly reachable; the script then records `inDiff`: whether any of its places is within 3 lines of a line the branch changed (the merge-base review diff). `preExisting: true` with `inDiff: false` is pre-existing: it never blocks, needs no status, is never deferred, and `--summary` lists it with its score under "Pre-existing (not introduced here)". A protected one is listed first as "Pre-existing HIGH" and makes the merge tier HIGH (no agent merge past a known exploit) without blocking the close. With `inDiff` true or null the claim is ignored and the finding blocks as usual. Original review findings only; a fix-check finding is never pre-existing.
+- **Grouped findings.** One defect in several places comes back once, with its other places in `instances` (file, line and quote each). Each instance is quote-checked; an unlocated one is dropped with a note. Fix every place: one status covers them all, and a fixed grouped finding needs the fix check to have read every instance's file.
+
+**No confirmation (rule 10).** Send every HIGH and MEDIUM straight to the fix round, or dispute it with proof; never ask which to fix. A finding that is really a product choice (bug or feature?) gets the safe fix by default and is named in the report so the operator can reverse it. LOWs are filed. **One report, after the fix round and the fix check:** what was fixed, what was deferred and what was filed, each with its numbers (rule 11), plus any product-choice fix the operator may reverse; fixing the filed items is optional. Clean reviews still need --close and tests; a clean report alone is not done.
+
+## Step 3 — apply the fixes in-context
+
+Fix the real cause directly (you have the diff loaded; do NOT re-spawn a model to fix). Keep fixes minimal and faithful; never suppress or paper over. Then run the repo's linter/formatter on the changed files and commit before --close, never afterward. Fixes never get a full re-review. Every non-filed finding needs a fixed or rejected status; unknown keys and any severity field refuse:
+
+```json
+{"f1":{"status":"fixed"},"f2":{"status":"rejected","reason":"<why>","evidence":"<file:line or test>","refutedBy":{"review":"<prior review id>","finding":"<prior finding id>"}}}
+```
+
+After the fix check, its x… findings (and a Grade recheck's r… findings, or a criterion still failing its recheck) may instead be deferred: `{"x1":{"status":"deferred","reason":"<why>","fix":"<fix idea>"}}`. The reason is required; any severity or score field refuses; an original finding can't be deferred.
+
+Label what each fixed or rejected finding turned out to be with `response`: on `fixed`, `"real"` or `"unimportant"` (fixed though not worth it; a fix without a label is logged as real); on `rejected`, `"wrong"` (not a defect) or `"intentional"` (the behavior is meant), required on every rejection, e.g. `{"f2":{"status":"rejected","reason":"<why>","evidence":"<file:line>","response":"intentional"}}`. A label never replaces the REFUTED verdict or waiver a blocking rejection needs. `node "$SCRIPT" --noise-report [--since <date>] [--all]` counts, per reviewer family and severity band, real / unimportant / wrong / intentional / unlabeled / deferred / filed / pre-existing findings from each review's latest close (this repository unless `--all`); legacy statuses count as unlabeled.
+
+Omit refutedBy for this review's own REFUTED verdict or a waiver. The orchestrator disputes serious rejections and closes against the committed fixes. Close once, at the tip: a review inside a build phase is findings-only, and the one close runs after the last fix; the last phase's review stays findings-only too, and its open findings reach pr-review's tip review:
+
+```bash
+node "$SCRIPT" --dispute <review-id> <finding-id> --reason "<why>" --evidence "<file:line or test>"
+node "$SCRIPT" --close <review-id> --status builds/<slug>/status.json
+node "$SCRIPT" --summary
+```
+
+Close runs the whole test suite using verifyCmd from .claude/review-config.json or --test-cmd. The close's test command and the review-time `verifyCmd` run with a time limit: `testTimeoutMinutes` in the home config, or `REVIEW_TEST_TIMEOUT_MINUTES`, default 45 minutes. Their output goes to a log whose path is printed first; a failed close shows the last 40 lines and that path. If there are no tests, pass --no-tests "<reason>"; it is logged and appears in the summary. A blocking or protected finding marked fixed needs the review's one fix check: after the fix round the orchestrator runs --fix-check <review-id> once. It reads, from the base, every file changed since the review that the review did not read and every file a finding it is asked about cites, and the close accepts `fixed` only when that check was asked about the finding and read every file it cites (every instance's file for a grouped finding); a finding with no recorded file (unlocated or ambiguous), or whose files are back at their base state (the fix landed in another file, or restored them), needs only the asking. A cited file too big for the fix check's prompt stays unread: run a fresh review at the tip without --code-only (as /pr-review runs it; rule 8), which is handed the unclosed review's open findings, or have the operator waive that finding. Its security pass reads the files of that set the security pass owes. A Grade's own findings are never fixed at its close: the tip review reads them as open findings, and the Grade's close marks them `carried`. Dispute or defer its x1… findings (rule 3), close, then a hard stop, with no further model pass: no later pass reads a fix to an `x…` finding, so `fixed` on a blocking or protected one is refused; fix it, defer it, and slice its files at the tip. Use refutedBy for an already-decided finding rather than reopening its dispute without new evidence. The PR body carries the `--summary` reviewer lines (`Reviewer:` and `Security:`) and its **Deferred findings** section, never the full record. --log-outcome is optional telemetry only; it never closes a review.
+
+## Review policy (rules 1–11)
+
+1. The operator is involved only at PR merge; no agent pauses work to ask the operator to run a command.
+2. First round: every HIGH and MEDIUM from the original review is fixed, or rejected with a REFUTED verdict from a different model (`--dispute`). Nothing is deferred in this round; LOWs are filed automatically.
+3. One fix round, then one fix check. What the fix check finds (`x…`, any severity) may be deferred: `{"x1":{"status":"deferred","reason":"<why>","fix":"<fix idea>"}}`. The reason is required, `fix` is optional (the reviewer's suggestion shows otherwise), and the reviewer's score stands. The close then completes; there is no second round. One exception, in this flow rather than in the gate: when the fix check raises a HIGH in the fix itself (`inFix: true`), defer it at close (the close completes), fix it in one more commit, then review that commit's files as one slice (`REVIEW_PATHS=<those files>`) and close the slice at the tip; whatever that slice's own fix check finds is deferred. Hard stop: no third pass.
+4. Grade: a criterion still failing after one fix round and its one recheck may be deferred as "criterion not met" with the same status shape, and so may the recheck's own `r…` findings. It never silently passes.
+5. The PR body (`--summary`) lists, in order: "Acceptance criteria not met", deferred HIGHs, then all other deferred findings; `--deferred` lists them too. Agents merge only through merge.mjs, which follows the review gate's merge policy (default off: the operator merges). Never gh pr merge, auto-merge or the merge button. The merge is the approval, and the operator can send the branch back.
+   **Merge tier** (`--summary` only reports it; merge.mjs below acts on it). Each close logs a tier, and `--summary` prints `Merge tier: LOW|MEDIUM|HIGH (<reasons>). Policy <policy>: would merge | needs a human`. HIGH: a riskPaths or `merge.alwaysHuman` file (plus `.github/workflows/**` and `package.json`), a deferred HIGH or protected finding (a filed protected LOW only keeps the tier from LOW), a protected pre-existing finding, a file no reviewer could read (binary, oversize, submodule), a file the security pass owed but did not read, a failed or skipped security pass, or `--no-tests`; LOW: nothing deferred and only docs, tests or static files changed; MEDIUM otherwise.
+   `merge.policy` is `off` (default: every tier needs a human) | `strict` (LOW, docs and tests only) | `standard` (LOW) | `always` (LOW and MEDIUM; never HIGH). `merge.classifier` (default null) may move only a MEDIUM to LOW at confidence ≥ `merge.threshold` (0.8); on any failure the rules' tier stands, and the record logs `tierBy` and its probabilities.
+   A tracked repo config may only make `merge.policy` stricter and cannot set `merge.classifier`; set them in the home config or an untracked repo config.
+   **Agent merge.** After opening the PR, the orchestrator runs `node ~/.agent-config-studio/review-gate/merge.mjs` once, always the shared runtime's copy (it always reads the tier from the installed runtime, `~/.agent-config-studio/review-gate/review.mjs`, never from a script in the checkout, and refuses when that runtime is missing; `--pr <n>` names the PR, `--dry-run` only reports). Agents never merge any other way: no `gh pr merge`, no auto-merge, no merge button. It reads `--tier-json` and does one thing: policy `off` does nothing and calls no gh (`none`, exit 0); a tier the policy merges is merged with a merge commit at HEAD (`merged`, exit 0; a base with a merge queue needs a human and is never merged; a merge that only queued the PR or set auto-merge is taken back (dequeued, or auto-merge disabled) and needs a human) only when the PR is open, not a draft, its head is local HEAD, its base is the review's base, the tree is clean, GitHub reports no conflict, branch-protection block or requested changes, no `needs-human` label is on it, the base has not moved (`BEHIND`), and every check passes or is skipped; anything else needs a human: `merge.onHuman` `comment` (default) adds the `needs-human` label and one comment (`merge.humanComment`, then the tier line and why), and a PR that already has the label gets no new comment (`labeled`, exit 10); `none` writes nothing (exit 11). A `BLOCKED` PR (branch protection) needs a human. An `UNKNOWN` merge state is read again up to 3 times, 5 seconds apart. An unsafe state (head, base, draft, closed, dirty tree, conflict, still `UNKNOWN`, gh failure, failed merge) is `refused`, exit 2, with no write. Zero CI checks need a human unless `merge.requireChecks` is false; a failing or pending check never merges. `merge.allowBehind: true` lets a `BEHIND` PR merge. A tracked repo config, or a file `REVIEW_CONFIG` names (unless it is the home config), may set `merge.onHuman`, but never `merge.humanComment` or `merge.classifier`, may only make `merge.policy` stricter, and may only set `merge.requireChecks` to true and `merge.allowBehind` to false. Each run logs an intent and an outcome record to merge-log.jsonl beside the review log. Report the one line it prints; never merge a PR it did not merge.
+6. Agents never re-rate a finding (severity and score fields stay refused), defer in the first round, edit, re-log or forge review records, or ask the operator to run `--waive`.
+7. A history rewrite (squash, split, rebase) after a review or Grade is allowed when the final tree is byte-identical: the gate compares tree hashes with the review, Grade, fix-check, recheck and close heads, and logs the carry-over as `carried`. Any other tree gets a fresh review.
+8. An unexpected gate refusal: one fresh review of the final branch through the normal path, then a clean close. A refusal after merging the default branch is not unexpected: re-close the existing review at the merge tip, and slice-review only the both-sides files it names; never a fresh review of the whole branch. If the gate still refuses, stop and tell the operator in chat, quoting the gate's message.
+9. `--waive` remains the operator's own emergency tool from the operator's terminal. Only after the operator says “skip review” for the change may the agent provide the one-line `REVIEW_GATE_OVERRIDE` push command for the operator to run. Agents never offer the command unprompted or run it themselves.
+10. No confirmation before fixing: every HIGH and MEDIUM goes straight to the fix round, or is disputed with proof, without asking. A finding that is really a product choice gets the safe fix by default and is named in the report so the operator can reverse it. The operator hears once, after the fix round and fix check: what was fixed and what was filed. When the rule 3 slice ran, that report comes after the slice's close. Fixing the filed items is optional.
+11. Show the numbers: every finding shown to the operator carries its scores, e.g. `LOW 6/100 (likelihood 2/10 × impact 3/10)`, or `unscored`, never just the word. The report, `--summary` and `--deferred` print them that way.
+
+## Hard rules
+
+- Read-only reviewer; it never edits or commits.
+- Never weaken a check to make a finding disappear.
+- Cross-vendor checks follow crossFamily (see Step 1); never wait for a reviewer.
+- Builders commit at phase end and never run reviews, grades or other models themselves. The orchestrator handles those checks, pushes and opens the PR with the review summary's reviewer lines and **Deferred findings** section.
+- Never push to a protected branch. Agents merge only through merge.mjs, which follows the review gate's merge policy (default off: the operator merges). Never gh pr merge, auto-merge or the merge button.
+
+Every PR body must include a section titled exactly **Deferred findings**, using the deferred and filed findings in --summary (or `none` when empty). When chasing a bug, first check `node <review.mjs> --deferred` and merged PR descriptions with `gh pr list --state merged --search "Deferred findings in:body"`. <review.mjs> is the installed `~/.agent-config-studio/review-gate/review.mjs`. `--deferred` lists this repo by repoId, newest first; add `--all` for every repo. The trigger is the input or call path named in the issue.
+
+Use `node <review.mjs> --rubric` for the current version and score anchors. `~/.agent-config-studio/review-gate/calibration.md` contains the eight reference cases; run `node <review.mjs> --calibrate` (or `--calibrate copy.md`) after rubric changes or when evaluating a new model. Historical log records retain their stored bands and filing decisions.
+
+hook: PostToolUse
+exec
+/bin/zsh -lc 'git status --short' in /Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+ succeeded in 0ms:
+exec
+/bin/zsh -lc 'rg --files -g AGENTS.md -g CLAUDE.md' in /Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+ exited 1 in 0ms:
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+exec
+/bin/zsh -lc 'git diff --stat origin/main...HEAD' in /Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+ succeeded in 1392ms:
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-HRjEeBRb' (errno=Operation not permitted)
+2026-12-12 14:51:16.410 xcodebuild[24940:225995130]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-12 14:51:16.548 xcodebuild[24940:225995123] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-8nrg4BXU' (errno=Operation not permitted)
+2026-12-12 14:51:16.963 xcodebuild[24946:225995149]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-12 14:51:17.064 xcodebuild[24946:225995148] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+ builds/merge-skipped-not-green/brief.md            | 48 ++++++++++++++++++++++
+ packs/review-gate/runtime/merge.mjs                |  2 +-
+ .../review-gate/skills/claude/code-review/SKILL.md |  2 +-
+ .../review-gate/skills/codex/code-review/SKILL.md  |  2 +-
+ packs/review-gate/tests/review.merge.test.mjs      | 21 ++++++++--
+ 5 files changed, 68 insertions(+), 7 deletions(-)
+
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'nl -ba packs/review-gate/runtime/merge.mjs' in /Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+ succeeded in 0ms:
+     1	#!/usr/bin/env node
+     2	// merge.mjs — the agent merge. Run once by the orchestrator after the PR is open:
+     3	//   node merge.mjs [--pr <n>] [--dry-run]
+     4	// It reads the tip's merge tier and policy (review.mjs --tier-json) and does exactly one thing: merges the PR with a
+     5	// merge commit when every safety check passes, labels it needs-human and comments once, or nothing.
+     6	// One stdout line, and its exit code: merged 0 | labeled 10 | none 0 (policy off) or 11 (onHuman none) | refused 2.
+     7	// Never --auto, --admin, --squash or --rebase. Every run logs an intent record, then an outcome record, to
+     8	// merge-log.jsonl beside the review log.
+     9	import { spawnSync } from 'node:child_process'
+    10	import { accessSync, appendFileSync, constants, existsSync, statSync } from 'node:fs'
+    11	import { homedir } from 'node:os'
+    12	import { dirname, isAbsolute, join } from 'node:path'
+    13	import { randomBytes } from 'node:crypto'
+    14	
+    15	const args = process.argv.slice(2)
+    16	const DRY = args.includes('--dry-run')
+    17	const PR_ARG = args.includes('--pr') ? args[args.indexOf('--pr') + 1] : null
+    18	const LABEL = 'needs-human'
+    19	const EXIT = { merged: 0, labeled: 10, refused: 2 }
+    20	// DIRTY (conflicts) and a still-UNKNOWN state refuse; BLOCKED (branch protection) needs a human.
+    21	const REFUSED_STATES = ['DIRTY', 'UNKNOWN']
+    22	// GitHub computes mergeability lazily: an UNKNOWN state is read again up to 3 times, this far apart.
+    23	const UNKNOWN_DELAY = ((v) => Number.isFinite(v) && v >= 0 ? v : 5000)(Number(process.env.MERGE_UNKNOWN_DELAY_MS ?? 5000))
+    24	const UNKNOWN_REREADS = 3
+    25	const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+    26	const GREEN = ['pass']
+    27	const RUN = `${new Date().toISOString()}-${randomBytes(3).toString('hex')}`
+    28	
+    29	// Every helper named by its bare name (git, gh) runs from an absolute PATH entry only, so a `.` or empty entry never
+    30	// picks a repository's ./git or ./gh. This is review.mjs's which(), copied to keep the runtime standalone; with PATH
+    31	// unset, the spawn's own default. A helper that is not found fails closed: refused, naming it. Children get the same
+    32	// absolute-only PATH.
+    33	const isExecutable = (p) => {
+    34	  try {
+    35	    accessSync(p, constants.X_OK)
+    36	    return statSync(p).isFile()
+    37	  } catch {
+    38	    return false
+    39	  }
+    40	}
+    41	const PATH_DIRS = String(process.env.PATH ?? '/usr/bin:/bin').split(':').filter((dir) => isAbsolute(dir))
+    42	function which(name) {
+    43	  for (const dir of PATH_DIRS) if (isExecutable(join(dir, name))) return join(dir, name)
+    44	  return null
+    45	}
+    46	const CHILD_ENV = { ...process.env, PATH: PATH_DIRS.join(':') }
+    47	const run = (cmd, argv, cwd = undefined) => {
+    48	  const bin = String(cmd).includes('/') ? cmd : which(cmd)
+    49	  if (!bin) refuse(`${cmd} is not on PATH (only absolute PATH entries count, so a ./${cmd} in the checkout never runs)`)
+    50	  const r = spawnSync(bin, argv, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: CHILD_ENV, ...(cwd && { cwd }) })
+    51	  return { code: r.error ? null : r.status, stdout: r.stdout || '', stderr: r.stderr || '', error: r.error }
+    52	}
+    53	const git = (...argv) => run('git', argv)
+    54	const firstLine = (r) => (r.error?.message || r.stderr.trim() || r.stdout.trim() || `exit ${r.code}`).split('\n')[0]
+    55	
+    56	// The merge log sits beside the review log, in a folder that already exists: merge.mjs never creates one, so it
+    57	// can't change where review.mjs looks. --tier-json names the review log; before that, the folder review.mjs would use
+    58	// (the ACS folder, else ~/.claude/review-log/, else beside ~/.claude/review-log.jsonl). With none, records go to stderr.
+    59	const isDir = (p) => { try { return statSync(p).isDirectory() } catch { return false } }
+    60	function existingLogDir(home = homedir()) {
+    61	  for (const dir of [join(home, '.agent-config-studio', 'review-log'), join(home, '.claude', 'review-log')]) if (isDir(dir)) return dir
+    62	  return existsSync(join(home, '.claude', 'review-log.jsonl')) ? join(home, '.claude') : null
+    63	}
+    64	let logDir = existingLogDir()
+    65	let context = { run: RUN, dryRun: DRY, pr: PR_ARG ? Number(PR_ARG) : null, tip: null, policy: null, tier: null }
+    66	// true when the record was appended to the merge log.
+    67	function log(entry) {
+    68	  const line = JSON.stringify({ type: 'merge', ts: new Date().toISOString(), ...context, ...entry })
+    69	  if (!logDir || !isDir(logDir)) { console.error(`merge.mjs: no review log folder${logDir ? ` (${logDir} is missing)` : ''}; record: ${line}`); return false }
+    70	  const file = join(logDir, 'merge-log.jsonl')
+    71	  try { appendFileSync(file, line + '\n'); return true }
+    72	  catch (e) { console.error(`merge.mjs: could not append to ${file}: ${e.message}; record: ${line}`); return false }
+    73	}
+    74	let intentLogged = false
+    75	function finish(action, detail, code = EXIT[action]) {
+    76	  if (!intentLogged) log({ phase: 'intent' })
+    77	  log({ phase: 'outcome', action, reason: detail })
+    78	  console.log(`${action}${DRY ? ' (dry run)' : ''}: ${detail}`)
+    79	  process.exit(code)
+    80	}
+    81	const refuse = (reason) => finish('refused', reason)
+    82	
+    83	// 1. The review script: always the operator's installed runtime. A script in the checkout, tracked or not, is written by
+    84	// builders, so it never supplies the tier that authorizes a merge.
+    85	const top = git('rev-parse', '--show-toplevel')
+    86	if (top.code !== 0) refuse(`not in a git work tree: ${firstLine(top)}`)
+    87	const script = join(homedir(), '.agent-config-studio', 'review-gate', 'review.mjs')
+    88	if (!existsSync(script)) refuse(`the installed review runtime ${script} is missing: install the review gate pack`)
+    89	// From the toplevel, so the repo's .claude/review-config.json counts wherever merge.mjs was started.
+    90	const tierRun = run(process.execPath, [script, '--tier-json'], top.stdout.trim())
+    91	if (tierRun.stderr) process.stderr.write(tierRun.stderr)
+    92	let tier
+    93	try { tier = JSON.parse(tierRun.stdout.trim().split('\n').at(-1)) } catch { tier = null }
+    94	if (!tier || typeof tier !== 'object' || typeof tier.covered !== 'boolean')
+    95	  refuse(`${script} --tier-json gave no tier (exit ${tierRun.code}): ${firstLine(tierRun)}`)
+    96	if (typeof tier.logPath === 'string' && tier.logPath) logDir = dirname(tier.logPath)
+    97	context = { ...context, tip: tier.tip ?? null, policy: tier.policy ?? null, tier: tier.tier ?? null }
+    98	// No durable intent record, no gh call: refused, and nothing more is written.
+    99	if (!log({ phase: 'intent' })) {
+   100	  console.log(`refused${DRY ? ' (dry run)' : ''}: the intent record could not be written to the merge log (see stderr)`)
+   101	  process.exit(EXIT.refused)
+   102	}
+   103	intentLogged = true
+   104	
+   105	// 2. Covered, then the policy: off does nothing and never calls gh.
+   106	if (!tier.covered) refuse(tier.reason || 'the tip is not covered by a complete close')
+   107	if (tier.policy === 'off') finish('none', 'merge policy off', 0)
+   108	const settings = { onHuman: 'comment', humanComment: 'Needs human approval before merging.', requireChecks: true, allowBehind: false, ...(tier.merge || {}) }
+   109	
+   110	// 3. Local state, then the PR.
+   111	const HEAD = git('rev-parse', 'HEAD').stdout.trim()
+   112	if (tier.tip !== HEAD) refuse(`the tier's tip ${tier.tip} is not HEAD ${HEAD}`)
+   113	const status = git('status', '--porcelain', '--untracked-files=no')
+   114	if (status.code !== 0 || status.stdout.trim()) refuse('the working tree has uncommitted tracked changes')
+   115	const FIELDS = 'number,state,isDraft,headRefOid,baseRefName,mergeStateStatus,reviewDecision,labels,url'
+   116	function readPr() {
+   117	  const viewed = run('gh', ['pr', 'view', ...(PR_ARG ? [PR_ARG] : []), '--json', FIELDS])
+   118	  if (viewed.code !== 0) refuse(`gh pr view failed: ${firstLine(viewed)}`)
+   119	  let read
+   120	  try { read = JSON.parse(viewed.stdout) } catch { read = null }
+   121	  if (!read || typeof read !== 'object' || !Number.isInteger(read.number)) refuse(`gh pr view gave unreadable output: ${viewed.stdout.slice(0, 200)}`)
+   122	  return read
+   123	}
+   124	let pr = readPr()
+   125	for (let i = 0; i < UNKNOWN_REREADS && pr.mergeStateStatus === 'UNKNOWN'; i++) { sleep(UNKNOWN_DELAY); pr = readPr() }
+   126	context.pr = pr.number
+   127	const n = String(pr.number)
+   128	if (pr.state !== 'OPEN') refuse(`PR #${n} is ${pr.state}, not OPEN`)
+   129	if (pr.isDraft) refuse(`PR #${n} is a draft`)
+   130	if (pr.headRefOid !== HEAD) refuse(`PR #${n} head ${pr.headRefOid} is not local HEAD ${HEAD}`)
+   131	const reviewBase = branchName(tier.baseRef)
+   132	if (!reviewBase || pr.baseRefName !== reviewBase)
+   133	  refuse(`PR #${n} base ${pr.baseRefName} is not the review's base ${tier.baseRef ?? '(unknown)'}`)
+   134	if (REFUSED_STATES.includes(pr.mergeStateStatus))
+   135	  refuse(`PR #${n} merge state is ${pr.mergeStateStatus}${pr.mergeStateStatus === 'UNKNOWN' ? ` after ${UNKNOWN_REREADS} re-reads` : ''}`)
+   136	if (pr.reviewDecision === 'CHANGES_REQUESTED') refuse(`PR #${n} review decision is CHANGES_REQUESTED`)
+   137	
+   138	// 4. Would merge only when the tier says so and nothing on the PR says otherwise.
+   139	const labeled = Array.isArray(pr.labels) && pr.labels.some((l) => l?.name === LABEL)
+   140	const tierLine = `Merge tier: ${tier.tier ? tier.tier.toUpperCase() : 'none'} (${(tier.reasons || []).join('; ')}). Policy ${tier.policy}: ${tier.merges ? 'would merge' : 'needs a human'}`
+   141	const human = []
+   142	if (!tier.merges) human.push(tier.tier ? `tier ${tier.tier.toUpperCase()} under policy ${tier.policy}` : (tier.reasons || []).join('; ') || 'no merge tier')
+   143	if (pr.mergeStateStatus === 'BLOCKED') human.push('blocked by branch protection')
+   144	if (tier.merges) {
+   145	  if (labeled) human.push(`the PR has the ${LABEL} label`)
+   146	  if (pr.mergeStateStatus === 'BEHIND' && !settings.allowBehind) human.push('base moved: the base branch has commits the review did not see')
+   147	  const checked = run('gh', ['pr', 'checks', n, '--json', 'name,state,bucket'])
+   148	  let checks = null
+   149	  try { checks = JSON.parse(checked.stdout) } catch { /* below */ }
+   150	  if (!Array.isArray(checks)) {
+   151	    if (/no checks reported/i.test(checked.stderr)) checks = []
+   152	    else refuse(`gh pr checks failed: ${firstLine(checked)}`)
+   153	  }
+   154	  const notGreen = checks.filter((c) => !GREEN.includes(c?.bucket))
+   155	  if (notGreen.length) human.push(`checks not green: ${notGreen.map((c) => `${c?.name} (${c?.bucket})`).join(', ')}`)
+   156	  if (!checks.length && settings.requireChecks) human.push('no CI checks')
+   157	}
+   158	
+   159	// A base with a merge queue never merges here: gh would queue the PR, and --disable-auto can't take it out again.
+   160	const [owner, name] = (String(pr.url || '').match(/\/([^/]+)\/([^/]+)\/pull\/\d+\/?$/) || []).slice(1)
+   161	if (!human.length) {
+   162	  if (!owner || !name) refuse(`could not tell the repository from the PR url ${JSON.stringify(pr.url)} to check for a merge queue`)
+   163	  const queue = graphql('query($owner: String!, $name: String!, $branch: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: $branch) { id } } }',
+   164	    ['-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `branch=${pr.baseRefName}`])
+   165	  if (!queue.data?.repository) refuse(`could not check the base for a merge queue: ${queue.error}`)
+   166	  if (queue.data.repository.mergeQueue) human.push('base uses a merge queue')
+   167	}
+   168	if (!human.length) {
+   169	  if (DRY) finish('merged', `PR #${n} would merge at ${HEAD}`)
+   170	  const merged = run('gh', ['pr', 'merge', n, '--merge', '--match-head-commit', HEAD])
+   171	  if (merged.code !== 0) refuse(`gh pr merge failed: ${firstLine(merged)}`)
+   172	  // Success may only have queued it or set auto-merge: merged means state MERGED now.
+   173	  const PR_QUERY = 'query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { id state isInMergeQueue autoMergeRequest { enabledAt } } } }'
+   174	  const prVars = ['-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${n}`]
+   175	  const after = graphql(PR_QUERY, prVars)
+   176	  const now = after.data?.repository?.pullRequest
+   177	  if (now?.state === 'MERGED') finish('merged', `PR #${n} at ${HEAD}`)
+   178	  if (now?.isInMergeQueue) {
+   179	    const dequeued = graphql('mutation($id: ID!) { dequeuePullRequest(input: { id: $id }) { clientMutationId } }', ['-f', `id=${now.id}`])
+   180	    if (!dequeued.data) refuse(`gh pr merge put PR #${n} in a merge queue and dequeuing it failed, so it may still be queued: ${dequeued.error}`)
+   181	    human.push('base uses a merge queue; not merged')
+   182	  } else if (!now) {
+   183	    run('gh', ['pr', 'merge', n, '--disable-auto'])
+   184	    refuse(`gh pr merge ran, but its result could not be read, so PR #${n} may still be queued or set to auto-merge (tried to disable auto-merge): ${after.error}`)
+   185	  } else if (now.autoMergeRequest) {
+   186	    // We never enable auto-merge, so take back what the merge call set, and confirm it is gone.
+   187	    const autoOn = `auto-merge may still be enabled on PR ${n}; disable it in GitHub`
+   188	    const disabled = run('gh', ['pr', 'merge', n, '--disable-auto'])
+   189	    if (disabled.code !== 0) refuse(`${autoOn} (gh pr merge --disable-auto failed: ${firstLine(disabled)})`)
+   190	    const again = graphql(PR_QUERY, prVars)
+   191	    const still = again.data?.repository?.pullRequest
+   192	    if (!still || still.autoMergeRequest) refuse(`${autoOn} (${still ? 'it still reads as set' : `re-read failed: ${again.error}`})`)
+   193	    human.push('base uses a merge queue or auto-merge; not merged')
+   194	  } else human.push(`gh pr merge did not merge PR #${n} (state ${now.state}); not merged`)
+   195	}
+   196	
+   197	// 5. Needs a human.
+   198	const why = human.join('; ')
+   199	if (settings.onHuman === 'none') finish('none', `PR #${n} needs a human (${why}); onHuman none`, 11)
+   200	if (labeled) finish('labeled', `PR #${n} already has ${LABEL} (${why}); no new comment`)
+   201	if (DRY) finish('labeled', `PR #${n} would get ${LABEL} and one comment (${why})`)
+   202	const listed = run('gh', ['label', 'list', '--search', LABEL, '--json', 'name', '--limit', '100'])
+   203	if (listed.code !== 0) refuse(`gh label list failed (exit ${listed.code}): ${firstLine(listed)}`)
+   204	// A search that matches no label prints nothing at all, not [].
+   205	let repoLabels
+   206	try { repoLabels = listed.stdout.trim() ? JSON.parse(listed.stdout) : [] } catch { repoLabels = null }
+   207	if (!Array.isArray(repoLabels)) refuse(`gh label list gave unreadable output (exit 0): ${listed.stdout.trim().split('\n')[0].slice(0, 200)}`)
+   208	if (!repoLabels.some((l) => l?.name === LABEL)) {
+   209	  const created = run('gh', ['label', 'create', LABEL, '--color', 'D93F0B', '--description', 'A human approves before this merges'])
+   210	  if (created.code !== 0) refuse(`gh label create failed: ${firstLine(created)}`)
+   211	}
+   212	const added = run('gh', ['pr', 'edit', n, '--add-label', LABEL])
+   213	if (added.code !== 0) refuse(`gh pr edit --add-label failed: ${firstLine(added)}`)
+   214	const body = `${settings.humanComment}\n\n${tierLine}\n\nWhy a human: ${why}`
+   215	const commented = run('gh', ['pr', 'comment', n, '--body', body])
+   216	if (commented.code !== 0) refuse(`gh pr comment failed (the label was added): ${firstLine(commented)}`)
+   217	finish('labeled', `PR #${n} labeled ${LABEL} (${why})`)
+   218	
+   219	// gh api graphql: { data } or { error }.
+   220	function graphql(query, vars) {
+   221	  const r = run('gh', ['api', 'graphql', '-f', `query=${query}`, ...vars])
+   222	  let body = null
+   223	  try { body = JSON.parse(r.stdout) } catch { /* below */ }
+   224	  if (r.code === 0 && body?.data && !body.errors) return { data: body.data }
+   225	  return { error: body?.errors?.map((e) => e.message).join('; ') || firstLine(r) }
+   226	}
+   227	// The review's base as a branch name: refs/heads/x, refs/remotes/<remote>/x and <remote>/x all name x.
+   228	function branchName(ref) {
+   229	  if (typeof ref !== 'string' || !ref) return null
+   230	  let name = ref.replace(/^refs\/heads\//, '').replace(/^refs\/remotes\//, '')
+   231	  const remotes = git('remote').stdout.split('\n').filter(Boolean)
+   232	  const remote = remotes.find((r) => name.startsWith(`${r}/`))
+   233	  if (remote) name = name.slice(remote.length + 1)
+   234	  else if (ref.startsWith('refs/remotes/')) name = name.split('/').slice(1).join('/')
+   235	  return name
+   236	}
+
+exec
+/bin/zsh -lc "sed -n '1,370p' packs/review-gate/tests/review.merge.test.mjs" in /Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+ succeeded in 0ms:
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { after, beforeEach, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+// merge.mjs: reads the tip's tier (review.mjs --tier-json) and the merge policy, then merges the PR, labels it
+// needs-human and comments once, or does nothing. gh is a PATH stub that logs every argv and answers only the calls
+// a test's table names; anything else exits 2. Most tests install a fake review.mjs as the operator's runtime
+// (~/.agent-config-studio/review-gate/review.mjs, the only one merge.mjs reads) that prints a chosen --tier-json; the B9
+// and B10 tests install the real review.mjs there and run it end to end.
+// gh fixture shapes come from real read-only calls on 2026-11-05 (gh 2.83.2): `gh pr view 40 --json number,state,
+// isDraft,headRefOid,baseRefName,mergeStateStatus,reviewDecision,labels,url` and `gh pr checks 40 --json
+// name,state,bucket` on crisnc100/agent-config-studio; that `pr checks --json` exited 0 with a pending check. The
+// label objects follow gh's documented { id, name, description, color }.
+const RUNTIME = join(dirname(fileURLToPath(import.meta.url)), '..', 'runtime')
+const MERGE = join(RUNTIME, 'merge.mjs'), REVIEW = join(RUNTIME, 'review.mjs')
+const ROOT = mkdtempSync(join(tmpdir(), 'review-merge-test-'))
+const HOME = join(ROOT, 'home'), REPO = join(ROOT, 'repo'), BIN = join(ROOT, 'bin')
+const GH_LOG = join(ROOT, 'gh-calls.jsonl'), GH_TABLE = join(ROOT, 'gh-table.json')
+const FAKE_LOG = join(ROOT, 'fake-log', 'review-log.jsonl'), MERGE_LOG = join(ROOT, 'fake-log', 'merge-log.jsonl')
+const REAL_LOG = join(HOME, '.agent-config-studio/review-log/review-log.jsonl')
+const HOME_CONFIG = join(HOME, '.agent-config-studio/review-gate/config.json')
+const INSTALLED = join(HOME, '.agent-config-studio/review-gate/review.mjs')
+mkdirSync(BIN)
+after(() => rmSync(ROOT, { recursive: true, force: true }))
+const stub = (name, body) => { writeFileSync(join(BIN, name), `#!${process.execPath}\n${body}`); chmodSync(join(BIN, name), 0o755) }
+// The gh stub: table keys are "<a0> <a1>" ("pr view", "pr checks", "pr merge", "label list", ...), each
+// { stdout, stderr, code }. A key missing from the table is an unexpected call: logged, refused with exit 2.
+// gh api graphql calls are keyed by their query: "graphql queue" (the base's merge queue), "graphql pr" (the PR read
+// after a merge) and "graphql dequeue" (the dequeuePullRequest mutation).
+stub('gh', `
+const fs = require('node:fs')
+const a = process.argv.slice(2)
+fs.appendFileSync(${JSON.stringify(GH_LOG)}, JSON.stringify(a) + '\\n')
+const table = fs.existsSync(${JSON.stringify(GH_TABLE)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(GH_TABLE)}, 'utf8')) : {}
+const keyOf = (x) => {
+  if (x[0] !== 'api' || x[1] !== 'graphql') return x.slice(0, 2).join(' ')
+  const q = x.find((v) => v.startsWith('query=')) || ''
+  return q.includes('dequeuePullRequest') ? 'graphql dequeue' : q.includes('mergeQueue') ? 'graphql queue' : q.includes('pullRequest') ? 'graphql pr' : 'graphql ?'
+}
+const key = keyOf(a)
+let answer = table[key]
+// A list answers call by call (the last one repeats): the nth call with this key gets the nth answer.
+if (Array.isArray(answer)) {
+  const seen = fs.readFileSync(${JSON.stringify(GH_LOG)}, 'utf8').trim().split('\\n').filter((l) => keyOf(JSON.parse(l)) === key).length
+  answer = answer[Math.min(seen, answer.length) - 1]
+}
+if (!answer) { process.stderr.write('gh stub: unexpected call ' + a.join(' ') + '\\n'); process.exit(2) }
+if (answer.stdout) process.stdout.write(answer.stdout)
+if (answer.stderr) process.stderr.write(answer.stderr)
+process.exit(answer.code ?? 0)
+`)
+// Model CLIs for the real review.mjs runs: no findings, ever.
+stub('model-id', `const a=process.argv.slice(2), ids={sol:'gpt-stub-sol',opus:'claude-stub-opus',grok:'grok-stub'}; console.log(a[0]==='--role' ? JSON.stringify({use:['sol','opus','grok'],ids:['gpt-stub-sol','claude-stub-opus','grok-stub']}) : a[0]==='--flavor' ? JSON.stringify({flavor:{effort:'high'}}) : ids[a[0]] || 'stub-'+a[0])`)
+const modelBody = `
+const fs = require('node:fs')
+const a = process.argv.slice(2)
+if (a[0] === 'mcp') { console.log('[]'); process.exit(0) }
+const schema = a.includes('--output-schema') ? fs.readFileSync(a[a.indexOf('--output-schema')+1],'utf8') : a[a.indexOf('--json-schema')+1]
+const reply = schema.includes('"scores"') ? '{"scores":[]}' : schema.includes('"verdicts"') ? '{"verdicts":[]}' : '{"findings":[]}'
+if (a.includes('-o')) fs.writeFileSync(a[a.indexOf('-o')+1], reply)
+else console.log(JSON.stringify({structured_output:JSON.parse(reply),structuredOutput:JSON.parse(reply),modelUsage:{'stub-grok':{}}}))
+`
+for (const name of ['codex', 'claude', 'grok']) stub(name, modelBody)
+
+// The fake review script: prints FAKE_TIER over a covered LOW at HEAD; { "covered": false } prints the uncovered shape.
+const FAKE_REVIEW = `import { execFileSync } from 'node:child_process'
+if (!process.argv.includes('--tier-json')) { console.error('fake review: --tier-json only'); process.exit(9) }
+import { accessSync, constants } from 'node:fs'
+const gitBin = process.env.PATH.split(':').filter((d) => d.startsWith('/')).map((d) => d + '/git').find((p) => { try { accessSync(p, constants.X_OK); return true } catch { return false } })
+const tip = execFileSync(gitBin, ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+const over = JSON.parse(process.env.FAKE_TIER || '{}')
+if (process.env.FAKE_TIER_RAW) { console.log(process.env.FAKE_TIER_RAW); process.exit(Number(process.env.FAKE_TIER_CODE || 0)) }
+if (over.covered === false) { console.log(JSON.stringify({ tip, covered: false, reason: 'No complete close covers HEAD', logPath: process.env.FAKE_LOG })); process.exit(3) }
+console.log(JSON.stringify({ tip, covered: true, base: 'a'.repeat(40), baseRef: 'origin/main', tier: 'low', reasons: ['no logic or other files changed'],
+  policy: 'standard', merges: true, docsTestsOnly: true, deferred: [], logPath: process.env.FAKE_LOG,
+  merge: { onHuman: 'comment', humanComment: 'Needs human approval before merging.', requireChecks: true, allowBehind: false }, ...over }))
+`
+
+const env = (extra = {}) => ({ HOME, CODEX_HOME: join(HOME, '.codex'), GROK_HOME: join(HOME, '.grok'), GIT_CONFIG_GLOBAL: join(HOME, 'isolated.gitconfig'),
+  GIT_CONFIG_NOSYSTEM: '1', PATH: [BIN, dirname(process.execPath), '/usr/bin', '/bin'].join(':'), TMPDIR: ROOT, REVIEW_BASE: 'main', REVIEW_REVIEWER: 'sol',
+  FAKE_LOG, MERGE_UNKNOWN_DELAY_MS: '0', ...extra })
+function run(command, args, extra = {}) {
+  const r = spawnSync(command, args, { cwd: REPO, env: env(extra), encoding: 'utf8', timeout: 60000 })
+  return { ...r, out: `${r.stdout || ''}\n${r.stderr || ''}` }
+}
+const merge = (args = [], extra = {}) => run(process.execPath, [MERGE, ...args], extra)
+const fake = (tier = {}, args = [], extra = {}) => merge(args, { FAKE_TIER: JSON.stringify(tier), ...extra })
+function git(...args) {
+  const r = run('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
+  assert.equal(r.status, 0, r.out)
+  return r.stdout.trim()
+}
+function commit(files) {
+  for (const [path, text] of Object.entries(files)) { mkdirSync(dirname(join(REPO, path)), { recursive: true }); writeFileSync(join(REPO, path), text) }
+  git('add', ...Object.keys(files)); git('commit', '-qm', `change ${Object.keys(files).join(' ')}`)
+  return git('rev-parse', 'HEAD')
+}
+const jsonl = (path) => existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : []
+const calls = () => jsonl(GH_LOG)
+const WRITES = ['pr merge', 'pr edit', 'pr comment', 'label create']
+const writes = () => calls().filter((a) => WRITES.includes(a.slice(0, 2).join(' ')) || a.some((v) => /^query=\s*mutation/.test(v)))
+const graphql = (data) => out({ data })
+// The stub's key for one logged call (the same rule as inside the stub).
+const keyOf = (x) => {
+  if (x[0] !== 'api' || x[1] !== 'graphql') return x.slice(0, 2).join(' ')
+  const q = x.find((v) => v.startsWith('query=')) || ''
+  return q.includes('dequeuePullRequest') ? 'graphql dequeue' : q.includes('mergeQueue') ? 'graphql queue' : q.includes('pullRequest') ? 'graphql pr' : 'graphql ?'
+}
+const prAfter = (over = {}) => graphql({ repository: { pullRequest: { id: 'PR_node41', state: 'MERGED', isInMergeQueue: false, autoMergeRequest: null, ...over } } })
+const varOf = (a, name) => { const i = a.findIndex((v, j) => ['-f', '-F'].includes(a[j - 1]) && v.startsWith(`${name}=`)); return i < 0 ? undefined : a[i].slice(name.length + 1) }
+const head = () => git('rev-parse', 'HEAD')
+
+// gh answers in the captured shapes.
+const prView = (over = {}) => ({ baseRefName: 'main', headRefOid: head(), isDraft: false, labels: [], mergeStateStatus: 'CLEAN', number: 41,
+  reviewDecision: '', state: 'OPEN', url: 'https://github.com/o/r/pull/41', ...over })
+const check = (name, bucket, state = { pass: 'SUCCESS', fail: 'FAILURE', pending: 'IN_PROGRESS', skipping: 'SKIPPED', cancel: 'CANCELLED' }[bucket]) => ({ bucket, name, state })
+const label = (name) => ({ id: `LA_${name}`, name, description: '', color: 'd93f0b' })
+const out = (value, code = 0) => ({ stdout: JSON.stringify(value) + '\n', code })
+function gh({ view = prView(), checks = [check('syntax', 'pass'), check('docs', 'pass')], repoLabels = [], merged = { stdout: '' }, extra = {} } = {}) {
+  const table = { 'pr view': out(view), 'graphql queue': graphql({ repository: { mergeQueue: null } }), 'graphql pr': prAfter(), 'pr checks': out(checks), 'pr merge': merged, 'label list': out(repoLabels),
+    'label create': { stdout: '' }, 'pr edit': { stdout: 'https://github.com/o/r/pull/41\n' }, 'pr comment': { stdout: 'https://github.com/o/r/pull/41#issuecomment-1\n' }, ...extra }
+  writeFileSync(GH_TABLE, JSON.stringify(table))
+}
+const NEVER = ['--auto', '--admin', '--squash', '--rebase']
+const neverFlags = () => { for (const a of calls()) for (const flag of NEVER) assert.ok(!a.includes(flag), `${flag} in ${a.join(' ')}`) }
+const lastOutcome = (path = MERGE_LOG) => jsonl(path).filter((e) => e.phase === 'outcome').at(-1)
+function installRealReview() {
+  copyFileSync(REVIEW, INSTALLED)
+  copyFileSync(join(RUNTIME, 'context-pass.mjs'), join(dirname(INSTALLED), 'context-pass.mjs'))
+}
+
+beforeEach(() => {
+  for (const path of [HOME, REPO, GH_LOG, GH_TABLE, dirname(FAKE_LOG)]) rmSync(path, { recursive: true, force: true })
+  mkdirSync(HOME, { recursive: true }); mkdirSync(REPO); mkdirSync(dirname(FAKE_LOG))
+  git('init', '-q', '-b', 'main')
+  git('remote', 'add', 'origin', 'https://example.invalid/o/r.git')
+  commit({ 'README.md': 'base\n' })
+  mkdirSync(dirname(INSTALLED), { recursive: true }); writeFileSync(INSTALLED, FAKE_REVIEW)
+  git('checkout', '-qb', 'feat')
+  commit({ 'docs/guide.md': '# Guide\n' })
+})
+
+test('B1 policy off: no gh call at all, none, exit 0, logged', () => {
+  gh()
+  const r = fake({ policy: 'off', merges: false })
+  assert.equal(r.status, 0, r.out)
+  assert.match(r.stdout, /^none: /)
+  assert.equal(r.stdout.trim().split('\n').length, 1, 'one stdout line')
+  assert.deepEqual(calls(), [])
+  assert.equal(lastOutcome().action, 'none')
+})
+
+test('B1 with the real review.mjs and no config the policy is off: no gh call', () => {
+  installRealReview()
+  assert.equal(run(process.execPath, [REVIEW], {}).status, 0)
+  const id = jsonl(REAL_LOG).filter((e) => e.type === 'review').at(-1).id
+  writeFileSync(join(ROOT, 'statuses.json'), '{}')
+  assert.equal(run(process.execPath, [REVIEW, '--close', id, '--status', join(ROOT, 'statuses.json'), '--test-cmd', 'true']).status, 0)
+  writeFileSync(GH_TABLE, '{}')
+  const r = merge()
+  assert.equal(r.status, 0, r.out)
+  assert.match(r.stdout, /^none: /)
+  assert.deepEqual(calls(), [])
+})
+
+test('B2 standard, LOW, every check passes, CLEAN: checks are read before exactly one merge at HEAD', () => {
+  gh()
+  const r = fake()
+  assert.equal(r.status, 0, r.out)
+  assert.match(r.stdout, /^merged: /)
+  const seen = calls().map((a) => a.slice(0, 2).join(' '))
+  assert.deepEqual(seen, ['pr view', 'pr checks', 'api graphql', 'pr merge', 'api graphql'])
+  assert.deepEqual(calls()[1], ['pr', 'checks', '41', '--json', 'name,state,bucket'])
+  assert.deepEqual([keyOf(calls()[2]), varOf(calls()[2], 'owner'), varOf(calls()[2], 'name'), varOf(calls()[2], 'branch')], ['graphql queue', 'o', 'r', 'main'])
+  assert.deepEqual(calls()[3], ['pr', 'merge', '41', '--merge', '--match-head-commit', head()])
+  assert.deepEqual([keyOf(calls()[4]), varOf(calls()[4], 'number')], ['graphql pr', '41'])
+  assert.equal(calls()[0][0], 'pr'); assert.ok(calls()[0].includes('--json'))
+  neverFlags()
+  assert.equal(lastOutcome().action, 'merged')
+})
+
+test('B2 --pr is passed to gh pr view', () => {
+  gh()
+  allowedMerge(fake({}, ['--pr', '41']))
+  assert.deepEqual(calls()[0].slice(0, 3), ['pr', 'view', '41'])
+})
+function allowedMerge(r) { assert.equal(r.status, 0, r.out); assert.match(r.stdout, /^merged: /) }
+
+test('B3 MEDIUM: label created when missing, added, one comment with the tier line and reasons; exit 10', () => {
+  gh()
+  const r = fake({ tier: 'medium', reasons: ['logic changed: 2 line(s) in 1 file(s)'], merges: false })
+  assert.equal(r.status, 10, r.out)
+  assert.match(r.stdout, /^labeled: /)
+  const seen = calls().map((a) => a.slice(0, 2).join(' '))
+  assert.ok(!seen.includes('pr merge') && !seen.includes('pr checks'), seen.join(', '))
+  assert.equal(calls().filter((a) => a[0] === 'label' && a[1] === 'create').length, 1)
+  assert.deepEqual(calls().find((a) => a[1] === 'edit'), ['pr', 'edit', '41', '--add-label', 'needs-human'])
+  const comments = calls().filter((a) => a[1] === 'comment')
+  assert.equal(comments.length, 1)
+  const body = comments[0][comments[0].indexOf('--body') + 1]
+  assert.match(body, /^Needs human approval before merging\./)
+  assert.match(body, /Merge tier: MEDIUM \(logic changed: 2 line\(s\) in 1 file\(s\)\)\. Policy standard: needs a human/)
+  assert.equal(lastOutcome().action, 'labeled')
+})
+
+test('B3 a second run with the label present posts no new comment and writes nothing', () => {
+  gh({ view: prView({ labels: [label('needs-human')] }), repoLabels: [label('needs-human')] })
+  const r = fake({ tier: 'medium', reasons: ['logic changed'], merges: false })
+  assert.equal(r.status, 10, r.out)
+  assert.match(r.stdout, /^labeled: /)
+  assert.deepEqual(writes(), [])
+})
+
+test('B3 a label the repo already has is not created again', () => {
+  gh({ repoLabels: [label('needs-human')] })
+  assert.equal(fake({ tier: 'medium', merges: false }).status, 10)
+  assert.equal(calls().filter((a) => a[0] === 'label' && a[1] === 'create').length, 0)
+  assert.equal(calls().filter((a) => a[1] === 'comment').length, 1)
+})
+
+// gh 2.83 prints nothing, exit 0, when `gh label list --search needs-human --json name` matches no label.
+test('B3 a repo without the label (gh label list prints nothing) gets it created, added and one comment', () => {
+  gh({ extra: { 'label list': { stdout: '' } } })
+  const r = fake({ tier: 'medium', merges: false })
+  assert.equal(r.status, 10, r.out)
+  assert.match(r.stdout, /^labeled: PR #41 labeled needs-human/)
+  assert.equal(calls().filter((a) => a[0] === 'label' && a[1] === 'create').length, 1)
+  assert.deepEqual(calls().find((a) => a[1] === 'edit'), ['pr', 'edit', '41', '--add-label', 'needs-human'])
+  assert.equal(calls().filter((a) => a[1] === 'comment').length, 1)
+})
+
+test('B3 a failing or unreadable gh label list refuses with the exit code and gh\'s own words, and writes nothing', () => {
+  const cases = [
+    [{ stderr: 'HTTP 401: Bad credentials\n', code: 1 }, /^refused: gh label list failed \(exit 1\): HTTP 401: Bad credentials$/m],
+    [{ stdout: 'not json at all\n' }, /^refused: gh label list gave unreadable output \(exit 0\): not json at all$/m],
+    [{ stdout: '{"name":"needs-human"}\n' }, /^refused: gh label list gave unreadable output \(exit 0\): \{"name":"needs-human"\}$/m],
+  ]
+  for (const [answer, message] of cases) {
+    rmSync(GH_LOG, { force: true })
+    gh({ extra: { 'label list': answer } })
+    const r = fake({ tier: 'medium', merges: false })
+    assert.equal(r.status, 2, r.out)
+    assert.match(r.stdout, message)
+    assert.deepEqual(writes(), [])
+  }
+})
+
+const bodyOf = () => { const c = calls().find((a) => a[1] === 'comment'); return c && c[c.indexOf('--body') + 1] }
+test('B4 LOW with a failing, pending or cancelled check, zero checks, BEHIND, or a needs-human label: needs a human, with the reason', () => {
+  const cases = [
+    [{ checks: [check('syntax', 'pass'), check('unit', 'fail')] }, /checks not green: unit \(fail\)/],
+    [{ checks: [check('unit', 'pending')] }, /checks not green: unit \(pending\)/],
+    [{ checks: [check('unit', 'cancel')] }, /checks not green: unit \(cancel\)/],
+    [{ checks: [] }, /no CI checks/],
+    [{ view: null, behind: true }, /base moved/],
+    [{ view: null, labeled: true }, /needs-human label/],
+  ]
+  for (const [setup, reason] of cases) {
+    rmSync(GH_LOG, { force: true })
+    const view = setup.behind ? prView({ mergeStateStatus: 'BEHIND' }) : setup.labeled ? prView({ labels: [label('needs-human')] }) : prView()
+    gh({ view, ...(setup.checks && { checks: setup.checks }) })
+    const r = fake()
+    assert.equal(r.status, 10, `${reason}: ${r.out}`)
+    assert.match(r.stdout, /^labeled: /)
+    assert.match(r.stdout, reason)
+    assert.ok(!calls().some((a) => a[1] === 'merge'), `${reason}: merged`)
+    if (!setup.labeled) assert.match(bodyOf(), reason)
+    else assert.deepEqual(writes(), [], 'the label was there: no new comment')
+    assert.match(lastOutcome().reason, reason)
+  }
+})
+
+test('B4 a check with an unknown bucket is not green', () => {
+  gh({ checks: [check('odd', 'neutral', 'NEUTRAL')] })
+  const r = fake()
+  assert.equal(r.status, 10, r.out)
+  assert.match(r.stdout, /checks not green: odd \(neutral\)/)
+})
+
+test('B4 a skipped check beside passing ones is not green: labeled, one comment naming it, never merged', () => {
+  gh({ checks: [check('syntax', 'pass'), check('unit', 'skipping')] })
+  const r = fake()
+  assert.equal(r.status, 10, r.out)
+  assert.match(r.stdout, /^labeled: /)
+  assert.match(r.stdout, /checks not green: unit \(skipping\)/)
+  assert.doesNotMatch(r.stdout, /syntax/)
+  assert.ok(!calls().some((a) => a[1] === 'merge'), 'merged')
+  assert.ok(calls().some((a) => a[0] === 'pr' && a[1] === 'edit' && a.includes('needs-human')), 'no needs-human label added')
+  assert.match(bodyOf(), /checks not green: unit \(skipping\)/)
+  assert.equal(lastOutcome().action, 'labeled')
+})
+
+test('B4 allowBehind (home-only) lets a BEHIND PR merge', () => {
+  gh({ view: prView({ mergeStateStatus: 'BEHIND' }) })
+  allowedMerge(fake({ merge: { onHuman: 'comment', humanComment: 'x', requireChecks: true, allowBehind: true } }))
+})
+
+test('B5 requireChecks false never lets a failing, pending, cancelled or skipped check through; it only allows zero checks', () => {
+  const loose = { merge: { onHuman: 'comment', humanComment: 'Needs human approval before merging.', requireChecks: false, allowBehind: false } }
+  for (const bucket of ['fail', 'pending', 'cancel', 'skipping']) {
+    rmSync(GH_LOG, { force: true })
+    gh({ checks: [check('unit', bucket)] })
+    const r = fake(loose)
+    assert.equal(r.status, 10, `${bucket}: ${r.out}`)
+    assert.ok(!calls().some((a) => a[1] === 'merge'), bucket)
+  }
+  rmSync(GH_LOG, { force: true })
+  gh({ checks: [] })
+  allowedMerge(fake(loose))
+})
+
+test('B5 zero checks reported as gh\'s "no checks reported" error count as zero checks', () => {
+  gh({ extra: { 'pr checks': { stderr: "no checks reported on the 'feat' branch\n", code: 1 } } })
+  const r = fake()
+  assert.equal(r.status, 10, r.out)
+  assert.match(r.stdout, /no CI checks/)
+})
+
+test('B6 refused, with no gh write, exit 2 and a log record, for every unsafe state', () => {
+  const other = 'b'.repeat(40)
+  const cases = [
+    ['head differs', () => gh({ view: prView({ headRefOid: other }) }), {}, /head/i],
+    ['draft', () => gh({ view: prView({ isDraft: true }) }), {}, /draft/i],
+    ['closed', () => gh({ view: prView({ state: 'CLOSED' }) }), {}, /CLOSED/],
+    ['merged', () => gh({ view: prView({ state: 'MERGED' }) }), {}, /MERGED/],
+    ['uncovered', () => gh(), { covered: false }, /No complete close covers HEAD/],
+    ['tier tip differs', () => gh(), { tip: other }, /tip/i],
+    ['base mismatch', () => gh({ view: prView({ baseRefName: 'staging' }) }), {}, /base/i],
+    ['DIRTY', () => gh({ view: prView({ mergeStateStatus: 'DIRTY' }) }), {}, /DIRTY/],
+    ['UNKNOWN', () => gh({ view: prView({ mergeStateStatus: 'UNKNOWN' }) }), {}, /UNKNOWN/],
+    ['changes requested', () => gh({ view: prView({ reviewDecision: 'CHANGES_REQUESTED' }) }), {}, /CHANGES_REQUESTED/],
+    ['gh view fails', () => gh({ extra: { 'pr view': { stderr: 'HTTP 401: Bad credentials\n', code: 1 } } }), {}, /401/],
+    ['gh view garbage', () => gh({ extra: { 'pr view': { stdout: 'not json\n' } } }), {}, /gh pr view/],
+    ['gh checks fails', () => gh({ extra: { 'pr checks': { stderr: 'HTTP 502\n', code: 1 } } }), {}, /502/],
+    ['merge fails', () => gh({ merged: { stderr: 'Pull request is not mergeable: the base branch policy prohibits the merge\n', code: 1 } }), {}, /base branch policy/],
+  ]
+  for (const [name, setup, tier, reason] of cases) {
+    rmSync(GH_LOG, { force: true })
+    setup()
+    const r = fake(tier)
+    assert.equal(r.status, 2, `${name}: ${r.out}`)
+    assert.match(r.stdout, /^refused: /, name)
+    assert.match(r.stdout, reason, name)
+    const written = writes().filter((a) => !(name === 'merge fails' && a[1] === 'merge'))
+    assert.deepEqual(written, [], `${name}: ${JSON.stringify(written)}`)
+    if (name === 'merge fails') assert.equal(writes().length, 1, 'one merge attempt, then no label or comment')
+    if (name === 'uncovered' || name === 'tier tip differs') assert.deepEqual(calls(), [], `${name}: refused before gh`)
+    const outcome = lastOutcome()
+    assert.equal(outcome.action, 'refused', name)
+    assert.match(outcome.reason, reason, name)
+  }
+})
+
+test('B6 a dirty working tree is refused before gh', () => {
+  gh()
+  writeFileSync(join(REPO, 'docs/guide.md'), '# Guide\nedited\n')
+  const r = fake()
+  assert.equal(r.status, 2, r.out)
+  assert.match(r.stdout, /^refused: .*uncommitted/i)
+  assert.deepEqual(calls(), [])
+})
+
+test('B6 the review script failing or printing garbage is refused', () => {
+  gh()
+  const r = merge([], { FAKE_TIER_RAW: 'not json', FAKE_TIER_CODE: '1' })
+  assert.equal(r.status, 2, r.out)
+
+hook: PostToolUse
+hook: PostToolUse
+exec
+/bin/zsh -lc 'rg -n "skipping|GREEN|pr checks|onHuman|requireChecks" packs/review-gate/runtime/merge.mjs packs/review-gate/tests/review.basemerge.test.mjs packs/review-gate/tests/review.skills.test.mjs .github/workflows/ci.yml' in /Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+ succeeded in 0ms:
+packs/review-gate/runtime/merge.mjs:6:// One stdout line, and its exit code: merged 0 | labeled 10 | none 0 (policy off) or 11 (onHuman none) | refused 2.
+packs/review-gate/runtime/merge.mjs:26:const GREEN = ['pass']
+packs/review-gate/runtime/merge.mjs:108:const settings = { onHuman: 'comment', humanComment: 'Needs human approval before merging.', requireChecks: true, allowBehind: false, ...(tier.merge || {}) }
+packs/review-gate/runtime/merge.mjs:152:    else refuse(`gh pr checks failed: ${firstLine(checked)}`)
+packs/review-gate/runtime/merge.mjs:154:  const notGreen = checks.filter((c) => !GREEN.includes(c?.bucket))
+packs/review-gate/runtime/merge.mjs:156:  if (!checks.length && settings.requireChecks) human.push('no CI checks')
+packs/review-gate/runtime/merge.mjs:199:if (settings.onHuman === 'none') finish('none', `PR #${n} needs a human (${why}); onHuman none`, 11)
+
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+exec
+/bin/zsh -lc 'git diff --no-ext-diff --unified=5 origin/main...HEAD -- packs/review-gate/runtime/merge.mjs packs/review-gate/tests/review.merge.test.mjs' in /Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+exec
+/bin/zsh -lc 'git log -4 --oneline' in /Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+ succeeded in 1500ms:
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-1Vqy6pRv' (errno=Operation not permitted)
+2026-12-12 14:51:32.338 xcodebuild[25343:225996937]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-12 14:51:32.487 xcodebuild[25343:225996932] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-ChgdKCae' (errno=Operation not permitted)
+2026-12-12 14:51:32.909 xcodebuild[25418:225997101]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-12 14:51:33.016 xcodebuild[25418:225997097] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+ef930d4 merge.mjs: a skipped CI check is not green
+78ee27e review.merge test: a skipped check beside passing ones needs a human
+350f638 review.merge test: a skipped check is no longer part of the green default
+407eec3 Build folder: PR 2a brief
+
+hook: PostToolUse
+ succeeded in 1508ms:
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-mYQC9oG6' (errno=Operation not permitted)
+2026-12-12 14:51:32.338 xcodebuild[25342:225996936]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-12 14:51:32.487 xcodebuild[25342:225996931] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-Our8Alvn' (errno=Operation not permitted)
+2026-12-12 14:51:32.909 xcodebuild[25417:225997100]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-12 14:51:33.016 xcodebuild[25417:225997098] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+diff --git a/packs/review-gate/runtime/merge.mjs b/packs/review-gate/runtime/merge.mjs
+index d1246d5..3313ba1 100644
+--- a/packs/review-gate/runtime/merge.mjs
++++ b/packs/review-gate/runtime/merge.mjs
+@@ -21,11 +21,11 @@ const EXIT = { merged: 0, labeled: 10, refused: 2 }
+ const REFUSED_STATES = ['DIRTY', 'UNKNOWN']
+ // GitHub computes mergeability lazily: an UNKNOWN state is read again up to 3 times, this far apart.
+ const UNKNOWN_DELAY = ((v) => Number.isFinite(v) && v >= 0 ? v : 5000)(Number(process.env.MERGE_UNKNOWN_DELAY_MS ?? 5000))
+ const UNKNOWN_REREADS = 3
+ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+-const GREEN = ['pass', 'skipping']
++const GREEN = ['pass']
+ const RUN = `${new Date().toISOString()}-${randomBytes(3).toString('hex')}`
+ 
+ // Every helper named by its bare name (git, gh) runs from an absolute PATH entry only, so a `.` or empty entry never
+ // picks a repository's ./git or ./gh. This is review.mjs's which(), copied to keep the runtime standalone; with PATH
+ // unset, the spawn's own default. A helper that is not found fails closed: refused, naming it. Children get the same
+diff --git a/packs/review-gate/tests/review.merge.test.mjs b/packs/review-gate/tests/review.merge.test.mjs
+index 1452bee..dc4f8cc 100644
+--- a/packs/review-gate/tests/review.merge.test.mjs
++++ b/packs/review-gate/tests/review.merge.test.mjs
+@@ -118,11 +118,11 @@ const head = () => git('rev-parse', 'HEAD')
+ const prView = (over = {}) => ({ baseRefName: 'main', headRefOid: head(), isDraft: false, labels: [], mergeStateStatus: 'CLEAN', number: 41,
+   reviewDecision: '', state: 'OPEN', url: 'https://github.com/o/r/pull/41', ...over })
+ const check = (name, bucket, state = { pass: 'SUCCESS', fail: 'FAILURE', pending: 'IN_PROGRESS', skipping: 'SKIPPED', cancel: 'CANCELLED' }[bucket]) => ({ bucket, name, state })
+ const label = (name) => ({ id: `LA_${name}`, name, description: '', color: 'd93f0b' })
+ const out = (value, code = 0) => ({ stdout: JSON.stringify(value) + '\n', code })
+-function gh({ view = prView(), checks = [check('syntax', 'pass'), check('docs', 'skipping')], repoLabels = [], merged = { stdout: '' }, extra = {} } = {}) {
++function gh({ view = prView(), checks = [check('syntax', 'pass'), check('docs', 'pass')], repoLabels = [], merged = { stdout: '' }, extra = {} } = {}) {
+   const table = { 'pr view': out(view), 'graphql queue': graphql({ repository: { mergeQueue: null } }), 'graphql pr': prAfter(), 'pr checks': out(checks), 'pr merge': merged, 'label list': out(repoLabels),
+     'label create': { stdout: '' }, 'pr edit': { stdout: 'https://github.com/o/r/pull/41\n' }, 'pr comment': { stdout: 'https://github.com/o/r/pull/41#issuecomment-1\n' }, ...extra }
+   writeFileSync(GH_TABLE, JSON.stringify(table))
+ }
+ const NEVER = ['--auto', '--admin', '--squash', '--rebase']
+@@ -165,11 +165,11 @@ test('B1 with the real review.mjs and no config the policy is off: no gh call',
+   assert.equal(r.status, 0, r.out)
+   assert.match(r.stdout, /^none: /)
+   assert.deepEqual(calls(), [])
+ })
+ 
+-test('B2 standard, LOW, checks pass or skipping, CLEAN: checks are read before exactly one merge at HEAD', () => {
++test('B2 standard, LOW, every check passes, CLEAN: checks are read before exactly one merge at HEAD', () => {
+   gh()
+   const r = fake()
+   assert.equal(r.status, 0, r.out)
+   assert.match(r.stdout, /^merged: /)
+   const seen = calls().map((a) => a.slice(0, 2).join(' '))
+@@ -279,18 +279,31 @@ test('B4 a check with an unknown bucket is not green', () => {
+   const r = fake()
+   assert.equal(r.status, 10, r.out)
+   assert.match(r.stdout, /checks not green: odd \(neutral\)/)
+ })
+ 
++test('B4 a skipped check beside passing ones is not green: labeled, one comment naming it, never merged', () => {
++  gh({ checks: [check('syntax', 'pass'), check('unit', 'skipping')] })
++  const r = fake()
++  assert.equal(r.status, 10, r.out)
++  assert.match(r.stdout, /^labeled: /)
++  assert.match(r.stdout, /checks not green: unit \(skipping\)/)
++  assert.doesNotMatch(r.stdout, /syntax/)
++  assert.ok(!calls().some((a) => a[1] === 'merge'), 'merged')
++  assert.ok(calls().some((a) => a[0] === 'pr' && a[1] === 'edit' && a.includes('needs-human')), 'no needs-human label added')
++  assert.match(bodyOf(), /checks not green: unit \(skipping\)/)
++  assert.equal(lastOutcome().action, 'labeled')
++})
++
+ test('B4 allowBehind (home-only) lets a BEHIND PR merge', () => {
+   gh({ view: prView({ mergeStateStatus: 'BEHIND' }) })
+   allowedMerge(fake({ merge: { onHuman: 'comment', humanComment: 'x', requireChecks: true, allowBehind: true } }))
+ })
+ 
+-test('B5 requireChecks false never lets a failing or pending check through; it only allows zero checks', () => {
++test('B5 requireChecks false never lets a failing, pending, cancelled or skipped check through; it only allows zero checks', () => {
+   const loose = { merge: { onHuman: 'comment', humanComment: 'Needs human approval before merging.', requireChecks: false, allowBehind: false } }
+-  for (const bucket of ['fail', 'pending', 'cancel']) {
++  for (const bucket of ['fail', 'pending', 'cancel', 'skipping']) {
+     rmSync(GH_LOG, { force: true })
+     gh({ checks: [check('unit', bucket)] })
+     const r = fake(loose)
+     assert.equal(r.status, 10, `${bucket}: ${r.out}`)
+     assert.ok(!calls().some((a) => a[1] === 'merge'), bucket)
+
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc "sed -n '1,96p' packs/review-gate/tests/review.merge.test.mjs" in /Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+ succeeded in 0ms:
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { after, beforeEach, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+// merge.mjs: reads the tip's tier (review.mjs --tier-json) and the merge policy, then merges the PR, labels it
+// needs-human and comments once, or does nothing. gh is a PATH stub that logs every argv and answers only the calls
+// a test's table names; anything else exits 2. Most tests install a fake review.mjs as the operator's runtime
+// (~/.agent-config-studio/review-gate/review.mjs, the only one merge.mjs reads) that prints a chosen --tier-json; the B9
+// and B10 tests install the real review.mjs there and run it end to end.
+// gh fixture shapes come from real read-only calls on 2026-11-05 (gh 2.83.2): `gh pr view 40 --json number,state,
+// isDraft,headRefOid,baseRefName,mergeStateStatus,reviewDecision,labels,url` and `gh pr checks 40 --json
+// name,state,bucket` on crisnc100/agent-config-studio; that `pr checks --json` exited 0 with a pending check. The
+// label objects follow gh's documented { id, name, description, color }.
+const RUNTIME = join(dirname(fileURLToPath(import.meta.url)), '..', 'runtime')
+const MERGE = join(RUNTIME, 'merge.mjs'), REVIEW = join(RUNTIME, 'review.mjs')
+const ROOT = mkdtempSync(join(tmpdir(), 'review-merge-test-'))
+const HOME = join(ROOT, 'home'), REPO = join(ROOT, 'repo'), BIN = join(ROOT, 'bin')
+const GH_LOG = join(ROOT, 'gh-calls.jsonl'), GH_TABLE = join(ROOT, 'gh-table.json')
+const FAKE_LOG = join(ROOT, 'fake-log', 'review-log.jsonl'), MERGE_LOG = join(ROOT, 'fake-log', 'merge-log.jsonl')
+const REAL_LOG = join(HOME, '.agent-config-studio/review-log/review-log.jsonl')
+const HOME_CONFIG = join(HOME, '.agent-config-studio/review-gate/config.json')
+const INSTALLED = join(HOME, '.agent-config-studio/review-gate/review.mjs')
+mkdirSync(BIN)
+after(() => rmSync(ROOT, { recursive: true, force: true }))
+const stub = (name, body) => { writeFileSync(join(BIN, name), `#!${process.execPath}\n${body}`); chmodSync(join(BIN, name), 0o755) }
+// The gh stub: table keys are "<a0> <a1>" ("pr view", "pr checks", "pr merge", "label list", ...), each
+// { stdout, stderr, code }. A key missing from the table is an unexpected call: logged, refused with exit 2.
+// gh api graphql calls are keyed by their query: "graphql queue" (the base's merge queue), "graphql pr" (the PR read
+// after a merge) and "graphql dequeue" (the dequeuePullRequest mutation).
+stub('gh', `
+const fs = require('node:fs')
+const a = process.argv.slice(2)
+fs.appendFileSync(${JSON.stringify(GH_LOG)}, JSON.stringify(a) + '\\n')
+const table = fs.existsSync(${JSON.stringify(GH_TABLE)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(GH_TABLE)}, 'utf8')) : {}
+const keyOf = (x) => {
+  if (x[0] !== 'api' || x[1] !== 'graphql') return x.slice(0, 2).join(' ')
+  const q = x.find((v) => v.startsWith('query=')) || ''
+  return q.includes('dequeuePullRequest') ? 'graphql dequeue' : q.includes('mergeQueue') ? 'graphql queue' : q.includes('pullRequest') ? 'graphql pr' : 'graphql ?'
+}
+const key = keyOf(a)
+let answer = table[key]
+// A list answers call by call (the last one repeats): the nth call with this key gets the nth answer.
+if (Array.isArray(answer)) {
+  const seen = fs.readFileSync(${JSON.stringify(GH_LOG)}, 'utf8').trim().split('\\n').filter((l) => keyOf(JSON.parse(l)) === key).length
+  answer = answer[Math.min(seen, answer.length) - 1]
+}
+if (!answer) { process.stderr.write('gh stub: unexpected call ' + a.join(' ') + '\\n'); process.exit(2) }
+if (answer.stdout) process.stdout.write(answer.stdout)
+if (answer.stderr) process.stderr.write(answer.stderr)
+process.exit(answer.code ?? 0)
+`)
+// Model CLIs for the real review.mjs runs: no findings, ever.
+stub('model-id', `const a=process.argv.slice(2), ids={sol:'gpt-stub-sol',opus:'claude-stub-opus',grok:'grok-stub'}; console.log(a[0]==='--role' ? JSON.stringify({use:['sol','opus','grok'],ids:['gpt-stub-sol','claude-stub-opus','grok-stub']}) : a[0]==='--flavor' ? JSON.stringify({flavor:{effort:'high'}}) : ids[a[0]] || 'stub-'+a[0])`)
+const modelBody = `
+const fs = require('node:fs')
+const a = process.argv.slice(2)
+if (a[0] === 'mcp') { console.log('[]'); process.exit(0) }
+const schema = a.includes('--output-schema') ? fs.readFileSync(a[a.indexOf('--output-schema')+1],'utf8') : a[a.indexOf('--json-schema')+1]
+const reply = schema.includes('"scores"') ? '{"scores":[]}' : schema.includes('"verdicts"') ? '{"verdicts":[]}' : '{"findings":[]}'
+if (a.includes('-o')) fs.writeFileSync(a[a.indexOf('-o')+1], reply)
+else console.log(JSON.stringify({structured_output:JSON.parse(reply),structuredOutput:JSON.parse(reply),modelUsage:{'stub-grok':{}}}))
+`
+for (const name of ['codex', 'claude', 'grok']) stub(name, modelBody)
+
+// The fake review script: prints FAKE_TIER over a covered LOW at HEAD; { "covered": false } prints the uncovered shape.
+const FAKE_REVIEW = `import { execFileSync } from 'node:child_process'
+if (!process.argv.includes('--tier-json')) { console.error('fake review: --tier-json only'); process.exit(9) }
+import { accessSync, constants } from 'node:fs'
+const gitBin = process.env.PATH.split(':').filter((d) => d.startsWith('/')).map((d) => d + '/git').find((p) => { try { accessSync(p, constants.X_OK); return true } catch { return false } })
+const tip = execFileSync(gitBin, ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+const over = JSON.parse(process.env.FAKE_TIER || '{}')
+if (process.env.FAKE_TIER_RAW) { console.log(process.env.FAKE_TIER_RAW); process.exit(Number(process.env.FAKE_TIER_CODE || 0)) }
+if (over.covered === false) { console.log(JSON.stringify({ tip, covered: false, reason: 'No complete close covers HEAD', logPath: process.env.FAKE_LOG })); process.exit(3) }
+console.log(JSON.stringify({ tip, covered: true, base: 'a'.repeat(40), baseRef: 'origin/main', tier: 'low', reasons: ['no logic or other files changed'],
+  policy: 'standard', merges: true, docsTestsOnly: true, deferred: [], logPath: process.env.FAKE_LOG,
+  merge: { onHuman: 'comment', humanComment: 'Needs human approval before merging.', requireChecks: true, allowBehind: false }, ...over }))
+`
+
+const env = (extra = {}) => ({ HOME, CODEX_HOME: join(HOME, '.codex'), GROK_HOME: join(HOME, '.grok'), GIT_CONFIG_GLOBAL: join(HOME, 'isolated.gitconfig'),
+  GIT_CONFIG_NOSYSTEM: '1', PATH: [BIN, dirname(process.execPath), '/usr/bin', '/bin'].join(':'), TMPDIR: ROOT, REVIEW_BASE: 'main', REVIEW_REVIEWER: 'sol',
+  FAKE_LOG, MERGE_UNKNOWN_DELAY_MS: '0', ...extra })
+function run(command, args, extra = {}) {
+  const r = spawnSync(command, args, { cwd: REPO, env: env(extra), encoding: 'utf8', timeout: 60000 })
+  return { ...r, out: `${r.stdout || ''}\n${r.stderr || ''}` }
+}
+const merge = (args = [], extra = {}) => run(process.execPath, [MERGE, ...args], extra)
+const fake = (tier = {}, args = [], extra = {}) => merge(args, { FAKE_TIER: JSON.stringify(tier), ...extra })
+function git(...args) {
+  const r = run('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
+  assert.equal(r.status, 0, r.out)
+  return r.stdout.trim()
+}
+
+hook: PostToolUse
+exec
+/bin/zsh -lc "sed -n '170,270p' packs/review-gate/runtime/merge.mjs" in /Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+ succeeded in 0ms:
+  const merged = run('gh', ['pr', 'merge', n, '--merge', '--match-head-commit', HEAD])
+  if (merged.code !== 0) refuse(`gh pr merge failed: ${firstLine(merged)}`)
+  // Success may only have queued it or set auto-merge: merged means state MERGED now.
+  const PR_QUERY = 'query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { id state isInMergeQueue autoMergeRequest { enabledAt } } } }'
+  const prVars = ['-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${n}`]
+  const after = graphql(PR_QUERY, prVars)
+  const now = after.data?.repository?.pullRequest
+  if (now?.state === 'MERGED') finish('merged', `PR #${n} at ${HEAD}`)
+  if (now?.isInMergeQueue) {
+    const dequeued = graphql('mutation($id: ID!) { dequeuePullRequest(input: { id: $id }) { clientMutationId } }', ['-f', `id=${now.id}`])
+    if (!dequeued.data) refuse(`gh pr merge put PR #${n} in a merge queue and dequeuing it failed, so it may still be queued: ${dequeued.error}`)
+    human.push('base uses a merge queue; not merged')
+  } else if (!now) {
+    run('gh', ['pr', 'merge', n, '--disable-auto'])
+    refuse(`gh pr merge ran, but its result could not be read, so PR #${n} may still be queued or set to auto-merge (tried to disable auto-merge): ${after.error}`)
+  } else if (now.autoMergeRequest) {
+    // We never enable auto-merge, so take back what the merge call set, and confirm it is gone.
+    const autoOn = `auto-merge may still be enabled on PR ${n}; disable it in GitHub`
+    const disabled = run('gh', ['pr', 'merge', n, '--disable-auto'])
+    if (disabled.code !== 0) refuse(`${autoOn} (gh pr merge --disable-auto failed: ${firstLine(disabled)})`)
+    const again = graphql(PR_QUERY, prVars)
+    const still = again.data?.repository?.pullRequest
+    if (!still || still.autoMergeRequest) refuse(`${autoOn} (${still ? 'it still reads as set' : `re-read failed: ${again.error}`})`)
+    human.push('base uses a merge queue or auto-merge; not merged')
+  } else human.push(`gh pr merge did not merge PR #${n} (state ${now.state}); not merged`)
+}
+
+// 5. Needs a human.
+const why = human.join('; ')
+if (settings.onHuman === 'none') finish('none', `PR #${n} needs a human (${why}); onHuman none`, 11)
+if (labeled) finish('labeled', `PR #${n} already has ${LABEL} (${why}); no new comment`)
+if (DRY) finish('labeled', `PR #${n} would get ${LABEL} and one comment (${why})`)
+const listed = run('gh', ['label', 'list', '--search', LABEL, '--json', 'name', '--limit', '100'])
+if (listed.code !== 0) refuse(`gh label list failed (exit ${listed.code}): ${firstLine(listed)}`)
+// A search that matches no label prints nothing at all, not [].
+let repoLabels
+try { repoLabels = listed.stdout.trim() ? JSON.parse(listed.stdout) : [] } catch { repoLabels = null }
+if (!Array.isArray(repoLabels)) refuse(`gh label list gave unreadable output (exit 0): ${listed.stdout.trim().split('\n')[0].slice(0, 200)}`)
+if (!repoLabels.some((l) => l?.name === LABEL)) {
+  const created = run('gh', ['label', 'create', LABEL, '--color', 'D93F0B', '--description', 'A human approves before this merges'])
+  if (created.code !== 0) refuse(`gh label create failed: ${firstLine(created)}`)
+}
+const added = run('gh', ['pr', 'edit', n, '--add-label', LABEL])
+if (added.code !== 0) refuse(`gh pr edit --add-label failed: ${firstLine(added)}`)
+const body = `${settings.humanComment}\n\n${tierLine}\n\nWhy a human: ${why}`
+const commented = run('gh', ['pr', 'comment', n, '--body', body])
+if (commented.code !== 0) refuse(`gh pr comment failed (the label was added): ${firstLine(commented)}`)
+finish('labeled', `PR #${n} labeled ${LABEL} (${why})`)
+
+// gh api graphql: { data } or { error }.
+function graphql(query, vars) {
+  const r = run('gh', ['api', 'graphql', '-f', `query=${query}`, ...vars])
+  let body = null
+  try { body = JSON.parse(r.stdout) } catch { /* below */ }
+  if (r.code === 0 && body?.data && !body.errors) return { data: body.data }
+  return { error: body?.errors?.map((e) => e.message).join('; ') || firstLine(r) }
+}
+// The review's base as a branch name: refs/heads/x, refs/remotes/<remote>/x and <remote>/x all name x.
+function branchName(ref) {
+  if (typeof ref !== 'string' || !ref) return null
+  let name = ref.replace(/^refs\/heads\//, '').replace(/^refs\/remotes\//, '')
+  const remotes = git('remote').stdout.split('\n').filter(Boolean)
+  const remote = remotes.find((r) => name.startsWith(`${r}/`))
+  if (remote) name = name.slice(remote.length + 1)
+  else if (ref.startsWith('refs/remotes/')) name = name.split('/').slice(1).join('/')
+  return name
+}
+
+hook: PostToolUse
+exec
+/bin/zsh -lc 'rg -n -A 22 -B 6 "onHuman.*none|dry.run|pr checks|skip" packs/review-gate/tests/review.merge.test.mjs' in /Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+ succeeded in 0ms:
+9-// merge.mjs: reads the tip's tier (review.mjs --tier-json) and the merge policy, then merges the PR, labels it
+10-// needs-human and comments once, or does nothing. gh is a PATH stub that logs every argv and answers only the calls
+11-// a test's table names; anything else exits 2. Most tests install a fake review.mjs as the operator's runtime
+12-// (~/.agent-config-studio/review-gate/review.mjs, the only one merge.mjs reads) that prints a chosen --tier-json; the B9
+13-// and B10 tests install the real review.mjs there and run it end to end.
+14-// gh fixture shapes come from real read-only calls on 2026-11-05 (gh 2.83.2): `gh pr view 40 --json number,state,
+15:// isDraft,headRefOid,baseRefName,mergeStateStatus,reviewDecision,labels,url` and `gh pr checks 40 --json
+16:// name,state,bucket` on crisnc100/agent-config-studio; that `pr checks --json` exited 0 with a pending check. The
+17-// label objects follow gh's documented { id, name, description, color }.
+18-const RUNTIME = join(dirname(fileURLToPath(import.meta.url)), '..', 'runtime')
+19-const MERGE = join(RUNTIME, 'merge.mjs'), REVIEW = join(RUNTIME, 'review.mjs')
+20-const ROOT = mkdtempSync(join(tmpdir(), 'review-merge-test-'))
+21-const HOME = join(ROOT, 'home'), REPO = join(ROOT, 'repo'), BIN = join(ROOT, 'bin')
+22-const GH_LOG = join(ROOT, 'gh-calls.jsonl'), GH_TABLE = join(ROOT, 'gh-table.json')
+23-const FAKE_LOG = join(ROOT, 'fake-log', 'review-log.jsonl'), MERGE_LOG = join(ROOT, 'fake-log', 'merge-log.jsonl')
+24-const REAL_LOG = join(HOME, '.agent-config-studio/review-log/review-log.jsonl')
+25-const HOME_CONFIG = join(HOME, '.agent-config-studio/review-gate/config.json')
+26-const INSTALLED = join(HOME, '.agent-config-studio/review-gate/review.mjs')
+27-mkdirSync(BIN)
+28-after(() => rmSync(ROOT, { recursive: true, force: true }))
+29-const stub = (name, body) => { writeFileSync(join(BIN, name), `#!${process.execPath}\n${body}`); chmodSync(join(BIN, name), 0o755) }
+30:// The gh stub: table keys are "<a0> <a1>" ("pr view", "pr checks", "pr merge", "label list", ...), each
+31-// { stdout, stderr, code }. A key missing from the table is an unexpected call: logged, refused with exit 2.
+32-// gh api graphql calls are keyed by their query: "graphql queue" (the base's merge queue), "graphql pr" (the PR read
+33-// after a merge) and "graphql dequeue" (the dequeuePullRequest mutation).
+34-stub('gh', `
+35-const fs = require('node:fs')
+36-const a = process.argv.slice(2)
+37-fs.appendFileSync(${JSON.stringify(GH_LOG)}, JSON.stringify(a) + '\\n')
+38-const table = fs.existsSync(${JSON.stringify(GH_TABLE)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(GH_TABLE)}, 'utf8')) : {}
+39-const keyOf = (x) => {
+40-  if (x[0] !== 'api' || x[1] !== 'graphql') return x.slice(0, 2).join(' ')
+41-  const q = x.find((v) => v.startsWith('query=')) || ''
+42-  return q.includes('dequeuePullRequest') ? 'graphql dequeue' : q.includes('mergeQueue') ? 'graphql queue' : q.includes('pullRequest') ? 'graphql pr' : 'graphql ?'
+43-}
+44-const key = keyOf(a)
+45-let answer = table[key]
+46-// A list answers call by call (the last one repeats): the nth call with this key gets the nth answer.
+47-if (Array.isArray(answer)) {
+48-  const seen = fs.readFileSync(${JSON.stringify(GH_LOG)}, 'utf8').trim().split('\\n').filter((l) => keyOf(JSON.parse(l)) === key).length
+49-  answer = answer[Math.min(seen, answer.length) - 1]
+50-}
+51-if (!answer) { process.stderr.write('gh stub: unexpected call ' + a.join(' ') + '\\n'); process.exit(2) }
+52-if (answer.stdout) process.stdout.write(answer.stdout)
+--
+114-const varOf = (a, name) => { const i = a.findIndex((v, j) => ['-f', '-F'].includes(a[j - 1]) && v.startsWith(`${name}=`)); return i < 0 ? undefined : a[i].slice(name.length + 1) }
+115-const head = () => git('rev-parse', 'HEAD')
+116-
+117-// gh answers in the captured shapes.
+118-const prView = (over = {}) => ({ baseRefName: 'main', headRefOid: head(), isDraft: false, labels: [], mergeStateStatus: 'CLEAN', number: 41,
+119-  reviewDecision: '', state: 'OPEN', url: 'https://github.com/o/r/pull/41', ...over })
+120:const check = (name, bucket, state = { pass: 'SUCCESS', fail: 'FAILURE', pending: 'IN_PROGRESS', skipping: 'SKIPPED', cancel: 'CANCELLED' }[bucket]) => ({ bucket, name, state })
+121-const label = (name) => ({ id: `LA_${name}`, name, description: '', color: 'd93f0b' })
+122-const out = (value, code = 0) => ({ stdout: JSON.stringify(value) + '\n', code })
+123-function gh({ view = prView(), checks = [check('syntax', 'pass'), check('docs', 'pass')], repoLabels = [], merged = { stdout: '' }, extra = {} } = {}) {
+124:  const table = { 'pr view': out(view), 'graphql queue': graphql({ repository: { mergeQueue: null } }), 'graphql pr': prAfter(), 'pr checks': out(checks), 'pr merge': merged, 'label list': out(repoLabels),
+125-    'label create': { stdout: '' }, 'pr edit': { stdout: 'https://github.com/o/r/pull/41\n' }, 'pr comment': { stdout: 'https://github.com/o/r/pull/41#issuecomment-1\n' }, ...extra }
+126-  writeFileSync(GH_TABLE, JSON.stringify(table))
+127-}
+128-const NEVER = ['--auto', '--admin', '--squash', '--rebase']
+129-const neverFlags = () => { for (const a of calls()) for (const flag of NEVER) assert.ok(!a.includes(flag), `${flag} in ${a.join(' ')}`) }
+130-const lastOutcome = (path = MERGE_LOG) => jsonl(path).filter((e) => e.phase === 'outcome').at(-1)
+131-function installRealReview() {
+132-  copyFileSync(REVIEW, INSTALLED)
+133-  copyFileSync(join(RUNTIME, 'context-pass.mjs'), join(dirname(INSTALLED), 'context-pass.mjs'))
+134-}
+135-
+136-beforeEach(() => {
+137-  for (const path of [HOME, REPO, GH_LOG, GH_TABLE, dirname(FAKE_LOG)]) rmSync(path, { recursive: true, force: true })
+138-  mkdirSync(HOME, { recursive: true }); mkdirSync(REPO); mkdirSync(dirname(FAKE_LOG))
+139-  git('init', '-q', '-b', 'main')
+140-  git('remote', 'add', 'origin', 'https://example.invalid/o/r.git')
+141-  commit({ 'README.md': 'base\n' })
+142-  mkdirSync(dirname(INSTALLED), { recursive: true }); writeFileSync(INSTALLED, FAKE_REVIEW)
+143-  git('checkout', '-qb', 'feat')
+144-  commit({ 'docs/guide.md': '# Guide\n' })
+145-})
+146-
+--
+170-test('B2 standard, LOW, every check passes, CLEAN: checks are read before exactly one merge at HEAD', () => {
+171-  gh()
+172-  const r = fake()
+173-  assert.equal(r.status, 0, r.out)
+174-  assert.match(r.stdout, /^merged: /)
+175-  const seen = calls().map((a) => a.slice(0, 2).join(' '))
+176:  assert.deepEqual(seen, ['pr view', 'pr checks', 'api graphql', 'pr merge', 'api graphql'])
+177-  assert.deepEqual(calls()[1], ['pr', 'checks', '41', '--json', 'name,state,bucket'])
+178-  assert.deepEqual([keyOf(calls()[2]), varOf(calls()[2], 'owner'), varOf(calls()[2], 'name'), varOf(calls()[2], 'branch')], ['graphql queue', 'o', 'r', 'main'])
+179-  assert.deepEqual(calls()[3], ['pr', 'merge', '41', '--merge', '--match-head-commit', head()])
+180-  assert.deepEqual([keyOf(calls()[4]), varOf(calls()[4], 'number')], ['graphql pr', '41'])
+181-  assert.equal(calls()[0][0], 'pr'); assert.ok(calls()[0].includes('--json'))
+182-  neverFlags()
+183-  assert.equal(lastOutcome().action, 'merged')
+184-})
+185-
+186-test('B2 --pr is passed to gh pr view', () => {
+187-  gh()
+188-  allowedMerge(fake({}, ['--pr', '41']))
+189-  assert.deepEqual(calls()[0].slice(0, 3), ['pr', 'view', '41'])
+190-})
+191-function allowedMerge(r) { assert.equal(r.status, 0, r.out); assert.match(r.stdout, /^merged: /) }
+192-
+193-test('B3 MEDIUM: label created when missing, added, one comment with the tier line and reasons; exit 10', () => {
+194-  gh()
+195-  const r = fake({ tier: 'medium', reasons: ['logic changed: 2 line(s) in 1 file(s)'], merges: false })
+196-  assert.equal(r.status, 10, r.out)
+197-  assert.match(r.stdout, /^labeled: /)
+198-  const seen = calls().map((a) => a.slice(0, 2).join(' '))
+199:  assert.ok(!seen.includes('pr merge') && !seen.includes('pr checks'), seen.join(', '))
+200-  assert.equal(calls().filter((a) => a[0] === 'label' && a[1] === 'create').length, 1)
+201-  assert.deepEqual(calls().find((a) => a[1] === 'edit'), ['pr', 'edit', '41', '--add-label', 'needs-human'])
+202-  const comments = calls().filter((a) => a[1] === 'comment')
+203-  assert.equal(comments.length, 1)
+204-  const body = comments[0][comments[0].indexOf('--body') + 1]
+205-  assert.match(body, /^Needs human approval before merging\./)
+206-  assert.match(body, /Merge tier: MEDIUM \(logic changed: 2 line\(s\) in 1 file\(s\)\)\. Policy standard: needs a human/)
+207-  assert.equal(lastOutcome().action, 'labeled')
+208-})
+209-
+210-test('B3 a second run with the label present posts no new comment and writes nothing', () => {
+211-  gh({ view: prView({ labels: [label('needs-human')] }), repoLabels: [label('needs-human')] })
+212-  const r = fake({ tier: 'medium', reasons: ['logic changed'], merges: false })
+213-  assert.equal(r.status, 10, r.out)
+214-  assert.match(r.stdout, /^labeled: /)
+215-  assert.deepEqual(writes(), [])
+216-})
+217-
+218-test('B3 a label the repo already has is not created again', () => {
+219-  gh({ repoLabels: [label('needs-human')] })
+220-  assert.equal(fake({ tier: 'medium', merges: false }).status, 10)
+221-  assert.equal(calls().filter((a) => a[0] === 'label' && a[1] === 'create').length, 0)
+--
+278-  gh({ checks: [check('odd', 'neutral', 'NEUTRAL')] })
+279-  const r = fake()
+280-  assert.equal(r.status, 10, r.out)
+281-  assert.match(r.stdout, /checks not green: odd \(neutral\)/)
+282-})
+283-
+284:test('B4 a skipped check beside passing ones is not green: labeled, one comment naming it, never merged', () => {
+285:  gh({ checks: [check('syntax', 'pass'), check('unit', 'skipping')] })
+286-  const r = fake()
+287-  assert.equal(r.status, 10, r.out)
+288-  assert.match(r.stdout, /^labeled: /)
+289:  assert.match(r.stdout, /checks not green: unit \(skipping\)/)
+290-  assert.doesNotMatch(r.stdout, /syntax/)
+291-  assert.ok(!calls().some((a) => a[1] === 'merge'), 'merged')
+292-  assert.ok(calls().some((a) => a[0] === 'pr' && a[1] === 'edit' && a.includes('needs-human')), 'no needs-human label added')
+293:  assert.match(bodyOf(), /checks not green: unit \(skipping\)/)
+294-  assert.equal(lastOutcome().action, 'labeled')
+295-})
+296-
+297-test('B4 allowBehind (home-only) lets a BEHIND PR merge', () => {
+298-  gh({ view: prView({ mergeStateStatus: 'BEHIND' }) })
+299-  allowedMerge(fake({ merge: { onHuman: 'comment', humanComment: 'x', requireChecks: true, allowBehind: true } }))
+300-})
+301-
+302:test('B5 requireChecks false never lets a failing, pending, cancelled or skipped check through; it only allows zero checks', () => {
+303-  const loose = { merge: { onHuman: 'comment', humanComment: 'Needs human approval before merging.', requireChecks: false, allowBehind: false } }
+304:  for (const bucket of ['fail', 'pending', 'cancel', 'skipping']) {
+305-    rmSync(GH_LOG, { force: true })
+306-    gh({ checks: [check('unit', bucket)] })
+307-    const r = fake(loose)
+308-    assert.equal(r.status, 10, `${bucket}: ${r.out}`)
+309-    assert.ok(!calls().some((a) => a[1] === 'merge'), bucket)
+310-  }
+311-  rmSync(GH_LOG, { force: true })
+312-  gh({ checks: [] })
+313-  allowedMerge(fake(loose))
+314-})
+315-
+316-test('B5 zero checks reported as gh\'s "no checks reported" error count as zero checks', () => {
+317:  gh({ extra: { 'pr checks': { stderr: "no checks reported on the 'feat' branch\n", code: 1 } } })
+318-  const r = fake()
+319-  assert.equal(r.status, 10, r.out)
+320-  assert.match(r.stdout, /no CI checks/)
+321-})
+322-
+323-test('B6 refused, with no gh write, exit 2 and a log record, for every unsafe state', () => {
+324-  const other = 'b'.repeat(40)
+325-  const cases = [
+326-    ['head differs', () => gh({ view: prView({ headRefOid: other }) }), {}, /head/i],
+327-    ['draft', () => gh({ view: prView({ isDraft: true }) }), {}, /draft/i],
+328-    ['closed', () => gh({ view: prView({ state: 'CLOSED' }) }), {}, /CLOSED/],
+329-    ['merged', () => gh({ view: prView({ state: 'MERGED' }) }), {}, /MERGED/],
+330-    ['uncovered', () => gh(), { covered: false }, /No complete close covers HEAD/],
+331-    ['tier tip differs', () => gh(), { tip: other }, /tip/i],
+332-    ['base mismatch', () => gh({ view: prView({ baseRefName: 'staging' }) }), {}, /base/i],
+333-    ['DIRTY', () => gh({ view: prView({ mergeStateStatus: 'DIRTY' }) }), {}, /DIRTY/],
+334-    ['UNKNOWN', () => gh({ view: prView({ mergeStateStatus: 'UNKNOWN' }) }), {}, /UNKNOWN/],
+335-    ['changes requested', () => gh({ view: prView({ reviewDecision: 'CHANGES_REQUESTED' }) }), {}, /CHANGES_REQUESTED/],
+336-    ['gh view fails', () => gh({ extra: { 'pr view': { stderr: 'HTTP 401: Bad credentials\n', code: 1 } } }), {}, /401/],
+337-    ['gh view garbage', () => gh({ extra: { 'pr view': { stdout: 'not json\n' } } }), {}, /gh pr view/],
+338:    ['gh checks fails', () => gh({ extra: { 'pr checks': { stderr: 'HTTP 502\n', code: 1 } } }), {}, /502/],
+339-    ['merge fails', () => gh({ merged: { stderr: 'Pull request is not mergeable: the base branch policy prohibits the merge\n', code: 1 } }), {}, /base branch policy/],
+340-  ]
+341-  for (const [name, setup, tier, reason] of cases) {
+342-    rmSync(GH_LOG, { force: true })
+343-    setup()
+344-    const r = fake(tier)
+345-    assert.equal(r.status, 2, `${name}: ${r.out}`)
+346-    assert.match(r.stdout, /^refused: /, name)
+347-    assert.match(r.stdout, reason, name)
+348-    const written = writes().filter((a) => !(name === 'merge fails' && a[1] === 'merge'))
+349-    assert.deepEqual(written, [], `${name}: ${JSON.stringify(written)}`)
+350-    if (name === 'merge fails') assert.equal(writes().length, 1, 'one merge attempt, then no label or comment')
+351-    if (name === 'uncovered' || name === 'tier tip differs') assert.deepEqual(calls(), [], `${name}: refused before gh`)
+352-    const outcome = lastOutcome()
+353-    assert.equal(outcome.action, 'refused', name)
+354-    assert.match(outcome.reason, reason, name)
+355-  }
+356-})
+357-
+358-test('B6 a dirty working tree is refused before gh', () => {
+359-  gh()
+360-  writeFileSync(join(REPO, 'docs/guide.md'), '# Guide\nedited\n')
+--
+378-  assert.equal(r.status, 10, r.out)
+379-  assert.match(r.stdout, /2026-11-05-r1 has no merge tier/)
+380-  assert.match(bodyOf(), /2026-11-05-r1 has no merge tier/)
+381-  assert.ok(!calls().some((a) => a[1] === 'merge'))
+382-})
+383-
+384:test('B7 onHuman none: no writes, none, exit 11', () => {
+385-  gh()
+386:  const r = fake({ tier: 'medium', merges: false, merge: { onHuman: 'none', humanComment: 'x', requireChecks: true, allowBehind: false } })
+387-  assert.equal(r.status, 11, r.out)
+388-  assert.match(r.stdout, /^none: /)
+389-  assert.deepEqual(writes(), [])
+390-})
+391-
+392:test('B8 --dry-run makes no write and logs the would-be action', () => {
+393-  gh()
+394:  const merged = fake({}, ['--dry-run'])
+395-  assert.equal(merged.status, 0, merged.out)
+396:  assert.match(merged.stdout, /^merged \(dry run\): /)
+397-  assert.deepEqual(writes(), [])
+398-  assert.deepEqual([lastOutcome().action, lastOutcome().dryRun], ['merged', true])
+399-  rmSync(GH_LOG, { force: true })
+400:  const labeled = fake({ tier: 'medium', merges: false }, ['--dry-run'])
+401-  assert.equal(labeled.status, 10, labeled.out)
+402:  assert.match(labeled.stdout, /^labeled \(dry run\): /)
+403-  assert.deepEqual(writes(), [])
+404-  assert.deepEqual([lastOutcome().action, lastOutcome().dryRun], ['labeled', true])
+405-})
+406-
+407-test('B10 an intent record, then an outcome record, on every path, in merge-log.jsonl beside the review log', () => {
+408-  const paths = [
+409-    [() => gh(), {}, 'merged'],
+410-    [() => gh(), { tier: 'medium', merges: false }, 'labeled'],
+411-    [() => gh(), { policy: 'off', merges: false }, 'none'],
+412-    [() => gh(), { covered: false }, 'refused'],
+413-    [() => gh({ view: prView({ isDraft: true }) }), {}, 'refused'],
+414-    [() => gh({ merged: { stderr: 'boom\n', code: 1 } }), {}, 'refused'],
+415-  ]
+416-  for (const [setup, tier, action] of paths) {
+417-    rmSync(MERGE_LOG, { force: true })
+418-    setup()
+419-    fake(tier)
+420-    const log = jsonl(MERGE_LOG)
+421-    assert.deepEqual(log.map((e) => [e.type, e.phase]), [['merge', 'intent'], ['merge', 'outcome']], action)
+422-    assert.equal(log[1].action, action)
+423-    assert.equal(log[0].run, log[1].run)
+424-    assert.equal(log[0].tip, head())
+--
+450-})
+451-
+452-test('a text-only follow-up needs a human with the real review runtime under standard and always policies', () => {
+453-  realClose()
+454-  commit({ 'docs/guide.md': '# Guide\nUpdated reader instructions\n' })
+455-  for (const policy of ['standard', 'always']) {
+456:    homeConfig({ merge: { policy, onHuman: 'none' } })
+457-    gh()
+458-    const r = merge([], { REVIEW_BASE: 'origin/main' })
+459-    assert.equal(r.status, 11, r.out)
+460:    assert.match(r.stdout, /^none: .*onHuman none/)
+461-    assert.deepEqual(writes(), [])
+462-    const outcome = jsonl(join(dirname(REAL_LOG), 'merge-log.jsonl')).at(-1)
+463-    assert.equal(outcome.tier, 'high')
+464-  }
+465-})
+466-
+467-test('B9 a tracked repo config cannot set requireChecks, allowBehind, humanComment or a looser policy; onHuman it may', () => {
+468-  homeConfig({ merge: { policy: 'standard' } })
+469:  commit({ '.claude/review-config.json': JSON.stringify({ merge: { policy: 'always', requireChecks: false, allowBehind: true, humanComment: '@bot deploy', onHuman: 'none' } }) })
+470-  realClose({ REVIEW_CONFIG: '' })
+471-  const t = run(process.execPath, [REVIEW, '--tier-json'], { REVIEW_CONFIG: '' })
+472-  assert.equal(t.status, 0, t.out)
+473-  const json = JSON.parse(t.stdout)
+474-  assert.equal(json.policy, 'standard')
+475:  assert.deepEqual(json.merge, { onHuman: 'none', humanComment: 'Needs human approval before merging.', requireChecks: true, allowBehind: false })
+476-  for (const key of ['merge.policy "always"', 'merge.requireChecks', 'merge.allowBehind', 'merge.humanComment'])
+477-    assert.ok(t.stderr.includes(`Ignoring ${key}`), `${key}: ${t.stderr}`)
+478:  // Through merge.mjs: the config file makes the tier MEDIUM, so a human is needed, and the tracked onHuman none writes nothing.
+479-  gh({ checks: [] })
+480-  const r = merge([], { REVIEW_CONFIG: '' })
+481-  assert.equal(r.status, 11, r.out)
+482:  assert.match(r.stdout, /^none: .*onHuman none/)
+483-  assert.deepEqual(writes(), [])
+484-  // Tightening is honored: a tracked requireChecks true / allowBehind false is no warning.
+485-  commit({ '.claude/review-config.json': JSON.stringify({ merge: { requireChecks: true, allowBehind: false } }) })
+486-  const tight = run(process.execPath, [REVIEW, '--tier-json'], { REVIEW_CONFIG: '' })
+487-  assert.doesNotMatch(tight.stderr, /Ignoring merge/)
+488-})
+489-
+490-test('B9 home and untracked repo configs set every merge key', () => {
+491:  homeConfig({ merge: { policy: 'standard', requireChecks: false, allowBehind: true, humanComment: 'Ping the operator.', onHuman: 'none' } })
+492-  realClose()
+493-  const home = JSON.parse(run(process.execPath, [REVIEW, '--tier-json']).stdout)
+494:  assert.deepEqual(home.merge, { onHuman: 'none', humanComment: 'Ping the operator.', requireChecks: false, allowBehind: true })
+495-  homeConfig({ merge: { policy: 'standard' } })
+496-  mkdirSync(join(REPO, '.claude'), { recursive: true })
+497-  writeFileSync(join(REPO, '.claude/review-config.json'), JSON.stringify({ merge: { policy: 'standard', requireChecks: false, humanComment: 'Mine.' } }))
+498-  const own = run(process.execPath, [REVIEW, '--tier-json'], { REVIEW_CONFIG: '' })
+499-  assert.doesNotMatch(own.stderr, /Ignoring merge/)
+500-  assert.deepEqual(JSON.parse(own.stdout).merge, { onHuman: 'comment', humanComment: 'Mine.', requireChecks: false, allowBehind: false })
+501-})
+502-
+503-test('B11 the pack ships merge.mjs, and both skills say the orchestrator runs it once and never merges another way', () => {
+504-  const pack = join(RUNTIME, '..')
+505-  const manifest = JSON.parse(readFileSync(join(pack, 'pack.json'), 'utf8'))
+506-  const part = manifest.parts.find((p) => p.id === 'code-review')
+507-  assert.ok(part.files.includes('packs/review-gate/runtime/merge.mjs'))
+508-  for (const harness of ['claude', 'codex']) {
+509-    const text = readFileSync(join(pack, 'skills', harness, 'code-review', 'SKILL.md'), 'utf8')
+510-    for (const phrase of ['merge.mjs', 'merge.onHuman', 'merge.requireChecks', 'merge.allowBehind', 'merge.humanComment', 'needs-human', 'never merge'])
+511-      assert.ok(text.includes(phrase), `${harness}: ${phrase}`)
+512-    // Always the shared runtime's merge.mjs: a repo's scripts/review.mjs has no merge.mjs beside it.
+513-    assert.ok(text.includes('node ~/.agent-config-studio/review-gate/merge.mjs'), `${harness}: shared merge.mjs`)
+514-    assert.ok(!text.includes('dir of $REVIEW_SCRIPT'), `${harness}: no REVIEW_SCRIPT-relative merge.mjs`)
+515-  }
+516-  const example = readFileSync(join(RUNTIME, 'review-config.example.json'), 'utf8')
+--
+525-  // The file stays tracked while its working-tree content changes, so each case is read under the tracked rules.
+526-  const cases = [
+527-    [{ humanComment: '@bot deploy' }, 'merge.humanComment', {}],
+528-    [{ requireChecks: false }, 'merge.requireChecks', {}],
+529-    [{ allowBehind: true }, 'merge.allowBehind', {}],
+530-    [{ policy: 'always' }, 'merge.policy "always"', {}],
+531:    [{ onHuman: 'none' }, null, { onHuman: 'none' }],
+532-  ]
+533-  for (const [own, warned, changed] of cases) {
+534-    writeFileSync(join(REPO, '.claude/review-config.json'), JSON.stringify({ merge: own }))
+535-    const t = run(process.execPath, [REVIEW, '--tier-json'], { REVIEW_CONFIG: '' })
+536-    assert.equal(t.status, 0, t.out)
+537-    const json = JSON.parse(t.stdout)
+538-    assert.equal(json.policy, 'standard', JSON.stringify(own))
+539-    assert.deepEqual(json.merge, { ...defaults, ...changed }, JSON.stringify(own))
+540-    const warnings = t.stderr.split('\n').filter((l) => /Ignoring merge\./.test(l))
+541-    if (warned) { assert.equal(warnings.length, 1, t.stderr); assert.ok(warnings[0].includes(`Ignoring ${warned}`), t.stderr) }
+542-    else assert.deepEqual(warnings, [], t.stderr)
+543-  }
+544-})
+545-
+546-// Fix round: BLOCKED needs a human; UNKNOWN is read again before it is refused.
+547-test('B12 BLOCKED (branch protection) takes the needs-human path: label and one comment, no merge, not refused', () => {
+548-  gh({ view: prView({ mergeStateStatus: 'BLOCKED' }) })
+549-  const r = fake()
+550-  assert.equal(r.status, 10, r.out)
+551-  assert.match(r.stdout, /^labeled: .*blocked by branch protection/)
+552-  assert.ok(!calls().some((a) => a[1] === 'merge'))
+553-  assert.equal(calls().filter((a) => a[1] === 'comment').length, 1)
+554-  assert.match(bodyOf(), /blocked by branch protection/)
+555-  assert.deepEqual(calls().find((a) => a[1] === 'edit'), ['pr', 'edit', '41', '--add-label', 'needs-human'])
+556-  assert.deepEqual([lastOutcome().action, /blocked by branch protection/.test(lastOutcome().reason)], ['labeled', true])
+557:  // A MEDIUM that is also blocked names both reasons; onHuman none still writes nothing.
+558-  rmSync(GH_LOG, { force: true })
+559-  gh({ view: prView({ mergeStateStatus: 'BLOCKED' }) })
+560-  const medium = fake({ tier: 'medium', merges: false })
+561-  assert.equal(medium.status, 10, medium.out)
+562-  assert.match(medium.stdout, /tier MEDIUM.*blocked by branch protection/)
+563-  rmSync(GH_LOG, { force: true })
+564-  gh({ view: prView({ mergeStateStatus: 'BLOCKED' }) })
+565:  const none = fake({ merge: { onHuman: 'none', humanComment: 'x', requireChecks: true, allowBehind: false } })
+566-  assert.equal(none.status, 11, none.out)
+567-  assert.deepEqual(writes(), [])
+568-})
+569-
+570-test('B12 UNKNOWN is read again: CLEAN on a re-read merges', () => {
+571-  gh({ extra: { 'pr view': [out(prView({ mergeStateStatus: 'UNKNOWN' })), out(prView({ mergeStateStatus: 'UNKNOWN' })), out(prView())] } })
+572-  allowedMerge(fake())
+573-  assert.equal(calls().filter((a) => a[1] === 'view').length, 3, 'three reads before the merge')
+574-})
+575-
+576-test('B12 UNKNOWN on the first read and all 3 re-reads is refused, with no write', () => {
+577-  gh({ view: prView({ mergeStateStatus: 'UNKNOWN' }) })
+578-  const r = fake()
+579-  assert.equal(r.status, 2, r.out)
+580-  assert.match(r.stdout, /^refused: .*UNKNOWN/)
+581-  assert.equal(calls().filter((a) => a[1] === 'view').length, 4)
+582-  assert.deepEqual(writes(), [])
+583-})
+584-
+585-test('B12 the re-reads wait MERGE_UNKNOWN_DELAY_MS between them (5 seconds by default)', () => {
+586-  gh({ view: prView({ mergeStateStatus: 'UNKNOWN' }) })
+587-  const start = Date.now()
+--
+683-  assert.equal(r.status, 10, r.out)
+684-  assert.match(r.stdout, /^labeled: .*base uses a merge queue/)
+685-  assert.ok(!calls().some((a) => a[1] === 'merge'), 'never calls merge')
+686-  assert.match(bodyOf(), /base uses a merge queue/)
+687-  rmSync(GH_LOG, { force: true })
+688-  gh({ extra: { 'graphql queue': graphql({ repository: { mergeQueue: { id: 'MQ_1' } } }) } })
+689:  const dry = fake({}, ['--dry-run'])
+690-  assert.equal(dry.status, 10, dry.out)
+691:  assert.match(dry.stdout, /^labeled \(dry run\): .*merge queue/)
+692-  assert.deepEqual(writes(), [])
+693-})
+694-
+695-test('B17 the merge-queue check failing is refused, with no merge call', () => {
+696-  gh({ extra: { 'graphql queue': { stderr: 'HTTP 401: Bad credentials\n', code: 1 } } })
+697-  const r = fake()
+698-  assert.equal(r.status, 2, r.out)
+699-  assert.match(r.stdout, /^refused: .*merge queue.*401/)
+700-  assert.deepEqual(writes(), [])
+701-})
+702-
+703-test('B17 a PR still queued after the merge call is dequeued, then needs a human', () => {
+704-  gh({ extra: { 'graphql pr': prAfter({ state: 'OPEN', isInMergeQueue: true }), 'graphql dequeue': graphql({ dequeuePullRequest: { clientMutationId: null } }) } })
+705-  const r = fake()
+706-  assert.equal(r.status, 10, r.out)
+707-  assert.match(r.stdout, /^labeled: .*base uses a merge queue; not merged/)
+708-  const dequeue = calls().find((a) => keyOf(a) === 'graphql dequeue')
+709-  assert.ok(dequeue, 'dequeuePullRequest called')
+710-  assert.equal(varOf(dequeue, 'id'), 'PR_node41')
+711-  assert.equal(calls().filter((a) => a[1] === 'comment').length, 1)
+712-  neverFlags()
+713-})
+
+hook: PostToolUse
+exec
+/bin/zsh -lc 'node --check packs/review-gate/runtime/merge.mjs' in /Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+ succeeded in 0ms:
+hook: PostToolUse
+exec
+/bin/zsh -lc 'node --check packs/review-gate/tests/review.merge.test.mjs' in /Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+ succeeded in 0ms:
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+exec
+/bin/zsh -lc 'git diff --no-ext-diff origin/main...HEAD -- packs/review-gate/skills/codex/code-review/SKILL.md packs/review-gate/skills/claude/code-review/SKILL.md builds/merge-skipped-not-green/brief.md' in /Users/cortega/Documents/Projects/personal/agent-config-studio-wt/agent-config-studio-merge-skipped-not-green
+ succeeded in 1356ms:
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-n3886AwE' (errno=Operation not permitted)
+2026-12-12 14:51:51.211 xcodebuild[25813:225998729]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-12 14:51:51.334 xcodebuild[25813:225998728] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-DW5ClQ3U' (errno=Operation not permitted)
+2026-12-12 14:51:51.730 xcodebuild[25815:225998738]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-12 14:51:51.824 xcodebuild[25815:225998736] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+diff --git a/builds/merge-skipped-not-green/brief.md b/builds/merge-skipped-not-green/brief.md
+new file mode 100644
+index 0000000..1d616c0
+--- /dev/null
++++ b/builds/merge-skipped-not-green/brief.md
+@@ -0,0 +1,48 @@
++# Brief: merge.mjs stops treating a skipped CI check as green (PR 2a)
++
++## Goal
++An agent merge through `packs/review-gate/runtime/merge.mjs` happens only when every required CI check actually passed.
++- Today `GREEN = ['pass', 'skipping']` (merge.mjs:26, used at :154). A skipped check counts as green, so a PR whose test job was skipped can be merged by an agent.
++- When this is done, a check in the `skipping` bucket is not green, and merge.mjs refuses or labels the PR the way it already does for other non-green checks.
++- **Except:** a repo whose CI legitimately skips a job keeps working. That has to be decided per repo, not hard-coded.
++
++**My suggestion, not a decision:** a per-repo list of check names that may skip, read from wherever merge.mjs already reads its policy. If you see a problem with that, say so before building it.
++
++## Read first
++- **packs/review-gate/runtime/merge.mjs:** the whole file. Note how it reads the policy and tier from the *installed* runtime (`~/.agent-config-studio/review-gate/review.mjs --tier-json`), never from the checkout.
++- **Config trust:** packs/review-gate/runtime/review.mjs:187 (`OWN_FILE_KEYS`) and :232-252 and :368-378, which cover what a tracked repo config may and may not set.
++  - A branch must never be able to widen its own "may skip" list. That would let the branch under review approve itself.
++  - Any new key must follow the same trust rule as `merge`.
++- **.github/workflows/ci.yml:** ACS's own CI.
++  - Find which jobs or checks can end as skipped on a normal PR (look at the `if:` conditions, e.g. the `packs` step at :119-123).
++  - ACS's own merges must not break.
++- **Tests:** packs/review-gate/tests/review.merge.test.mjs and review.basemerge.test.mjs. tests/SUITE marks review.merge `manual`, so no gate runs it: you run it.
++- **Ongoing work:** PR 1 (branch `proportionate-review`, not merged) changes review.mjs's close and lanes and several SKILL.md files. It does not touch merge.mjs.
++
++## Off limits
++- review.mjs's close, lane and tier logic;
++- every SKILL.md other than the merge rule's wording, if a skill states that skipped counts as green;
++- the frozen packs/review-gate/tests/review.test.mjs;
++- CI workflow files (.github/**).
++
++## Checks to run
++Run these in the foreground, with a long enough timeout:
++- `node packs/review-gate/tests/review.merge.test.mjs`
++- `node packs/review-gate/tests/review.basemerge.test.mjs`
++- `node packs/review-gate/tests/review.config-trust.test.mjs`
++- `node packs/review-gate/tests/review.skills.test.mjs`. It has one known failure on main, "both cross-vendor calls use the named owner".
++- `node packs/review-gate/tests/review.packs.test.mjs`. It has one known failure on main, "no shipped file names a model".
++
++Write tests first: a skipped required check refuses, and an allowed-to-skip check from the trusted config passes. Report each command's verbatim pass/fail counts.
++
++## When to stop and come back
++- **Before building any new decision logic** (the allowlist and its trust rule count), report your proposed design in a few lines and stop. I'll run it past the advisor. If you find a simpler fix that needs no new rule, say so.
++- Also stop if an existing test conflicts with the goal. Never loosen a test.
++- A change to an existing test goes in its own commit, touching test files only, with a message naming each changed assertion and the behavior it still guards.
++
++## Commits
++- Commit at the end of each phase, including this build folder.
++- Never push, never open a PR, never run reviews or other models.
++
++## Sibling check
++Before your last commit, list each check, guard, rule or output you added or changed. For each, name every other path that reaches the same data or state (other entry points, early returns, feature switches, other callers, the same pattern elsewhere) and the code that consumes it. Mark each one: applied; not needed, with the reason; or not handled. Fix what is inside this brief's scope and report the rest. Do this once and put the list in your report.
+diff --git a/packs/review-gate/skills/claude/code-review/SKILL.md b/packs/review-gate/skills/claude/code-review/SKILL.md
+index 734f02d..4424016 100644
+--- a/packs/review-gate/skills/claude/code-review/SKILL.md
++++ b/packs/review-gate/skills/claude/code-review/SKILL.md
+@@ -113,7 +113,7 @@ Close uses verifyCmd from .claude/review-config.json or --test-cmd. The close's
+    **Merge tier** (`--summary` only reports it; merge.mjs below acts on it). Each close logs a tier, and `--summary` prints `Merge tier: LOW|MEDIUM|HIGH (<reasons>). Policy <policy>: would merge | needs a human`. HIGH: a riskPaths or `merge.alwaysHuman` file (plus `.github/workflows/**` and `package.json`), a deferred HIGH or protected finding (a filed protected LOW only keeps the tier from LOW), a protected pre-existing finding, a file no reviewer could read (binary, oversize, submodule), a file the security pass owed but did not read, a failed or skipped security pass, or `--no-tests`; LOW: nothing deferred and only docs, tests or static files changed; MEDIUM otherwise.
+    `merge.policy` is `off` (default: every tier needs a human) | `strict` (LOW, docs and tests only) | `standard` (LOW) | `always` (LOW and MEDIUM; never HIGH). `merge.classifier` (default null) may move only a MEDIUM to LOW at confidence ≥ `merge.threshold` (0.8); on any failure the rules' tier stands, and the record logs `tierBy` and its probabilities.
+    A tracked repo config may only make `merge.policy` stricter and cannot set `merge.classifier`; set them in the home config or an untracked repo config.
+-   **Agent merge.** After opening the PR, the orchestrator runs `node ~/.agent-config-studio/review-gate/merge.mjs` once, always the shared runtime's copy (it always reads the tier from the installed runtime, `~/.agent-config-studio/review-gate/review.mjs`, never from a script in the checkout, and refuses when that runtime is missing; `--pr <n>` names the PR, `--dry-run` only reports). Agents never merge any other way: no `gh pr merge`, no auto-merge, no merge button. It reads `--tier-json` and does one thing: policy `off` does nothing and calls no gh (`none`, exit 0); a tier the policy merges is merged with a merge commit at HEAD (`merged`, exit 0; a base with a merge queue needs a human and is never merged; a merge that only queued the PR or set auto-merge is taken back (dequeued, or auto-merge disabled) and needs a human) only when the PR is open, not a draft, its head is local HEAD, its base is the review's base, the tree is clean, GitHub reports no conflict, branch-protection block or requested changes, no `needs-human` label is on it, the base has not moved (`BEHIND`), and every check passes or is skipped; anything else needs a human: `merge.onHuman` `comment` (default) adds the `needs-human` label and one comment (`merge.humanComment`, then the tier line and why), and a PR that already has the label gets no new comment (`labeled`, exit 10); `none` writes nothing (exit 11). A `BLOCKED` PR (branch protection) needs a human. An `UNKNOWN` merge state is read again up to 3 times, 5 seconds apart. An unsafe state (head, base, draft, closed, dirty tree, conflict, still `UNKNOWN`, gh failure, failed merge) is `refused`, exit 2, with no write. Zero CI checks need a human unless `merge.requireChecks` is false; a failing or pending check never merges. `merge.allowBehind: true` lets a `BEHIND` PR merge. A tracked repo config, or a file `REVIEW_CONFIG` names (unless it is the home config), may set `merge.onHuman`, but never `merge.humanComment` or `merge.classifier`, may only make `merge.policy` stricter, and may only set `merge.requireChecks` to true and `merge.allowBehind` to false. Each run logs an intent and an outcome record to merge-log.jsonl beside the review log. Report the one line it prints; never merge a PR it did not merge.
++   **Agent merge.** After opening the PR, the orchestrator runs `node ~/.agent-config-studio/review-gate/merge.mjs` once, always the shared runtime's copy (it always reads the tier from the installed runtime, `~/.agent-config-studio/review-gate/review.mjs`, never from a script in the checkout, and refuses when that runtime is missing; `--pr <n>` names the PR, `--dry-run` only reports). Agents never merge any other way: no `gh pr merge`, no auto-merge, no merge button. It reads `--tier-json` and does one thing: policy `off` does nothing and calls no gh (`none`, exit 0); a tier the policy merges is merged with a merge commit at HEAD (`merged`, exit 0; a base with a merge queue needs a human and is never merged; a merge that only queued the PR or set auto-merge is taken back (dequeued, or auto-merge disabled) and needs a human) only when the PR is open, not a draft, its head is local HEAD, its base is the review's base, the tree is clean, GitHub reports no conflict, branch-protection block or requested changes, no `needs-human` label is on it, the base has not moved (`BEHIND`), and every check passes (a skipped check is not a pass); anything else needs a human: `merge.onHuman` `comment` (default) adds the `needs-human` label and one comment (`merge.humanComment`, then the tier line and why), and a PR that already has the label gets no new comment (`labeled`, exit 10); `none` writes nothing (exit 11). A `BLOCKED` PR (branch protection) needs a human. An `UNKNOWN` merge state is read again up to 3 times, 5 seconds apart. An unsafe state (head, base, draft, closed, dirty tree, conflict, still `UNKNOWN`, gh failure, failed merge) is `refused`, exit 2, with no write. Zero CI checks need a human unless `merge.requireChecks` is false; a failing, pending or skipped check never merges. `merge.allowBehind: true` lets a `BEHIND` PR merge. A tracked repo config, or a file `REVIEW_CONFIG` names (unless it is the home config), may set `merge.onHuman`, but never `merge.humanComment` or `merge.classifier`, may only make `merge.policy` stricter, and may only set `merge.requireChecks` to true and `merge.allowBehind` to false. Each run logs an intent and an outcome record to merge-log.jsonl beside the review log. Report the one line it prints; never merge a PR it did not merge.
+ 6. Agents never re-rate a finding (severity and score fields stay refused), defer in the first round, edit, re-log or forge review records, or ask the operator to run `--waive`.
+ 7. A history rewrite (squash, split, rebase) after a review or Grade is allowed when the final tree is byte-identical: the gate compares tree hashes with the review, Grade, fix-check, recheck and close heads, and logs the carry-over as `carried`. Any other tree gets a fresh review.
+ 8. An unexpected gate refusal: one fresh review of the final branch through the normal path, then a clean close. A refusal after merging the default branch is not unexpected: re-close the existing review at the merge tip, and slice-review only the both-sides files it names; never a fresh review of the whole branch. If the gate still refuses, stop and tell the operator in chat, quoting the gate's message.
+diff --git a/packs/review-gate/skills/codex/code-review/SKILL.md b/packs/review-gate/skills/codex/code-review/SKILL.md
+index 4490868..9e2fa93 100644
+--- a/packs/review-gate/skills/codex/code-review/SKILL.md
++++ b/packs/review-gate/skills/codex/code-review/SKILL.md
+@@ -93,7 +93,7 @@ Close runs the whole test suite using verifyCmd from .claude/review-config.json
+    **Merge tier** (`--summary` only reports it; merge.mjs below acts on it). Each close logs a tier, and `--summary` prints `Merge tier: LOW|MEDIUM|HIGH (<reasons>). Policy <policy>: would merge | needs a human`. HIGH: a riskPaths or `merge.alwaysHuman` file (plus `.github/workflows/**` and `package.json`), a deferred HIGH or protected finding (a filed protected LOW only keeps the tier from LOW), a protected pre-existing finding, a file no reviewer could read (binary, oversize, submodule), a file the security pass owed but did not read, a failed or skipped security pass, or `--no-tests`; LOW: nothing deferred and only docs, tests or static files changed; MEDIUM otherwise.
+    `merge.policy` is `off` (default: every tier needs a human) | `strict` (LOW, docs and tests only) | `standard` (LOW) | `always` (LOW and MEDIUM; never HIGH). `merge.classifier` (default null) may move only a MEDIUM to LOW at confidence ≥ `merge.threshold` (0.8); on any failure the rules' tier stands, and the record logs `tierBy` and its probabilities.
+    A tracked repo config may only make `merge.policy` stricter and cannot set `merge.classifier`; set them in the home config or an untracked repo config.
+-   **Agent merge.** After opening the PR, the orchestrator runs `node ~/.agent-config-studio/review-gate/merge.mjs` once, always the shared runtime's copy (it always reads the tier from the installed runtime, `~/.agent-config-studio/review-gate/review.mjs`, never from a script in the checkout, and refuses when that runtime is missing; `--pr <n>` names the PR, `--dry-run` only reports). Agents never merge any other way: no `gh pr merge`, no auto-merge, no merge button. It reads `--tier-json` and does one thing: policy `off` does nothing and calls no gh (`none`, exit 0); a tier the policy merges is merged with a merge commit at HEAD (`merged`, exit 0; a base with a merge queue needs a human and is never merged; a merge that only queued the PR or set auto-merge is taken back (dequeued, or auto-merge disabled) and needs a human) only when the PR is open, not a draft, its head is local HEAD, its base is the review's base, the tree is clean, GitHub reports no conflict, branch-protection block or requested changes, no `needs-human` label is on it, the base has not moved (`BEHIND`), and every check passes or is skipped; anything else needs a human: `merge.onHuman` `comment` (default) adds the `needs-human` label and one comment (`merge.humanComment`, then the tier line and why), and a PR that already has the label gets no new comment (`labeled`, exit 10); `none` writes nothing (exit 11). A `BLOCKED` PR (branch protection) needs a human. An `UNKNOWN` merge state is read again up to 3 times, 5 seconds apart. An unsafe state (head, base, draft, closed, dirty tree, conflict, still `UNKNOWN`, gh failure, failed merge) is `refused`, exit 2, with no write. Zero CI checks need a human unless `merge.requireChecks` is false; a failing or pending check never merges. `merge.allowBehind: true` lets a `BEHIND` PR merge. A tracked repo config, or a file `REVIEW_CONFIG` names (unless it is the home config), may set `merge.onHuman`, but never `merge.humanComment` or `merge.classifier`, may only make `merge.policy` stricter, and may only set `merge.requireChecks` to true and `merge.allowBehind` to false. Each run logs an intent and an outcome record to merge-log.jsonl beside the review log. Report the one line it prints; never merge a PR it did not merge.
++   **Agent merge.** After opening the PR, the orchestrator runs `node ~/.agent-config-studio/review-gate/merge.mjs` once, always the shared runtime's copy (it always reads the tier from the installed runtime, `~/.agent-config-studio/review-gate/review.mjs`, never from a script in the checkout, and refuses when that runtime is missing; `--pr <n>` names the PR, `--dry-run` only reports). Agents never merge any other way: no `gh pr merge`, no auto-merge, no merge button. It reads `--tier-json` and does one thing: policy `off` does nothing and calls no gh (`none`, exit 0); a tier the policy merges is merged with a merge commit at HEAD (`merged`, exit 0; a base with a merge queue needs a human and is never merged; a merge that only queued the PR or set auto-merge is taken back (dequeued, or auto-merge disabled) and needs a human) only when the PR is open, not a draft, its head is local HEAD, its base is the review's base, the tree is clean, GitHub reports no conflict, branch-protection block or requested changes, no `needs-human` label is on it, the base has not moved (`BEHIND`), and every check passes (a skipped check is not a pass); anything else needs a human: `merge.onHuman` `comment` (default) adds the `needs-human` label and one comment (`merge.humanComment`, then the tier line and why), and a PR that already has the label gets no new comment (`labeled`, exit 10); `none` writes nothing (exit 11). A `BLOCKED` PR (branch protection) needs a human. An `UNKNOWN` merge state is read again up to 3 times, 5 seconds apart. An unsafe state (head, base, draft, closed, dirty tree, conflict, still `UNKNOWN`, gh failure, failed merge) is `refused`, exit 2, with no write. Zero CI checks need a human unless `merge.requireChecks` is false; a failing, pending or skipped check never merges. `merge.allowBehind: true` lets a `BEHIND` PR merge. A tracked repo config, or a file `REVIEW_CONFIG` names (unless it is the home config), may set `merge.onHuman`, but never `merge.humanComment` or `merge.classifier`, may only make `merge.policy` stricter, and may only set `merge.requireChecks` to true and `merge.allowBehind` to false. Each run logs an intent and an outcome record to merge-log.jsonl beside the review log. Report the one line it prints; never merge a PR it did not merge.
+ 6. Agents never re-rate a finding (severity and score fields stay refused), defer in the first round, edit, re-log or forge review records, or ask the operator to run `--waive`.
+ 7. A history rewrite (squash, split, rebase) after a review or Grade is allowed when the final tree is byte-identical: the gate compares tree hashes with the review, Grade, fix-check, recheck and close heads, and logs the carry-over as `carried`. Any other tree gets a fresh review.
+ 8. An unexpected gate refusal: one fresh review of the final branch through the normal path, then a clean close. A refusal after merging the default branch is not unexpected: re-close the existing review at the merge tip, and slice-review only the both-sides files it names; never a fresh review of the whole branch. If the gate still refuses, stop and tell the operator in chat, quoting the gate's message.
+
+hook: PostToolUse
+hook: PostToolUse Completed
+codex
+{"findings":[]}
+hook: Stop
+hook: Stop
+hook: Stop Completed
+hook: Stop Completed
+tokens used
+63,131
+{"findings":[]}
+▶ security pass · mythos: 0 finding(s), 0 could not be located
+
+✓ Review complete — 0 finding(s) (0 high, 0 medium, 0 low); 0 disputed, 0 could not be located. Report: reviews/2026-12-12-19-52-03-cb083c/code-review.md
+Review ID: 2026-12-12-19-52-03-cb083c
+
+===FINDINGS_JSON===
+{
+  "schemaVersion": 1,
+  "reviewId": "2026-12-12-19-52-03-cb083c",
+  "reviewer": "codex-gpt-6.1-sol-xhigh",
+  "family": "sol-prev",
+  "base": "origin/main",
+  "branch": "merge-skipped-not-green",
+  "head": "ef930d4a7f84b40cd8873c0c67865bfab429f214",
+  "reportPath": "reviews/2026-12-12-19-52-03-cb083c/code-review.md",
+  "diffTruncated": false,
+  "verify": null,
+  "secondOpinion": null,
+  "findings": [],
+  "disputed": [],
+  "unverified": [],
+  "security": {
+    "run": "required",
+    "required": "logic or other files: packs/review-gate/runtime/merge.mjs",
+    "why": "security role, in role order (crossFamily off)",
+    "status": "ran",
+    "family": "mythos",
+    "model": "claude-mythos-5-2",
+    "effort": "high",
+    "vendor": "claude",
+    "durationMs": 56074,
+    "rescored": {
+      "asked": 0,
+      "scored": 0
+    },
+    "findings": 0,
+    "manifest": {
+      "v": 1,
+      "role": "security",
+      "base": "883f0faffbfc8ef5d34da34f2dc891e8b1a8c100",
+      "head": "ef930d4a7f84b40cd8873c0c67865bfab429f214",
+      "read": [
+        [
+          "builds/merge-skipped-not-green/brief.md",
+          null,
+          "100644 1d616c0ec3aafcb110bec3bd9dcd0aa00aaece33"
+        ],
+        [
+          "packs/review-gate/runtime/merge.mjs",
+          "100644 d1246d5d2737200638826bce60dc462162ed7b34",
+          "100644 3313ba1f4c90502527a80feb5f4a861e980c834e"
+        ],
+        [
+          "packs/review-gate/skills/claude/code-review/SKILL.md",
+          "100644 734f02d4ac0dbcad20c1f61683e8eb3e8dfbcbe4",
+          "100644 44240169d89fca3e0de46283b88e5476d8bbaa5f"
+        ],
+        [
+          "packs/review-gate/skills/codex/code-review/SKILL.md",
+          "100644 44908683bb9d8aee733717d2e270e13c1250b1ab",
+          "100644 9e2fa93665d874bfce80692034cabe738e74d735"
+        ],
+        [
+          "packs/review-gate/tests/review.merge.test.mjs",
+          "100644 1452beebae61d5ab9df198e3eb3b8a8f97ae0f5b",
+          "100644 dc4f8cc77af30c550ec3cbb749b3e1a44e612775"
+        ]
+      ],
+      "unread": [],
+      "promptSha256": "6b77611aa6de39eb1de2455a3cf539b87310bccacfe3509f03f2fa35ee259d0d",
+      "cap": 120000
+    }
+  }
+}
