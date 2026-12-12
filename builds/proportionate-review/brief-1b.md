@@ -20,3 +20,6 @@ Your stop was correct. Everything in builds/proportionate-review/brief-1.md stil
 3. **OWNS now also includes** packs/review-gate/instructions/review-gate.md and any other shipped copy of these review-gate instructions. Update them to match.
 
 STOP still applies for anything else outside this brief.
+
+## Round 3 note
+The orchestrator committed your test-only contract update. Your sandbox cannot write this worktree's git metadata. Do not try to commit: build the rest of PR 1 (code, skills, instructions, docs, new tests), leave every edit uncommitted, and the orchestrator commits it. Report as brief-1.md asks, with the sibling check.
