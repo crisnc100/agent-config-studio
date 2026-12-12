@@ -120,7 +120,7 @@ const prView = (over = {}) => ({ baseRefName: 'main', headRefOid: head(), isDraf
 const check = (name, bucket, state = { pass: 'SUCCESS', fail: 'FAILURE', pending: 'IN_PROGRESS', skipping: 'SKIPPED', cancel: 'CANCELLED' }[bucket]) => ({ bucket, name, state })
 const label = (name) => ({ id: `LA_${name}`, name, description: '', color: 'd93f0b' })
 const out = (value, code = 0) => ({ stdout: JSON.stringify(value) + '\n', code })
-function gh({ view = prView(), checks = [check('syntax', 'pass'), check('docs', 'skipping')], repoLabels = [], merged = { stdout: '' }, extra = {} } = {}) {
+function gh({ view = prView(), checks = [check('syntax', 'pass'), check('docs', 'pass')], repoLabels = [], merged = { stdout: '' }, extra = {} } = {}) {
   const table = { 'pr view': out(view), 'graphql queue': graphql({ repository: { mergeQueue: null } }), 'graphql pr': prAfter(), 'pr checks': out(checks), 'pr merge': merged, 'label list': out(repoLabels),
     'label create': { stdout: '' }, 'pr edit': { stdout: 'https://github.com/o/r/pull/41\n' }, 'pr comment': { stdout: 'https://github.com/o/r/pull/41#issuecomment-1\n' }, ...extra }
   writeFileSync(GH_TABLE, JSON.stringify(table))
@@ -167,7 +167,7 @@ test('B1 with the real review.mjs and no config the policy is off: no gh call', 
   assert.deepEqual(calls(), [])
 })
 
-test('B2 standard, LOW, checks pass or skipping, CLEAN: checks are read before exactly one merge at HEAD', () => {
+test('B2 standard, LOW, every check passes, CLEAN: checks are read before exactly one merge at HEAD', () => {
   gh()
   const r = fake()
   assert.equal(r.status, 0, r.out)
@@ -286,9 +286,9 @@ test('B4 allowBehind (home-only) lets a BEHIND PR merge', () => {
   allowedMerge(fake({ merge: { onHuman: 'comment', humanComment: 'x', requireChecks: true, allowBehind: true } }))
 })
 
-test('B5 requireChecks false never lets a failing or pending check through; it only allows zero checks', () => {
+test('B5 requireChecks false never lets a failing, pending, cancelled or skipped check through; it only allows zero checks', () => {
   const loose = { merge: { onHuman: 'comment', humanComment: 'Needs human approval before merging.', requireChecks: false, allowBehind: false } }
-  for (const bucket of ['fail', 'pending', 'cancel']) {
+  for (const bucket of ['fail', 'pending', 'cancel', 'skipping']) {
     rmSync(GH_LOG, { force: true })
     gh({ checks: [check('unit', bucket)] })
     const r = fake(loose)
