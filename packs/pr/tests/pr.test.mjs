@@ -367,31 +367,28 @@ test('C3 --check passes a description that matches the style', () => {
   assert.deepEqual(withRecord.problems, [])
 })
 
-test('C3 --check fails naming each problem: missing, out of order, turned off, folded sections', () => {
+test('C3 --check accepts reordered, omitted, disabled and folded style sections', () => {
   const b = fixture()
   closedGate(b)
-  const f = b.facts()
-  const body = good(f)
+  const body = good(b.facts())
   const missing = checked(b, body.replace('## How to try it\n`node src/app.js`\n', ''))
-  assert.equal(missing.code, 1)
-  assert.deepEqual(missing.problems, ['missing section "## How to try it"'])
-  const swapped = checked(b, body.replace('## What this does and why', '## TEMP').replace('## Did it match the goal?', '## What this does and why').replace('## TEMP', '## Did it match the goal?'))
-  assert.deepEqual(swapped.problems, ['"What this does and why" comes after "Did it match the goal?", but your style puts it first',
-    `"Did it match the goal?" is missing unmet criterion C2, as a not-done line: ${f.review.criteria[0]}`], 'headings swapped, the goal heading now holds the summary text')
+  assert.equal(missing.code, 0)
+  assert.deepEqual(missing.problems, [])
+  const first = body.slice(0, body.indexOf('## Did it match the goal?'))
+  const swapped = checked(b, body.slice(first.length) + first)
+  assert.deepEqual(swapped.problems, [])
   const off = checked(b, `${body}\n## Review record\nx\n`)
-  assert.ok(off.problems.some((p) => /the review record goes in <details>, not under a "## Review record" heading/.test(p)), JSON.stringify(off.problems))
+  assert.deepEqual(off.problems, [])
   b.setStyle({ sections: DEFAULT_IDS.map((id) => ({ id, ...(id === 'quote' && { on: false }) })) })
-  const turnedOff = checked(b, body)
-  assert.deepEqual(turnedOff.problems, ['"## Agent\'s take" is turned off in your style'])
-  b.setStyle({ sections: DEFAULT_IDS.map((id) => ({ id })) })
+  assert.deepEqual(checked(b, body).problems, [])
   const folded = checked(b, body.replace('## Docs and context', '<details>\n\n## Docs and context').replace("## Agent's take", "</details>\n\n## Agent's take"))
-  assert.ok(folded.problems.some((p) => /"## Docs and context" \(line \d+\) is inside <details>/.test(p)), JSON.stringify(folded.problems))
+  assert.deepEqual(folded.problems, [])
   const extra = checked(b, `${body}\n## Notes\nmore\n`)
   assert.deepEqual(extra.problems, [])
   assert.ok(extra.warnings.includes('"## Notes" is not a section in your style'))
 })
 
-test('C3 --check: Deferred findings present, each id with its exact score; unmet criteria in the goal section; the record folded', () => {
+test('C3 --check: Deferred findings present, each id with its exact score; unmet criteria disclosed; a raw record stays folded', () => {
   const b = fixture()
   closedGate(b)
   const f = b.facts()
@@ -402,10 +399,9 @@ test('C3 --check: Deferred findings present, each id with its exact score; unmet
   const reworded = checked(b, body.replace(entry(low), '- f2 a small style nit'))
   assert.deepEqual(reworded.problems, [`"Deferred findings" is missing f2 with its score as the summary gives it: f2 ${low.score}`])
   const unmet = checked(b, body.replace('❌ C2 not done: the app does not log yet.\n', ''))
-  assert.deepEqual(unmet.problems, [`"Did it match the goal?" is missing unmet criterion C2, as a not-done line: ${f.review.criteria[0]}`])
+  assert.deepEqual(unmet.problems, [`PR body is missing unmet criterion C2, as a not-done line: ${f.review.criteria[0]}`])
   b.setStyle({ sections: DEFAULT_IDS.map((id) => ({ id, ...(id === 'record' && { on: true }) })) })
   const unfoldedRecord = checked(b, `${body}\n<summary>Review record</summary>\n${f.review.summary}\n`)
-  assert.ok(unfoldedRecord.problems.some((p) => /the review record is on: fold it as <details><summary>Review record<\/summary>/.test(p)), JSON.stringify(unfoldedRecord.problems))
   assert.ok(unfoldedRecord.problems.some((p) => /the raw review record \("Review: review-1762300000000-abc123"\) is outside <details>/.test(p)), JSON.stringify(unfoldedRecord.problems))
   b.setStyle({ sections: DEFAULT_IDS.map((id) => ({ id })) })
   const rawOff = checked(b, `${body}\nReview: review-1762300000000-abc123\n`)
@@ -442,7 +438,7 @@ test('C3 --check flags a finding id only where a finding id goes: at the start o
   assert.deepEqual(real.problems, [], 'ids from the summary are fine in those positions')
 })
 
-test('C3 --check: deferred entries and unmet criteria must be visible, not in <details> or an HTML comment; a folded record only when the record is on', () => {
+test('C3 --check: deferred entries and unmet criteria must be visible, not in <details> or an HTML comment; a folded record is optional', () => {
   const b = fixture()
   closedGate(b)
   const f = b.facts()
@@ -455,11 +451,11 @@ test('C3 --check: deferred entries and unmet criteria must be visible, not in <d
   assert.deepEqual(inComment.problems, missing)
   const notDone = '❌ C2 not done: the app does not log yet.'
   const hidden = checked(b, body.replace(notDone, `<!-- ${notDone} -->`))
-  assert.deepEqual(hidden.problems, [`"Did it match the goal?" is missing unmet criterion C2, as a not-done line: ${f.review.criteria[0]}`])
+  assert.deepEqual(hidden.problems, [`PR body is missing unmet criterion C2, as a not-done line: ${f.review.criteria[0]}`])
   const foldedOff = checked(b, `${body}\n<details><summary>Review record</summary>\n\n\`\`\`\n${f.review.summary}\n\`\`\`\n</details>\n`)
-  assert.deepEqual(foldedOff.problems, ['the review record is off in your style: leave it out, folded or not'])
+  assert.deepEqual(foldedOff.problems, [])
   const foldedOther = checked(b, `${body}\n<details><summary>raw</summary>\n\n${f.review.summary}\n</details>\n`)
-  assert.deepEqual(foldedOther.problems, ['the review record is off in your style: leave it out, folded or not'])
+  assert.deepEqual(foldedOther.problems, [])
 })
 
 test('C3 --check: file names in code spans and list items must come from the facts, root and extensionless names included', () => {
@@ -705,10 +701,10 @@ test('C3 --check: plain entries pass with no verbatim line; a changed score, a m
   const plainOnTop = checked(b, `**Deferred HIGH:** x1 ${high.score}\n\n${body}`)
   assert.deepEqual(plainOnTop.problems, ['deferred findings go under "## Deferred findings", never above the first section: x1'])
   const critOnTop = checked(b, `${f.review.criteria[0]}\n\n${body}`)
-  assert.deepEqual(critOnTop.problems, ['unmet criteria go in "Did it match the goal?", never above the first section: C2'])
+  assert.deepEqual(critOnTop.problems, [], 'visible unmet criteria may appear in the introduction')
 })
 
-test('C3 --check: a deferred criterion in Deferred findings needs its id; the goal section off asks nothing of criteria', () => {
+test('C3 --check: a deferred criterion in Deferred findings needs its id; an unmet criterion can be shown in the deferred entry', () => {
   const b = fixture()
   const crit = 'c1 criterion C2 not met: the app logs; recheck: no log line; Deferred: later'
   closedGate(b, SUMMARY.replace('Deferred findings\n', `Deferred findings\n${crit}\n`))
@@ -803,7 +799,7 @@ test('C3 --check: any deferred id above the first section fails, with or without
     ['deferred findings go under "## Deferred findings", never above the first section: x1'])
 })
 
-test('C3 --check: unmet criteria must be marked not met; with the goal section off they go in Deferred findings', () => {
+test('C3 --check: unmet criteria must be marked not met; and can appear under any heading', () => {
   const b = fixture()
   closedGate(b)
   const f = b.facts()
@@ -812,17 +808,17 @@ test('C3 --check: unmet criteria must be marked not met; with the goal section o
   const notDone = '❌ C2 not done: the app does not log yet.'
   const shownDone = checked(b, body.replace(notDone, '✅ C2 done: the app logs.'))
   assert.deepEqual(shownDone.problems, [
-    `"Did it match the goal?" is missing unmet criterion C2, as a not-done line: ${crit}`,
-    `"Did it match the goal?" shows unmet criterion C2 as done (✅), but the review recorded it not met: ${crit}`,
+    `PR body is missing unmet criterion C2, as a not-done line: ${crit}`,
+    `PR body shows unmet criterion C2 as done (✅), but the review recorded it not met: ${crit}`,
   ])
   const bare = checked(b, body.replace(notDone, 'C2 the app logs.'))
-  assert.deepEqual(bare.problems, [`"Did it match the goal?" is missing unmet criterion C2, as a not-done line: ${crit}`])
+  assert.deepEqual(bare.problems, [`PR body is missing unmet criterion C2, as a not-done line: ${crit}`])
   const words = checked(b, body.replace(notDone, 'C2 is not met: the app does not log yet.'))
   assert.deepEqual(words.problems, [], '"not met" in words is enough without emoji')
   b.setStyle({ sections: DEFAULT_IDS.map((id) => ({ id, ...(id === 'goal' && { on: false }) })) })
   const noGoal = body.replace(/## Did it match the goal\?\n[^#]*/, '')
-  assert.deepEqual(checked(b, noGoal).problems, [`"Deferred findings" is missing unmet criterion C2, as a not-done line: ${crit}`])
-  assert.deepEqual(checked(b, noGoal.replace('## Docs and context', `- ${notDone}\n\n## Docs and context`)).problems, [])
+  assert.deepEqual(checked(b, noGoal).problems, [`PR body is missing unmet criterion C2, as a not-done line: ${crit}`])
+  assert.deepEqual(checked(b, noGoal.replace('## Docs and context', `## Follow-ups\n- ${notDone}\n\n## Docs and context`)).problems, [])
 })
 
 /* ── follow-ups: multi-paragraph findings, mixed criterion lines, a bold id with a colon ── */
@@ -886,7 +882,7 @@ test('C3 --check: a not-met marker counts only on a line naming that one criteri
   const crit = f.review.criteria[0]
   const body = good(f)
   const notDone = '❌ C2 not done: the app does not log yet.'
-  const missing = [`"Did it match the goal?" is missing unmet criterion C2, as a not-done line: ${crit}`]
+  const missing = [`PR body is missing unmet criterion C2, as a not-done line: ${crit}`]
   assert.deepEqual(checked(b, body.replace(notDone, 'C2 is met; C3 is not met.')).problems, missing, 'the "not met" belongs to C3, not C2')
   assert.deepEqual(checked(b, body.replace(notDone, 'C3 is met; C2 is not met.')).problems, missing, 'a line naming two criteria is ambiguous')
   assert.deepEqual(checked(b, body.replace(notDone, 'C2 and C3 are not met.')).problems, missing, 'one marker never stands for two criteria')
@@ -895,12 +891,12 @@ test('C3 --check: a not-met marker counts only on a line naming that one criteri
   assert.deepEqual(checked(b, body.replace(notDone, 'C2 is met; 4.2 is not met.')).problems, missing, 'a dotted number is a criterion too')
   assert.deepEqual(checked(b, body.replace(notDone, `${notDone}\nC3 met.`)).problems, [], 'a met criterion on its own line asks nothing')
   assert.deepEqual(checked(b, body.replace(notDone, `${notDone}\n✅ C3 and C2 done.`)).problems,
-    [`"Did it match the goal?" shows unmet criterion C2 as done (✅), but the review recorded it not met: ${crit}`], 'a ✅ on a line naming it still counts against it')
+    [`PR body shows unmet criterion C2 as done (✅), but the review recorded it not met: ${crit}`], 'a ✅ on a line naming it still counts against it')
 })
 
 test('C3 --check: a line naming two criteria is ambiguous whatever the ids look like (2, AC-1, c1)', () => {
   const unmet = (...ids) => ids.map((id) => `c${id.replace(/\D/g, '')} criterion ${id} not met: the app logs; recheck: no log line; Deferred: later`)
-  const missing = (crits) => crits.map((l) => `"Did it match the goal?" is missing unmet criterion ${l.split(' ')[2]}, as a not-done line: ${l}`)
+  const missing = (crits) => crits.map((l) => `PR body is missing unmet criterion ${l.split(' ')[2]}, as a not-done line: ${l}`)
   const goalLines = (crits) => crits.map((l) => `❌ ${l.split(' ')[2]} not done: the app does not log yet.`).join('\n')
   for (const ids of [['2', '3'], ['AC-1', 'AC-2']]) {
     const b = fixture()

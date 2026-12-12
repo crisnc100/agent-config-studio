@@ -538,14 +538,16 @@ test('pr-review: the agent merge step runs merge.mjs unless --tier-json says the
   }
 })
 
-test('close once: pr-review runs the context pass before the one fix check and closes once, at the tip, in both harnesses', () => {
+test('close once: pr-review runs the optional context pass before review and closes once, at the tip, in both harnesses', () => {
   for (const f of SKILLS('pr-review')) {
     const text = shipped(f)
     const order = text.slice(text.indexOf('```\n', text.indexOf('This skill owns the order')) + 4)
     const steps = order.slice(0, order.indexOf('```')).split('\n').map((l) => l.split(/\s+/)[0]).filter(Boolean)
-    assert.ok(steps.indexOf('FIX') < steps.indexOf('CONTEXT') && steps.indexOf('CONTEXT') < steps.indexOf('CHECK') && steps.indexOf('CHECK') < steps.indexOf('CLOSE'), `${f}: ${steps.join(' ')}`)
+    const required = ['CONTEXT', 'REVIEW', 'FIX', 'CHECK', 'CLOSE']
+    assert.deepEqual(steps.filter((step) => required.includes(step)), required, f)
     assert.equal(steps.filter((s) => s === 'CLOSE').length, 1, f)
-    assert.match(text, /--fix-check <review-id> --focus docs/, f)
+    assert.match(text, /^CONTEXT .*optional/im, f)
+    assert.match(text, /--fix-check <review-id> --focus docs --context-commit/, f)
     assert.doesNotMatch(text, /docs-focus slice|--since-close "\$CLOSE_HEAD"/, f)
   }
   for (const f of [...SKILLS('code-review'), ...SKILLS('build', 'build'), ...SKILLS('pr-review'), 'packs/review-gate/instructions/review-gate.md'])
@@ -560,22 +562,27 @@ test('manifests: a /build tip gets the same single review, and the last Grade\'s
   for (const f of SKILLS('build', 'build')) assert.match(shipped(f), /The last phase's Grade gets a criteria close at the tip, after the tip review is recorded: its findings are `carried`/, f)
 })
 
-test('manifests: the skills state the coverage rule, the fix check\'s reads and the unseen slice', () => {
+test('manifests: the skills state the coverage rule, the fix check\'s reads, its deferral policy and the unseen slice', () => {
   for (const f of SKILLS('code-review')) {
     const text = shipped(f)
     for (const phrase of ['in the read list of a prompt manifest', 'a record from before manifests covers nothing', 'What no pass read is unseen: a close lists it (`unseen`) and is partial',
       'Binary, oversize and submodule changes are named as not read and make the tier HIGH; they never block the push.',
       "A blocking or protected finding marked fixed needs the review's one fix check",
       'or whose files are back at their base state (the fix landed in another file, or restored them), needs only the asking',
-      "A cited file too big for the fix check's prompt stays unread: run a fresh review at the tip without --code-only (as /pr-review runs it; rule 8), which is handed the unclosed review's open findings, or have the operator waive that finding.",
-      'no later pass reads a fix to an `x…` finding, so `fixed` on a blocking or protected one is refused; fix it, defer it, and slice its files at the tip.']) assert.ok(text.includes(phrase), `${f}: ${phrase}`)
+      "A cited file too big for the fix check's prompt stays unread: run a fresh review at the tip without --code-only (as /pr-review runs it; rule 8), which is handed the unclosed review's open findings, or have the operator waive that finding."]) assert.ok(text.includes(phrase), `${f}: ${phrase}`)
   }
   for (const f of SKILLS('pr-review')) {
     const text = shipped(f)
     for (const phrase of ['--open-findings', 'a close lists what no pass read (`unseen`): slice exactly those files at the tip (`REVIEW_PATHS=…`) and close the slice.',
-      'No later pass reads a fix to one, so `fixed` on a blocking or protected `x…` finding is refused: fix it, defer it, and slice its files at the tip.',
       'It reads the full change from the base of every file changed since the review that the review did not read, and of every file a finding cites; its security pass reads the owed ones'])
       assert.ok(text.includes(phrase), `${f}: ${phrase}`)
+  }
+  for (const f of [...SKILLS('pr-review'), ...SKILLS('code-review')]) {
+    const text = shipped(f)
+    assert.match(text, /defer every fix-check finding with a reason/i, f)
+    assert.match(text, /only a HIGH introduced by the fix .* gets one more look/i, f)
+    assert.match(text, /whatever that (?:look|slice)'s .* finds is deferred/i, f)
+    assert.doesNotMatch(text, /fix it, defer it, and slice its files at the tip/i, f)
   }
 })
 
