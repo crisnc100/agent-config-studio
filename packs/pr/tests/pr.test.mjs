@@ -452,6 +452,10 @@ test('C3 --check: deferred entries and unmet criteria must be visible, not in <d
   const notDone = '❌ C2 not done: the app does not log yet.'
   const hidden = checked(b, body.replace(notDone, `<!-- ${notDone} -->`))
   assert.deepEqual(hidden.problems, [`PR body is missing unmet criterion C2, as a not-done line: ${f.review.criteria[0]}`])
+  const hiddenInDetails = checked(b, body.replace(notDone, `<details>\n\n${notDone}\n\n</details>`))
+  assert.deepEqual(hiddenInDetails.problems, [`PR body is missing unmet criterion C2, as a not-done line: ${f.review.criteria[0]}`])
+  const onlyInRecord = checked(b, good(f, { record: true }).replace(`${notDone}\n`, ''))
+  assert.deepEqual(onlyInRecord.problems, [`PR body is missing unmet criterion C2, as a not-done line: ${f.review.criteria[0]}`])
   const foldedOff = checked(b, `${body}\n<details><summary>Review record</summary>\n\n\`\`\`\n${f.review.summary}\n\`\`\`\n</details>\n`)
   assert.deepEqual(foldedOff.problems, [])
   const foldedOther = checked(b, `${body}\n<details><summary>raw</summary>\n\n${f.review.summary}\n</details>\n`)
