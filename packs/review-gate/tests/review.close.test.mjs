@@ -153,7 +153,7 @@ test('1.5 close refuses unknown review, missing statuses, unknown keys, severity
   const cases = [
     ['missing', {}], [r.id, {}],
     [r.id, { f1: { status: 'fixed', response: 'real' }, f2: { status: 'fixed', response: 'real' } }],
-    [r.id, { f1: { status: 'fixed', severity: 'low' }, f2: { status: 'fixed', response: 'real' }, f3: { status: 'fixed', response: 'real' } }],
+    [r.id, { f1: { status: 'fixed', response: 'real', severity: 'low' }, f2: { status: 'fixed', response: 'real' }, f3: { status: 'fixed', response: 'real' } }],
     [r.id, { f1: { status: 'fixed', response: 'real' }, f2: { status: 'rejected', reason: 'wrong', response: 'wrong' }, f3: { status: 'fixed', response: 'real' } }],
     [r.id, { f1: { status: 'rejected', reason: 'wrong', response: 'wrong', evidence: 'a.js:1' }, f2: { status: 'fixed', response: 'real' }, f3: { status: 'fixed', response: 'real' } }],
     [r.id, { f1: { status: 'fixed', response: 'real' }, f2: { status: 'fixed', response: 'real' }, f3: { status: 'fixed', response: 'real' }, typo: { status: 'fixed', response: 'real' } }],
