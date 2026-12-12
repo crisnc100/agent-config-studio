@@ -27,7 +27,7 @@ node "$SCRIPT" --show-config
 node "$SCRIPT" --lane-json
 ```
 
-`--lane-json` reports the branch lane and reasons from the committed diff. Carry an explicit raise through to the review with `--lane medium` or `--lane high`. Every lane gets the code review and the same security policy. LOW and MEDIUM use targeted tests. HIGH uses the full suite.
+`--lane-json` reports the branch lane and reasons from the committed diff. Carry an explicit raise through to the review with `--lane medium` or `--lane high`. Every lane gets the code review and the same security policy. Every lane closes with targeted tests; at HIGH the close records whether CI runs the full suite (the operator's `fullSuite` setting) or "not configured".
 
 The `--show-config` output’s `security` field is `security.run` as this review will use it. Every step runs the installed runtime, never a copy in the checkout, which is the branch's own code and could write false review evidence.
 
@@ -61,7 +61,7 @@ Close once, at the tip: no `--close` runs before the fix check, so every fix is 
    node "$SCRIPT" --fix-check <review-id> --focus docs --context-commit <the context pass's commit>
    ```
    Use plain `--fix-check <review-id>` when there is no post-review context commit. With the docs focus, the prompt names the context commit and checks its docs and comments against the code while reviewing the rest of the fix. It reads the full change from the base of every file changed since the review that the review did not read, and of every file a finding cites; its security pass reads the owed ones, and one that failed or was skipped makes the merge tier HIGH. Defer every fix-check finding with a reason, including docs findings. Only a HIGH introduced by the fix itself (`inFix: true`) gets one more look under code-review rule 3. Whatever that slice's fix check finds is deferred. The deferrals reach **Deferred findings** with their scores.
-3. **Close, once.** At the tip, after every fix is committed: `node "$SCRIPT" --close <review-id> --status builds/<slug>/status.json` with targeted tests in LOW and MEDIUM (`--test-cmd "<targeted command>"`) or the full suite in HIGH (`--full-suite --test-cmd "<full suite command>"`). When the lane rises, the close names missing steps. A clean review closes here too. A sliced review closes every slice at this same HEAD, one after another; a close lists what no pass read (`unseen`): slice exactly those files at the tip (`REVIEW_PATHS=…`) and close the slice.
+3. **Close, once.** At the tip, after every fix is committed: `node "$SCRIPT" --close <review-id> --status builds/<slug>/status.json` with targeted tests in every lane (`--test-cmd "<targeted command>"`); at HIGH the close records the operator's `fullSuite` setting or "not configured". When the lane rises, the close names a security pass still owed. A clean review closes here too. A sliced review closes every slice at this same HEAD, one after another; a close lists what no pass read (`unseen`): slice exactly those files at the tip (`REVIEW_PATHS=…`) and close the slice.
 
 ## Step 4 — nothing left between the close and the push
 

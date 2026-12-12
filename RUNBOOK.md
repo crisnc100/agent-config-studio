@@ -631,9 +631,11 @@ context-pass commit followed the review being checked. Defer fix-check
 findings with reasons. A HIGH introduced by a fix gets one more look
 under code-review rule 3.
 
-Use `--test-cmd "<targeted command>"` at a LOW or MEDIUM close and
-`--full-suite --test-cmd "<full suite command>"` in HIGH. The close names
-missing steps if the final diff raised the lane. The close's ordinary
+Use `--test-cmd "<targeted command>"` at every close. At HIGH the close
+records the operator's `fullSuite` home-config setting (`"ci"`: this
+repo's CI runs the full suite) or "not configured", and `--summary`
+prints it with the test command. The close names a security pass still
+owed if the final diff raised the lane. The close's ordinary
 `--no-tests` option still records why tests did not run and produces a
 HIGH merge tier.
 

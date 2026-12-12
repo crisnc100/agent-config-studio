@@ -1145,10 +1145,14 @@ agent instructions, and sensitive paths such as migrations or destructive
 operations. The config’s `lanePaths` list adds HIGH path globs. Both names
 of a rename count.
 
-Use `--lane medium` or `--lane high` on a review to raise its lane. LOW
-and MEDIUM close with targeted tests through `--test-cmd`. HIGH closes with
-the full suite through `--full-suite --test-cmd`. The close recalculates
-the lane and reports missing steps after a rise. The lane guides review
+Use `--lane medium` or `--lane high` on a review to raise its lane. Every
+close runs targeted tests through `--test-cmd`. At a HIGH lane the close
+also records who runs the full suite, from the operator's `fullSuite`
+setting in the home config, keyed by the repo's git common directory:
+`"ci"` means this repo's CI runs it, and no setting records "not
+configured". The close never refuses for this. `--summary` prints the test
+command and the full-suite line. The close recalculates the lane and
+names a security pass still owed after a rise. The lane guides review
 and testing. Merge eligibility comes from the merge tier.
 
 ### Watching reviews
