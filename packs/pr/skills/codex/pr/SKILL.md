@@ -21,7 +21,7 @@ node "$PR" > "${TMPDIR:-/tmp}/pr-facts.json"          # add --base <branch> when
 
 One JSON object: `branch`, `head`, `base` (and where it came from), `pr` (the open PR, or null), `gh` (false when
 `gh` is not installed), `commits`, `files` and `counts` by purpose (code, tests, docs, config, static, builds),
-`plan` (its Outcome and Out of scope), `buildLog`, `review`, `docs`, `style`, `gif` and `warnings`. An `error` key
+`changedExistingTests`, `plan` (its Outcome and Out of scope), `buildLog`, `review`, `docs`, `style`, `gif` and `warnings`. An `error` key
 means it could not run: say the error in one line and stop.
 
 Tell the user, in one line each, any `warnings` and any `style.note` (for example a style file that could not be
@@ -35,7 +35,7 @@ pass `--base` if you know the base, and when `gh pr create` answers that a PR al
 
 ## 2. Write the description
 
-Write it to a file (`${TMPDIR:-/tmp}/pr-body.md`). The style decides which sections appear, in what order, under which
+Write it to a file (`${TMPDIR:-/tmp}/pr-body.md`). The style suggests which sections appear, in what order, under which
 titles: `style.sections`, each `## <title>` in that order, only those with `on: true`. `style.tone` is `plain`
 (short sentences, no jargon, explain any code term in a few words) or `technical`. `style.emoji` false means no
 ✅ ⚠️ ❌ markers: write "done", "not asked", "not done" instead.
@@ -44,9 +44,7 @@ titles: `style.sections`, each `## <title>` in that order, only those with `on: 
 JSON; no test you did not see run; no reviewer the summary does not name. When a fact is missing, say it is
 missing.
 
-**Nothing goes above the first section.** Deferred HIGH findings are listed first inside Deferred findings;
-unmet criteria (`review.criteria`) go in "Did it match the goal?" as not-done lines. Never paste the
-reviewer's raw lines into the body: the full text belongs only in the Review record, when the style turns it on.
+**Required disclosures.** Give every deferred item its own visible entry under the exact heading **Deferred findings**. Mark each unmet criterion on a visible line with its ID and a not-done status. Include the exact `review.reviewer` and `review.security` lines and name every path in `changedExistingTests`, including the old path when an existing test was renamed. Put an optional full review record in a fold.
 
 The sections, by id (default titles; the user's style may retitle any but Deferred findings):
 
@@ -54,7 +52,7 @@ The sections, by id (default titles; the user's style may retitle any but Deferr
 |---|---|---|
 | `gif` | (no heading) | When `gif.url` is set: `![](<gif.url>)` as the first line. Off by default. |
 | `summary` | What this does and why | 2–3 plain sentences: what it does and why (the problem it solves), not the mechanics. |
-| `goal` | Did it match the goal? | Against `plan.outcome` and `plan.outOfScope`: ✅ asked and done, ⚠️ done but not asked, ❌ asked but not done, one line each. Each unmet criterion in `review.criteria` is a not-done line (❌, or "not met") naming its criterion id (e.g. C2) and no other criterion or deferred item id, whatever its shape (2, AC-1, c1), apart from that criterion's own deferred item ids; never ✅ (a line naming two criteria counts for neither); when this section is off, those lines go in Deferred findings. No plan: say there was no plan to check against. |
+| `goal` | Did it match the goal? | Against `plan.outcome` and `plan.outOfScope`: ✅ asked and done, ⚠️ done but not asked, ❌ asked but not done, one line each. Each unmet criterion in `review.criteria` is a not-done line (❌, or "not met") naming its criterion id (e.g. C2) and no other criterion or deferred item id, whatever its shape (2, AC-1, c1), apart from that criterion's own deferred item ids; never ✅ (a line naming two criteria counts for neither); unmet criteria can appear anywhere visible. No plan: say there was no plan to check against. |
 | `changes` | Files changed | The files grouped by purpose (`files`), one line each on why it changed; counts from `counts`. Group many small files into one line. |
 | `try` | How to try it | The commands or steps a reviewer runs to see it work. |
 | `review` | Review highlights | Who reviewed: the `review.reviewer` and `review.security` lines. From `review.findings`, each HIGH finding with status fixed: its id and `score` copied as given, and a one-line why from its `issue`. MEDIUMs and LOWs as counts only, from `review.bySeverity` (e.g. "3 MEDIUM: 2 fixed, 1 deferred"). When `review.findings` is null, `review.findingsNote` says why: use `review.fixed` and `review.counts` instead. |
@@ -83,11 +81,7 @@ node "$PR" --check "${TMPDIR:-/tmp}/pr-body.md"        # same --base as step 1
 ```
 
 It prints `{ ok, problems, warnings }`. On exit 1, fix each problem in the body and run the check again; never open
-or update the PR while it fails. It checks only what must hold: the sections in the style's order, every deferred item
-in its own entry in Deferred findings with its id followed by its exact score (an unknown line verbatim), each unmet
-criterion as a not-done line in the goal section (or in Deferred findings when that is off), no deferred id above the
-first section, the record folded, and no sha, id or path that is not in the facts. Warnings are yours to
-judge.
+or update the PR while it fails. It checks the visible Deferred findings section and every exact deferred score, visible unmet criteria, the reviewer and security lines and the paths of changed existing tests. It also checks the optional docs table, facts and whether a full review record is folded. Section order and style sections are guidance.
 
 ## 4. Open or update the PR
 

@@ -1,6 +1,6 @@
 ---
 name: context-pass
-description: Bring comments and technical docs in line with the final code, once. A writer from the `writer` role in ACS (Models → Roles) edits comments and docs only, from a brief a script checks first; every doc claim it writes is backed by a file:line in its docs table; a script fails its commit if it touched code lines, tests, agent-instruction files, generated blocks or doc text a test pins. PR mode takes a JSON brief and runs inside pr-review after the fix round, before the one fix check; standalone mode works on a folder or files with a short brief.
+description: Bring comments and technical docs in line with the final code, once. A writer from the `writer` role in ACS (Models → Roles) edits comments and docs only, from a brief a script checks first; every doc claim it writes is backed by a file:line in its docs table; a script fails its commit if it touched code lines, tests, agent-instruction files, generated blocks or doc text a test pins. PR mode takes a JSON brief and runs inside pr-review only when the orchestrator calls it, before the review; standalone mode works on a folder or files with a short brief.
 ---
 
 # /context-pass — comments and docs that match the code
@@ -14,7 +14,7 @@ CP="$HOME/.agent-config-studio/review-gate/context-pass.mjs"
 
 ## Step 1 — The brief, checked first
 
-**PR mode.** The orchestrator writes `builds/<slug>/context-brief.json`:
+**PR mode.** The builder commits updates to inaccurate docs, comments and context before review. The orchestrator calls this pass before review when affected text still needs work and writes `builds/<slug>/context-brief.json`:
 
 | Field | What goes in it |
 |---|---|
@@ -79,7 +79,7 @@ If the writer lacks a shell or cannot write git metadata, have it leave its edit
 ```bash
 node "$CP" --check-commit HEAD --brief builds/<slug>/context-brief.json
 ```
-It fails, naming each path and why, when the commit touched a test file, an agent-instruction file (SKILL.md, CLAUDE.md, AGENTS.md, GEMINI.md, `.cursor/rules`, a pack's `instructions/`, `.claude/`, `.codex/`, `.agents/`), a path the brief lists, a generated block (`<!-- ns:name … -->` … `<!-- /ns:name -->`), a doc line a test quotes, or a line in a code file that is not comment or blank (`.env`-style files count as code files with `#` comments; `builds/<slug>/docs-table.json` is this skill's own output and passes). The code-line part fails closed (anything it cannot read for sure counts as code) and is only an accident barrier: the docs-focus slice reviews the commit as code. On a failure, take those changes out of the commit (restore the files from `HEAD~1` and amend) and put them in the report as needed changes. Never change the check.
+It fails, naming each path and why, when the commit touched a test file, an agent-instruction file (SKILL.md, CLAUDE.md, AGENTS.md, GEMINI.md, `.cursor/rules`, a pack's `instructions/`, `.claude/`, `.codex/`, `.agents/`), a path the brief lists, a generated block (`<!-- ns:name … -->` … `<!-- /ns:name -->`), a doc line a test quotes, or a line in a code file that is not comment or blank (`.env`-style files count as code files with `#` comments; `builds/<slug>/docs-table.json` is this skill's own output and passes). The code-line part fails closed (anything it cannot read for sure counts as code) and is only an accident barrier: the standard review reads the commit with the rest of the branch. On a failure, take those changes out of the commit (restore the files from `HEAD~1` and amend) and put them in the report as needed changes. Never change the check.
 
 ## Step 4 — The docs table
 
@@ -96,4 +96,4 @@ Every changed code file sits in some row. `pr-facts --check` fails a changed cod
 - the docs table;
 - a report of the changes needed in untouchable files, each with its target file and level.
 
-In PR mode, /pr-review's one fix check then reviews that commit with the docs focus (`--fix-check <review-id> --focus docs`), beside the fix round, and the one close at the tip covers it. Standalone, report the table and the needed changes, and stop.
+In PR mode, the initial review reads the context commit with the branch. If the context pass ran after a fix and committed after the review being checked, use `--fix-check <review-id> --focus docs --context-commit <commit>` before closing at the tip. Standalone, report the table and the needed changes, and stop.
