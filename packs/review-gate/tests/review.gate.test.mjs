@@ -487,7 +487,7 @@ function criterionGrade(verdict, original) {
   allowed(run(process.execPath, [SCRIPT, '--log-grade', path, ...(original ? ['--recheck-of', original.id] : [])], { REVIEW_BASE: 'main' }))
   return records().at(-1)
 }
-function criterionClose(original, status = { status: 'fixed' }) {
+function criterionClose(original, status = { status: 'fixed', response: 'real' }) {
   const path = join(ROOT, 'criterion-status.json')
   writeFileSync(path, JSON.stringify({ c1: status }))
   allowed(run(process.execPath, [SCRIPT, '--close', original.id, '--status', path, '--test-cmd', 'true'], { REVIEW_BASE: 'main' }))

@@ -145,7 +145,7 @@ test('2 a deferred HIGH, or a deferred finding marked protected, makes the tier 
     scored({ issue: 'b leaks', line: '2', quote: 'export const B = 2', likelihood: 9, impact: 9 }),
   ] }) })
   allowed(check)
-  const record = closed(review.id, { f1: { status: 'fixed' }, x1: { status: 'deferred', reason: 'later' } })
+  const record = closed(review.id, { f1: { status: 'fixed', response: 'real' }, x1: { status: 'deferred', reason: 'later' } })
   assert.equal(record.tier, 'high')
   assert.ok(record.tierReasons.some((r) => /deferred HIGH/.test(r) && r.includes('x1')), JSON.stringify(record.tierReasons))
 })
@@ -158,7 +158,7 @@ test('2 a deferred finding marked protected makes a docs-only change HIGH', () =
     scored({ issue: 'guide is thin', file: 'docs/guide.md', quote: '# Guide' }),
     scored({ issue: 'guide wipes data', file: 'docs/guide.md', line: '2', quote: 'fixed', likelihood: 2, impact: 2, protected: true }),
   ] }) }))
-  const record = closed(review.id, { f1: { status: 'fixed' }, x1: { status: 'deferred', reason: 'later' }, x2: { status: 'deferred', reason: 'later' } })
+  const record = closed(review.id, { f1: { status: 'fixed', response: 'real' }, x1: { status: 'deferred', reason: 'later' }, x2: { status: 'deferred', reason: 'later' } })
   assert.equal(record.tier, 'high')
   assert.ok(record.tierReasons.some((r) => /protected/.test(r) && r.includes('x2')), JSON.stringify(record.tierReasons))
 })
@@ -384,7 +384,7 @@ test('f2 the tier line counts every deferred finding the summary lists, includin
   allowed(script(['--fix-check', review.id], { STUB_FINDINGS: JSON.stringify({ findings: [
     scored({ issue: 'guide misleads', file: 'docs/guide.md', line: '2', quote: 'fixed', likelihood: 9, impact: 9 }),
   ] }) }))
-  closed(review.id, { f1: { status: 'fixed' }, x1: { status: 'deferred', reason: 'later' } })
+  closed(review.id, { f1: { status: 'fixed', response: 'real' }, x1: { status: 'deferred', reason: 'later' } })
   commit({ 'docs/other.md': 'other\n' })
   const fresh = reviewAndClose()
   assert.equal(fresh.tier, 'low', 'the fresh close alone sees nothing deferred')
@@ -403,7 +403,7 @@ test('f2 a deferred MEDIUM from an earlier close keeps the summary from LOW', ()
   allowed(script(['--fix-check', review.id], { STUB_FINDINGS: JSON.stringify({ findings: [
     scored({ issue: 'guide is thin', file: 'docs/guide.md', line: '2', quote: 'fixed' }),
   ] }) }))
-  closed(review.id, { f1: { status: 'fixed' }, x1: { status: 'deferred', reason: 'later' } })
+  closed(review.id, { f1: { status: 'fixed', response: 'real' }, x1: { status: 'deferred', reason: 'later' } })
   commit({ 'docs/other.md': 'other\n' })
   assert.equal(reviewAndClose().tier, 'low')
   homeConfig({ merge: { policy: 'standard' } })

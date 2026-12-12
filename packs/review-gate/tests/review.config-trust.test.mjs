@@ -89,7 +89,7 @@ test('a tracked repo config never runs its verifyCmd, a command pick or its clas
   assert.equal(r.record.family, 'sol', 'the pick falls back to the first family')
   // close: the ignored verifyCmd is no test command either
   const status = join(ROOT, 'status.json')
-  writeFileSync(status, JSON.stringify({ f1: { status: 'fixed' } }))
+  writeFileSync(status, JSON.stringify({ f1: { status: 'fixed', response: 'real' } }))
   const close = run(['--close', r.record.id, '--status', status], { REVIEW_BASE: 'main' })
   assert.notEqual(close.status, 0, close.out)
   assert.match(close.out, /No test command configured/)
@@ -165,7 +165,7 @@ test('an untracked, ignored repo config still runs its verifyCmd, pick and class
   const check = run(['--fix-check', r.record.id], { REVIEW_BASE: 'main' })
   assert.equal(check.status, 0, check.out)
   const status = join(ROOT, 'status.json')
-  writeFileSync(status, JSON.stringify({ f1: { status: 'fixed' } }))
+  writeFileSync(status, JSON.stringify({ f1: { status: 'fixed', response: 'real' } }))
   const close = run(['--close', r.record.id, '--status', status], { REVIEW_BASE: 'main' })
   assert.equal(close.status, 0, close.out)
   assert.ok(existsSync(marker('verify')), close.out)
