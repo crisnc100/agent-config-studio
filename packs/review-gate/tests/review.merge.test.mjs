@@ -281,6 +281,19 @@ test('B4 a check with an unknown bucket is not green', () => {
   assert.match(r.stdout, /checks not green: odd \(neutral\)/)
 })
 
+test('B4 a skipped check beside passing ones is not green: labeled, one comment naming it, never merged', () => {
+  gh({ checks: [check('syntax', 'pass'), check('unit', 'skipping')] })
+  const r = fake()
+  assert.equal(r.status, 10, r.out)
+  assert.match(r.stdout, /^labeled: /)
+  assert.match(r.stdout, /checks not green: unit \(skipping\)/)
+  assert.doesNotMatch(r.stdout, /syntax/)
+  assert.ok(!calls().some((a) => a[1] === 'merge'), 'merged')
+  assert.ok(calls().some((a) => a[0] === 'pr' && a[1] === 'edit' && a.includes('needs-human')), 'no needs-human label added')
+  assert.match(bodyOf(), /checks not green: unit \(skipping\)/)
+  assert.equal(lastOutcome().action, 'labeled')
+})
+
 test('B4 allowBehind (home-only) lets a BEHIND PR merge', () => {
   gh({ view: prView({ mergeStateStatus: 'BEHIND' }) })
   allowedMerge(fake({ merge: { onHuman: 'comment', humanComment: 'x', requireChecks: true, allowBehind: true } }))
