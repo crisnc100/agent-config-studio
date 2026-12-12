@@ -73,6 +73,8 @@
     "*security*",
     "*money*"
   ],
+  "_lanePaths_help": "Additional case-insensitive globs that raise the review lane to HIGH. Built-in lane paths, riskPaths and always-human patterns apply too. Run --lane-json before review. This setting affects the review lane only.",
+  "lanePaths": [],
   "verify": "off",
   "claudeModel": "team",
   "codexHomes": [],

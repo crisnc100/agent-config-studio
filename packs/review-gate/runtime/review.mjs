@@ -63,7 +63,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkCommitRange } from './context-pass.mjs'
+import { AGENT as AGENT_INSTRUCTION_PATH, checkCommitRange } from './context-pass.mjs'
 
 const COPY_PATH = fileURLToPath(import.meta.url)
 console.error(`review.mjs · ${COPY_PATH} · head-aware copy`)
@@ -110,7 +110,7 @@ const option = (flag) => {
 // Eval mode (REVIEW_EVAL, which --eval sets on each case review it runs): no security pass, verify command or second
 // opinion; the review logs to its own folder, and nothing that reads or writes the review gate's own records runs.
 const EVAL_MODE = !!String(process.env.REVIEW_EVAL ?? '').trim()
-const EVAL_REFUSED = ['--gate', '--close', '--summary', '--tier-json', '--deferred', '--fix-check', '--dispute', '--waive', '--log-grade',
+const EVAL_REFUSED = ['--gate', '--close', '--summary', '--tier-json', '--lane-json', '--lane', '--full-suite', '--deferred', '--fix-check', '--dispute', '--waive', '--log-grade',
   '--recheck-of', '--log-outcome', '--slices', '--eval', '--security-worker', '--calibrate', '--noise-report', '--security-only', '--security-findings', '--open-findings', '--manifest']
 // Git variables that move the repo, work tree or index away from the working directory: eval mode refuses them.
 const GIT_LOCATION_VARS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
@@ -119,11 +119,11 @@ const GIT_LOCATION_VARS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_CO
 const REMOVED_FLAGS = ['--shadow-run', '--shadow-report', '--pick-shadow-run', '--pick-report']
 const removedFlag = args.find((a) => REMOVED_FLAGS.includes(a))
 if (removedFlag) stop(`unknown flag ${removedFlag}`)
-const VALUE_FLAGS = ['--security-worker', '--since', '--slices', '--jobs', '--plan', '--close', '--status', '--test-cmd', '--no-tests', '--fix-check', '--dispute', '--reason', '--evidence', '--waive', '--log-grade', '--recheck-of', '--remote', '--family', '--cases', '--timeout', '--repeat', '--supports', '--focus', '--context-commit', '--manifest']
+const VALUE_FLAGS = ['--security-worker', '--since', '--slices', '--jobs', '--plan', '--close', '--status', '--test-cmd', '--no-tests', '--fix-check', '--dispute', '--reason', '--evidence', '--waive', '--log-grade', '--recheck-of', '--remote', '--family', '--cases', '--timeout', '--repeat', '--supports', '--focus', '--context-commit', '--manifest', '--lane']
 // Every flag this copy reads. Anything else is refused: an older copy that ignored an unknown flag ran a full review in
 // its place, so a skill asking for a mode this copy lacks gets an error, never a different command.
 const KNOWN_FLAGS = [...VALUE_FLAGS, '--all', '--calibrate', '--code-only', '--deferred', '--eval', '--gate', '--log-outcome', '--noise-report',
-  '--rubric', '--open-findings', '--security-findings', '--security-only', '--show-config', '--summary', '--tier-json', '--yes', '--cross-family', '--fresh']
+  '--rubric', '--open-findings', '--security-findings', '--security-only', '--show-config', '--summary', '--tier-json', '--lane-json', '--full-suite', '--yes', '--cross-family', '--fresh']
 // The flags that pick a mode, with every value flag's value left out: a value is data, never a mode. --remote's value
 // (a git remote name, from the pre-push hook) and --supports' (a flag name) may start with --; option() refuses any
 // other value that does, so a --flag after any other value flag is a flag.
@@ -999,6 +999,8 @@ const untrustedPickNote = (pick) =>
 const RISK_PATHS = Array.isArray(CONFIG.riskPaths)
   ? CONFIG.riskPaths
   : ['*payment*', '*billing*', '*checkout*', '*auth*', '*migration*', '*security*', '*money*']
+const LANE_PATHS = ['packs/review-gate/runtime/**', '.github/**',
+  '*auth*', '*payment*', '*billing*', '*checkout*', '*money*', '*migration*', '*delete*', '*purge*', '*destroy*', '*cleanup*']
 // coverageExempt (REVIEW_COVERAGE_EXEMPT, comma- or newline-separated): path patterns, same globs, that the push gate
 // does not ask coverage for, on top of DEFAULT_EXEMPT. The refusal and the summary name every exempt file as not reviewed.
 const COVERAGE_EXEMPT = exemptPatterns(cfg('REVIEW_COVERAGE_EXEMPT', 'coverageExempt', ''))
@@ -3490,6 +3492,37 @@ function pathReasons(diff) {
   if (human.length) reasons.push(`always human: ${listed(human)}`)
   return reasons
 }
+function branchLane(base, head) {
+  const diff = diffStats(diffRange(base, head))
+  if (!diff) return { lane: 'high', reasons: ['the diff could not be read'] }
+  const reasons = pathReasons(diff)
+  const extra = Array.isArray(CONFIG.lanePaths) ? CONFIG.lanePaths : []
+  const risky = [...new Set(diff.files.flatMap(pathsOf))]
+    .filter((p) => AGENT_INSTRUCTION_PATH.test(p) || matchesAny(p, [...LANE_PATHS, ...extra]))
+  if (risky.length) reasons.push(`high-lane paths: ${listed(risky)}`)
+  if (reasons.length) return { lane: 'high', reasons }
+  const { kinds } = tierStats(diff)
+  const logic = diff.files.filter((f) => worseKind(f) === 'logic')
+  if (!kinds.tests && !kinds.other && (!logic.length || checkCommitRange(base, head, logic.flatMap(pathsOf)).ok))
+    return { lane: 'low', reasons: [diff.files.length ? 'only docs, comments or static files changed' : 'no files changed'] }
+  const changed = ['tests', 'logic', 'other'].filter((kind) => kinds[kind])
+  return { lane: 'medium', reasons: [`changed file kinds: ${changed.join(', ')}`] }
+}
+function setLane(result, floor) {
+  const requested = option('--lane')
+  const { lane, reasons } = result
+  const minimum = TIER_RANK[floor] > TIER_RANK[lane] ? floor : lane
+  if (requested !== null && (!Object.hasOwn(TIER_RANK, requested) || TIER_RANK[requested] < TIER_RANK[minimum])) {
+    console.error(`--lane ${requested} refused: choose low, medium or high at or above the ${minimum.toUpperCase()} lane.`)
+    process.exit(64)
+  }
+  const selected = requested ?? minimum
+  return selected === lane ? result : { lane: selected, reasons: [...reasons, requested ? `raised with --lane ${requested}` : `retained the ${minimum.toUpperCase()} review lane`] }
+}
+function printLaneJson() {
+  const head = headNow()
+  console.log(JSON.stringify(setLane(branchLane(reviewBase(BASE, head), head))))
+}
 // HIGH and not-LOW by deferred findings: a deferred HIGH (a deferred criterion is HIGH) or protected one is HIGH; a filed
 // protected LOW (likelihood 1) is named among the MEDIUM reasons, so the PR body shows it and the tier never goes LOW.
 // HIGH by what the passes read: a failed or skipped security pass, a file no reviewer could read (binary, oversize,
@@ -3681,8 +3714,23 @@ async function closeReview(id) {
   const inSlice = paths && new Set([...sliceFiles(review), ...filesBetween(base, head, paths)])
   const scope = inSlice ? changes.filter(([p]) => inSlice.has(p)) : changes
   const chain = ['grade', 'recheck'].includes(review.kind) ? [] : [review, ...(check ? [check] : [])]
-  const judged = judge(scope, chainEvidence(chain))
+  const evidence = chainEvidence(chain)
+  const judged = judge(scope, evidence)
   const { unseen } = judged
+  const fullSuite = hasFlag('--full-suite')
+  if (fullSuite && blankCommand(option('--test-cmd'))) throw new Error('--full-suite requires an explicit --test-cmd')
+  const lane = review.lane || hasFlag('--lane') ? setLane(branchLane(base, head), review.lane) : null
+  if (review.lane && TIER_RANK[lane.lane] > TIER_RANK[review.lane]) {
+    const missing = []
+    if (lane.lane === 'high' && !fullSuite) missing.push('run the full test suite with --full-suite --test-cmd "<full suite command>"')
+    const unreadable = new Set(judged.unreadable)
+    const securityMissing = scope.filter(([p, s0, s1]) => securityOwed(p) && !unreadable.has(p) &&
+      !evidence.read.security.has(tripleKey(p, s0, s1))).map(([p]) => p)
+    const securityRequired = securityNeed(diffStats(diffRange(base, head), paths)).required
+    if (securityMissing.length || securityRequired && !chain.some((r) => r.security?.status === 'ran'))
+      missing.push(`complete the required security pass at the tip${securityMissing.length ? ` for ${listed(securityMissing)}` : ''}`)
+    if (missing.length) throw new Error(`Review lane rose from ${review.lane.toUpperCase()} to ${lane.lane.toUpperCase()} (${lane.reasons.join('; ')}): ${missing.join('; ')}.`)
+  }
   let tests = null
   if (command) {
     const r = await runLimited(command, 'close-tests')
@@ -3697,7 +3745,8 @@ async function closeReview(id) {
   if (headNow() !== head) throw new Error('HEAD changed while tests ran')
   appendLog({ type: 'close', ts: new Date().toISOString(), review: id, closeHead: head, repoId: repoIdentity(), statuses, unseen,
     status: unseen.length ? 'partial' : 'complete', tests, ...(noTests !== null && { noTests }), ...(check && { fixCheck: check.id }), ...(recheck && { recheck: recheck.id }),
-    ...(carried && { carried }), ...(carriedAlso.length && { carriedAlso }), ...tier })
+    ...(carried && { carried }), ...(carriedAlso.length && { carriedAlso }), ...(lane && { lane: lane.lane, laneReasons: lane.reasons }),
+    ...(fullSuite && { fullSuite }), ...tier })
   console.log(`✓ Review ${id} closed (${unseen.length ? 'partial' : 'complete'}) at ${head}${paths ? ` for paths ${paths.join(', ')}` : ''}` +
     (carried ? `, carried from the ${carried.kind} head ${carried.from} (identical tree ${carried.tree})` : ''))
   // A Grade reads no diff: the tip review covers its files, so its close names no slice.
@@ -3714,7 +3763,7 @@ async function closeReview(id) {
 // security pass owes in its security manifest, any other in its code manifest. A finding with no resolvable path, or
 // whose paths are all at their base state (the fix landed elsewhere, or restored them), needs only the first two.
 // A Grade's findings are carried to the tip review instead, and its criteria are judged by the recheck. The fix check's
-// own findings have no later reader: a blocking or protected one is deferred and its fix sliced at the tip.
+// own findings have no later reader. Code-review rule 3 bounds the exception for a new HIGH in the fix itself.
 function checkFixed(review, r, check, statuses) {
   for (const f of r.findingDetails) {
     if (statuses[f.id]?.status !== 'fixed' || f.criterionId) continue
@@ -3722,8 +3771,8 @@ function checkFixed(review, r, check, statuses) {
       throw new Error(`Fixed ${f.id} is a Grade finding: it is carried to the tip review (status "carried"), never fixed at the Grade's close; a LOW one needs no status`)
     if (!(blocking(f) || f.protected === true)) continue
     if (r.kind === 'fix-check')
-      throw new Error(`Fixed ${f.id} is a fix-check finding, and no later pass reads its fix: defer it at close, then review the fix commit's files ` +
-        'as one slice at the tip (REVIEW_PATHS=<those files>) and close that slice (code-review rule 3)')
+      throw new Error(`Fixed ${f.id} is a fix-check finding, and no later pass reads its fix: defer it with a reason. ` +
+        'Code-review rule 3 limits a follow-up slice (REVIEW_PATHS) to a HIGH introduced by the fix itself.')
     if (!check) throw new Error(`Fixed ${f.id} needs a fix check to read it after the fix: run --fix-check ${review.id}, or reject it with a REFUTED dispute or an operator waiver`)
     if (f.source === 'security' && ['failed', 'skipped', 'not-asked'].includes(check.security?.status))
       throw new Error(`Fixed ${f.id} is a security finding, and the fix check's security pass did not run (${check.security.status}); reject it with a REFUTED dispute or an operator waiver`)
@@ -4206,6 +4255,10 @@ async function runSlices() {
   if (!Number.isSafeInteger(jobs) || jobs < 1) throw new Error('--jobs must be a whole number of 1 or more')
   requireClean()
   fetchBase()
+  if (hasFlag('--lane')) {
+    const head = headNow()
+    setLane(branchLane(reviewBase(BASE, head), head))
+  }
   const passed = args.filter((a, i) => !['--slices', '--jobs'].includes(a) && !['--slices', '--jobs'].includes(args[i - 1]))
   const env = { ...process.env, REVIEW_PATHS: '', REVIEW_BASE: BASE, REVIEW_BASE_FETCHED: BASE, REVIEW_WATCH_CHILD: '1' }
   const results = []
@@ -5662,6 +5715,7 @@ function startWatch(kind) {
   if (hasFlag('--log-grade')) return logGrade(option('--log-grade'))
   if (hasFlag('--recheck-of')) throw new Error('--recheck-of requires --log-grade <verdict.json>')
   if (hasFlag('--close')) return closeReview(option('--close'))
+  if (hasFlag('--full-suite')) throw new Error('--full-suite applies only to --close')
   if (hasFlag('--dispute')) {
     startWatch('dispute')
     return disputeFinding(option('--dispute'), args[flagAt('--dispute') + 2])
@@ -5669,6 +5723,7 @@ function startWatch(kind) {
   if (hasFlag('--waive')) return waiveFinding(option('--waive'), args[flagAt('--waive') + 2])
   if (hasFlag('--summary')) return printSummary()
   if (hasFlag('--tier-json')) return printTierJson()
+  if (hasFlag('--lane-json')) return printLaneJson()
   if (hasFlag('--deferred')) return printDeferred()
   if (hasFlag('--noise-report')) return noiseReport()
   if (hasFlag('--fix-check')) {
@@ -5687,8 +5742,9 @@ function startWatch(kind) {
   if (hasFlag('--security-findings')) return printSecurityFindings()
   if (hasFlag('--open-findings')) return printOpenFindings()
   if (hasFlag('--manifest')) return printManifest(option('--manifest'))
-  startWatch('review')
   const { branch, sections, head: reviewedHead, baseSha, files: sliceFileList } = getDiff()
+  const lane = setLane(branchLane(baseSha, reviewedHead))
+  startWatch('review')
   const diff = diffBlock(sections)
   refuseLinkedReviews()
   CONTEXT = reviewContext(branch)
@@ -5800,6 +5856,8 @@ function startWatch(kind) {
     base: BASE,
     baseSha,
     repoId: repoIdentity(),
+    lane: lane.lane,
+    laneReasons: lane.reasons,
     ...(SLICE && { paths: SLICE, files: sliceFileList }),
     ...(FOCUS && { focus: FOCUS }),
     ...(open.ids.length && { openFindings: open.ids }),

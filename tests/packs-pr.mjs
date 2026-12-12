@@ -1,7 +1,7 @@
 /**
  * The pr pack through acs packs (builds/pr-description/plan.md C5): the twin helpers are one script, each SKILL.md
- * uses its own harness's path and pins the workflow (helper first, --check before gh, edit when a PR exists, nothing
- * above the first section, deferred findings in plain words with their ids and scores, no invented facts, the three
+ * uses its own harness's path and pins the workflow (helper first, --check before gh, edit when a PR exists, required
+ * disclosures, deferred findings in plain words with their ids and scores, no invented facts, the three
  * review states); install puts the skill, the helper and the example style
  * into both harness folders and no style file; the installed helper creates it on first run; uninstall removes the
  * skill folders and keeps the style file. Temp HOME, stub CLIs; no model CLI and no gh write is ever run.
@@ -34,8 +34,14 @@ for (const h of ['claude', 'codex']) {
   ok(`${h}: create and edit both take --body-file`, /gh pr create [^\n]*--body-file/.test(body) && /gh pr edit [^\n]*--body-file/.test(body));
   ok(`${h}: an existing PR is edited, not created again`, /pr\.number[^\n]*gh pr edit|PR already exists[^\n]*edit/i.test(body));
   ok(`${h}: --check failing means fix and check again, never open the PR`, /exit 1[^\n]*fix[^\n]*(again|rerun)/i.test(body));
-  ok(`${h}: nothing goes above the first section: deferred HIGHs lead Deferred findings, unmet criteria are not-done lines in the goal section`,
-    /nothing goes above the first section/i.test(body) && /deferred HIGH[^\n]*first[^\n]*Deferred findings/i.test(body) && /unmet criteri[^\n]*Did it match the goal\?[^\n]*not.done/i.test(body) && !/above every section/i.test(body));
+  ok(`${h}: every deferred item gets its own visible entry under Deferred findings, with HIGHs first in the writing guidance`,
+    /Give every deferred item its own visible entry under the exact heading \*\*Deferred findings\*\*/.test(body) &&
+    /\| `deferred` \| Deferred findings \| One entry per item in `review\.deferredItems`, HIGHs first/.test(body));
+  ok(`${h}: each unmet criterion gets a visible not-done line with its id`,
+    /Mark each unmet criterion on a visible line with its ID and a not-done status/.test(body));
+  ok(`${h}: the exact reviewer and security lines and every changed existing test path are required`,
+    /Include the exact `review\.reviewer` and `review\.security` lines and name every path in `changedExistingTests`, including the old path when an existing test was renamed/.test(body));
+  ok(`${h}: section order and style sections are guidance`, /Section order and style sections are guidance\./.test(body));
   ok(`${h}: each deferred finding keeps its id and exact score, then plain words: what could go wrong, why deferred, where tracked`,
     /`review\.deferredItems`/.test(body) && /id and[^\n]*score[^\n]*exactly/i.test(body) && /what could go wrong[^\n]*why it was deferred[^\n]*tracked/i.test(body) && !/copied verbatim/i.test(body));
   ok(`${h}: never invent facts the helper did not give`, /never invent/i.test(body));

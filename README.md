@@ -1135,6 +1135,22 @@ once, and keeps every other key. If the file changed after the preview,
 Save refuses and the bar returns so you can preview again; if you edited
 your own paths after it, Save shows the new preview instead of writing.
 
+### Review lanes
+
+Use Node to run `~/.agent-config-studio/review-gate/review.mjs` with
+`--lane-json` before review to see the lane and reasons for the committed
+branch diff. LOW covers docs, comments and static files. MEDIUM covers tests,
+ordinary code and unclassified files. HIGH covers risk paths, the gate’s runtime, CI,
+agent instructions, and sensitive paths such as migrations or destructive
+operations. The config’s `lanePaths` list adds HIGH path globs. Both names
+of a rename count.
+
+Use `--lane medium` or `--lane high` on a review to raise its lane. LOW
+and MEDIUM close with targeted tests through `--test-cmd`. HIGH closes with
+the full suite through `--full-suite --test-cmd`. The close recalculates
+the lane and reports missing steps after a rise. The lane guides review
+and testing. Merge eligibility comes from the merge tier.
+
 ### Watching reviews
 
 Inside cmux, a review (and its fix check, slices, security pass, dispute or
