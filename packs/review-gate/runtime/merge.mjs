@@ -23,7 +23,7 @@ const REFUSED_STATES = ['DIRTY', 'UNKNOWN']
 const UNKNOWN_DELAY = ((v) => Number.isFinite(v) && v >= 0 ? v : 5000)(Number(process.env.MERGE_UNKNOWN_DELAY_MS ?? 5000))
 const UNKNOWN_REREADS = 3
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
-const GREEN = ['pass', 'skipping']
+const GREEN = ['pass']
 const RUN = `${new Date().toISOString()}-${randomBytes(3).toString('hex')}`
 
 // Every helper named by its bare name (git, gh) runs from an absolute PATH entry only, so a `.` or empty entry never
