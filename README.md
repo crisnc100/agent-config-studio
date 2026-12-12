@@ -1137,10 +1137,10 @@ your own paths after it, Save shows the new preview instead of writing.
 
 ### Review lanes
 
-Run `node ~/.agent-config-studio/review-gate/review.mjs --lane-json` before
-review to see the lane and reasons for the committed branch diff. LOW covers
-docs, comments and static files. MEDIUM covers tests, ordinary code and
-unclassified files. HIGH covers risk paths, the gate’s runtime, CI,
+Use Node to run `~/.agent-config-studio/review-gate/review.mjs` with
+`--lane-json` before review to see the lane and reasons for the committed
+branch diff. LOW covers docs, comments and static files. MEDIUM covers tests,
+ordinary code and unclassified files. HIGH covers risk paths, the gate’s runtime, CI,
 agent instructions, and sensitive paths such as migrations or destructive
 operations. The config’s `lanePaths` list adds HIGH path globs. Both names
 of a rename count.
