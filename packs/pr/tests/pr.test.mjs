@@ -342,7 +342,7 @@ function good(f, { record = false } = {}) {
     '## Did it match the goal?', '✅ App gains a, b and c.', ...unmet, '',
     '## Files changed', '- `src/app.js` — the constants', '- `tests/app.test.js` — a test', '',
     '## How to try it', '`node src/app.js`', '',
-    '## Review highlights', ...r.reviewer, `${r.fixed[0]}`, '',
+    '## Review highlights', ...r.reviewer, ...(r.security || []), `${r.fixed[0]}`, '',
     '## Deferred findings', ...(r.deferredItems || []).filter((d) => d.kind !== 'unknown').map(entry), '',
     '## Docs and context', '❌ no docs changed for src/app.js', '',
     "## Agent's take", 'I kept it small.', '',
@@ -937,4 +937,33 @@ test('C3 --check: a bold id followed by a colon (**x1:**) is held to its score l
   assert.deepEqual(checked(b, body.replace(`- x1 ${high.score}:`, `- **x1:** ${high.score}:`)).problems, [])
   assert.deepEqual(checked(b, body.replace(`- x1 ${high.score}:`, `- **x1:** ${F2_SCORE}:`)).problems,
     [`"Deferred findings" is missing x1 with its score as the summary gives it: x1 ${high.score}`], 'the colon form still ties the id to its own score')
+})
+
+test('C3 --check requires visible reviewer and security lines from the summary', () => {
+  const b = fixture()
+  closedGate(b)
+  const f = b.facts()
+  const [reviewer] = f.review.reviewer
+  const [security] = f.review.security
+  const body = ['## Deferred findings', ...f.review.deferredItems.map(entry), '❌ C2 not done', '', reviewer, security].join('\n')
+  assert.deepEqual(checked(b, body).problems, [])
+  assert.match(checked(b, body.replace(reviewer, '')).problems.join('\n'), /missing.*Reviewer:/)
+  assert.match(checked(b, body.replace(security, `<!-- ${security} -->`)).problems.join('\n'), /missing.*Security:/)
+  assert.match(checked(b, body.replace(security, `<details>\n${security}\n</details>`)).problems.join('\n'), /missing.*Security:/)
+})
+
+test('C3 --check requires changed existing tests by base path, including deletions and renames, but excludes additions', () => {
+  const b = box()
+  b.git('init', '-q', '-b', 'main')
+  b.commit({ 'tests/modify.test.js': 'base\n', 'tests/delete.test.js': 'delete\n', 'tests/old name.test.js': 'move\n' })
+  b.git('checkout', '-qb', 'feat')
+  b.git('rm', 'tests/delete.test.js')
+  b.git('mv', 'tests/old name.test.js', 'tests/new name.test.js')
+  b.commit({ 'tests/modify.test.js': 'updated\n', 'tests/new.test.js': 'new\n' })
+  const paths = ['tests/delete.test.js', 'tests/modify.test.js', 'tests/old name.test.js']
+  assert.deepEqual(b.facts().changedExistingTests, paths)
+  const check = (lines) => checked(b, lines.join('\n')).problems
+  assert.equal(check([]).filter((p) => p.includes('existing test')).length, 3)
+  assert.equal(check(['<!-- tests/delete.test.js -->', 'tests/new name.test.js', 'tests/modify.test.js.bak']).filter((p) => p.includes('existing test')).length, 3)
+  assert.deepEqual(check(paths.map((p) => '- `' + p + '`')), [])
 })

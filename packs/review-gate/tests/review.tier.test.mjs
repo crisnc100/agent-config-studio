@@ -691,3 +691,63 @@ test('2 a filed protected LOW keeps a docs-only tier at MEDIUM, names it "filed 
   const tip = JSON.parse(script(['--tier-json']).stdout)
   assert.equal(tip.tier, 'medium'); assert.equal(tip.reasons.filter((r) => r === 'filed protected: f1').length, 1, JSON.stringify(tip.reasons))
 })
+
+test('the branch lane is available before review, checks kinds and both names of a rename, and only accepts raises', () => {
+  git('checkout', '-q', 'main')
+  commit({ 'src/legacy_auth.js': 'export const old = 1\n', 'src/comment.js': '// old\nexport const value = 1\n' })
+  git('checkout', '-q', 'feat')
+  git('merge', '-q', '--ff-only', 'main')
+  const lane = (args = [], extra = {}) => {
+    const r = script(['--lane-json', ...args], extra)
+    allowed(r)
+    const result = JSON.parse(r.stdout)
+    assert.ok(result.reasons.length)
+    return result.lane
+  }
+  commit({ 'README.md': 'base\nmore\n', 'src/comment.js': '// new\nexport const value = 1\n' })
+  assert.equal(lane(), 'low')
+  assert.equal(lane(['--lane', 'medium']), 'medium')
+  commit({ 'tests/app.test.js': 'test\n' })
+  assert.equal(lane(), 'medium')
+  git('mv', 'src/legacy_auth.js', 'legacy.md')
+  git('commit', '-qm', 'move auth')
+  assert.equal(lane([], { REVIEW_PATHS: 'README.md' }), 'high')
+  assert.equal(script(['--lane-json', '--lane', 'medium']).status, 64)
+  assert.deepEqual(records(), [])
+  git('reset', '--hard', 'main')
+  commit({ 'docs/account-flow.md': 'rules\n' })
+  assert.equal(lane(), 'low')
+  homeConfig({ lanePaths: ['**/account-flow.md'], riskPaths: [] })
+  assert.equal(lane(), 'high')
+  for (const path of ['.github/settings.yml', 'packs/review-gate/runtime/helper.txt', 'packs/product/skills/codex/SKILL.md', 'AGENTS.md']) {
+    git('reset', '--hard', 'main')
+    commit({ [path]: 'rules\n' })
+    assert.equal(lane(), 'high', path)
+  }
+})
+
+test('the close recomputes the branch lane and requires a full-suite command after a rise to HIGH', () => {
+  commit({ 'docs/guide.md': '# Guide\n' })
+  const review = reviewed()
+  assert.equal(review.lane, 'low')
+  commit({ '.github/CI.md': 'ci rules\n' })
+  const refused = close(review.id)
+  assert.notEqual(refused.status, 0, refused.out)
+  assert.equal(refused.record, null)
+  assert.match(refused.out, /LOW.*HIGH.*full (?:test )?suite/is)
+  const record = closed(review.id, {}, { tests: ['--test-cmd', 'true', '--full-suite'] })
+  assert.equal(record.lane, 'high')
+  assert.equal(record.status, 'partial', 'lane requirements do not grant coverage')
+})
+
+test('a close with a pinned higher review lane preserves it and detects a newly owed security pass', () => {
+  commit({ 'docs/guide.md': '# Guide\n' })
+  allowed(script(['--lane', 'medium'], { REVIEW_SECURITY: 'required' }))
+  const review = records().at(-1)
+  assert.equal(review.lane, 'medium')
+  assert.equal(closed(review.id).lane, 'medium')
+  commit({ 'src/cleanup.js': 'export const cleanup = () => null\n' })
+  const refused = close(review.id, {}, { tests: ['--test-cmd', 'true', '--full-suite'], extra: { REVIEW_SECURITY: 'required' } })
+  assert.notEqual(refused.status, 0, refused.out)
+  assert.match(refused.out, /MEDIUM.*HIGH.*security/is)
+})
