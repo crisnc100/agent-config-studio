@@ -441,7 +441,7 @@ test('8 security off or not required at review, then logic in the close diff wit
   // security pass leaves it unread by one.
   git('checkout', '-q', 'main'); git('checkout', '-qb', 'docs-then-logic')
   commit({ 'docs/guide.md': '# Guide\n' })
-  const docs = reviewed().record
+  const docs = reviewed({}, ['--lane', 'medium']).record
   assert.equal(docs.security.status, 'not-required')
   commit({ 'src/late.ts': 'export const late = 1\n' })
   const r = close(docs.id, {})
@@ -458,6 +458,18 @@ test('8 security off or not required at review, then logic in the close diff wit
   commit({ 'src/app.ts': APP })
   tier = closed(reviewed().record.id)
   assert.equal(tier.tier, 'medium')
+})
+
+test('a close refuses a LOW-to-MEDIUM lane rise when the security pass is owed', () => {
+  required()
+  commit({ 'docs/guide.md': '# Guide\n' })
+  const docs = reviewed().record
+  assert.equal(docs.lane, 'low')
+  commit({ 'src/late.ts': 'export const late = 1\n' })
+  const refused = close(docs.id)
+  assert.notEqual(refused.status, 0, refused.out)
+  assert.equal(refused.record, null)
+  assert.match(refused.out, /Review lane rose from LOW to MEDIUM .*: complete the required security pass at the tip for src\/late\.ts\./)
 })
 
 test('12 the pr-review skill text (claude and codex twins) describes the security pass, the security-check skill its role, and code-review has none', () => {

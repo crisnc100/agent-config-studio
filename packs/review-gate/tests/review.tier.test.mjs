@@ -370,7 +370,7 @@ test('f1 the summary judges every file the tip changes against base: a package.j
   closed(first.id)
   commit({ 'package.json': '{"name":"x"}\n', 'docs/more.md': 'more\n' })
   allowed(script(['--fix-check', first.id], { STUB_FINDINGS: JSON.stringify({ findings: [] }) }))
-  closed(first.id)
+  closed(first.id, {}, { tests: ['--test-cmd', 'true', '--full-suite'] })
   forgeLowCloses()
   homeConfig({ merge: { policy: 'standard' } })
   const [line] = tierLine(summary().stdout)
