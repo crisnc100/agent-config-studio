@@ -538,6 +538,23 @@ test('pr-review: the agent merge step runs merge.mjs unless --tier-json says the
   }
 })
 
+for (const harness of ['claude', 'codex']) {
+  test(`code-review (${harness}): the standalone lane lookup runs the installed script`, () => {
+    const markdown = skill(`review-gate/skills/${harness}/code-review/SKILL.md`)
+    const setup = block(markdown, /--code-only/).split('\n')[0]
+    const command = markdown.match(/`(node [^`]+ --lane-json)`/)?.[1]
+    assert.ok(command, 'the skill has a lane lookup command')
+    put(join(HOME, '.agent-config-studio/review-gate/review.mjs'), 'console.log(JSON.stringify(process.argv.slice(2)))\n')
+    for (const shell of SHELLS) {
+      const r = spawnSync(shell, ['-c', `${setup}\n${command}`], {
+        cwd: WORK, env: { HOME, PATH: `${dirname(process.execPath)}:${PATH}` }, encoding: 'utf8', timeout: 30_000,
+      })
+      assert.equal(r.status, 0, r.stderr)
+      assert.equal(r.stdout.trim(), J(['--lane-json']), `${shell}: the installed script receives --lane-json`)
+    }
+  })
+}
+
 test('close once: pr-review runs the optional context pass before review and closes once, at the tip, in both harnesses', () => {
   for (const f of SKILLS('pr-review')) {
     const text = shipped(f)

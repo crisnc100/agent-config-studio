@@ -726,6 +726,30 @@ test('the branch lane is available before review, checks kinds and both names of
   }
 })
 
+for (const path of ['sub/claude.md', 'docs/Agents.md', 'CLAUDE.local.md', 'AGENTS.override.md',
+  '.github/copilot-instructions.md', '.github/instructions/web.instructions.md', '.gemini/styleguide.md',
+  '.windsurf/rules/x.md', '.cursor/rules/x.mdc', 'GEMINI.md', 'pkg/skill.md', 'packs/product/guide.md']) {
+  test(`the lane is HIGH for agent instructions at ${path}`, () => {
+    commit({ [path]: 'rules\n' })
+    const result = script(['--lane-json'])
+    allowed(result)
+    const { lane, reasons } = JSON.parse(result.stdout)
+    assert.equal(lane, 'high', result.out)
+    assert.ok(reasons.some((reason) => reason.includes(path)), result.out)
+  })
+}
+
+test('adding AGENTS.override.md after a LOW review requires a full-suite command at close', () => {
+  commit({ 'docs/guide.md': '# Guide\n' })
+  const review = reviewed()
+  assert.equal(review.lane, 'low')
+  commit({ 'AGENTS.override.md': 'rules\n' })
+  const refused = close(review.id)
+  assert.notEqual(refused.status, 0, refused.out)
+  assert.equal(refused.record, null)
+  assert.match(refused.out, /LOW.*HIGH.*full (?:test )?suite/is)
+})
+
 test('the close recomputes the branch lane and requires a full-suite command after a rise to HIGH', () => {
   commit({ 'docs/guide.md': '# Guide\n' })
   const review = reviewed()
