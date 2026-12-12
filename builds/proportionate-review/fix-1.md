@@ -21,3 +21,10 @@ Goal: every command in both code-review copies, and in any other skill you touch
 
 ## Report
 For each finding: what you changed (file:line), and the test that now fails without the fix and passes with it. Then the verbatim counts for review.tier, review.skills, review.context-pass, review.security and review.close. Then the sibling check.
+
+## Round 2 of the fix (the same fix round, not a new one)
+Approved: OWNS now includes packs/review-gate/runtime/context-pass.mjs, **only** to export its existing agent-instruction matcher (no change to what it matches). Make review.mjs's lane use that exported matcher so f1's five cases and the close test pass. Your f2 fix and your new tests stay as they are. Report the same counts again.
+
+## Round 3 of the fix (same fix round): restore a test that the contract commit weakened
+Fable's weakening check of 2029741 found that nothing now asserts an unmet criterion hidden in `<details>` is reported (pr.test.mjs:385, :454, :456, :458), although the commit message says it is still guarded. likelihood 4/10 × impact 7/10 = MEDIUM. The checker at HEAD handles it correctly; only the test is missing.
+Goal: beside :454, assert that wrapping the not-done line in `<details>…</details>` reports the missing-criterion problem, and that a body whose only C2 line sits inside the folded raw record also reports it. Add assertions only; don't change the checker. Run pr.test.mjs and report the verbatim counts.
