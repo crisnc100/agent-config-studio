@@ -133,7 +133,7 @@ test('fixture: the no-node PATH holds only sh, git, cat and grep, and finds no n
 test('B1 a Claude-only machine reviews on a Claude-family reviewer, names the skipped families in one line, and never runs codex or grok', () => {
   const r = run(['fix the loop'], { PATH: machine(['model-id', 'claude']) })
   assert.equal(r.status, 0, r.out)
-  const skips = r.stderr.split('\n').filter((line) => /skipped/.test(line))
+  const skips = r.stderr.split('\n').filter((line) => !line.startsWith('review.mjs · ') && /skipped/.test(line))
   assert.deepEqual(skips, ['ℹ reviewer role: skipped sol (codex CLI not on PATH), grok (grok CLI not on PATH)'])
   assert.match(r.stdout, /▶ reviewer · opus \(claude · claude-opus-stub · high\)/)
   assert.equal(calls('claude').length, 1)
@@ -151,7 +151,7 @@ test('B1 the CLI follows the model id prefix, whatever the family is called', ()
 test('B1 a family whose id has an unknown prefix is skipped with a one-line message', () => {
   const r = run(['--show-config'], role(['mystery', 'zeta'], ['acme-1', 'gpt-zeta-1']))
   assert.equal(r.status, 0, r.out)
-  const lines = r.stderr.split('\n').filter((line) => /mystery/.test(line))
+  const lines = r.stderr.split('\n').filter((line) => !line.startsWith('review.mjs · ') && /mystery/.test(line))
   assert.deepEqual(lines, ['⚠ reviewer role family "mystery" has id "acme-1", whose prefix names no known CLI (claude-, gpt-, grok-, gemini-) — skipped'])
   assert.deepEqual(JSON.parse(r.stdout).pool.map((m) => m.family), ['zeta'])
 })

@@ -537,7 +537,7 @@ test('B9 each loosening key in a tracked repo config is ignored on its own, with
     const json = JSON.parse(t.stdout)
     assert.equal(json.policy, 'standard', JSON.stringify(own))
     assert.deepEqual(json.merge, { ...defaults, ...changed }, JSON.stringify(own))
-    const warnings = t.stderr.split('\n').filter((l) => /Ignoring merge\./.test(l))
+    const warnings = t.stderr.split('\n').filter((l) => !l.startsWith('review.mjs · ') && /Ignoring merge\./.test(l))
     if (warned) { assert.equal(warnings.length, 1, t.stderr); assert.ok(warnings[0].includes(`Ignoring ${warned}`), t.stderr) }
     else assert.deepEqual(warnings, [], t.stderr)
   }
