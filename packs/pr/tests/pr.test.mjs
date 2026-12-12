@@ -612,7 +612,7 @@ else console.log(JSON.stringify({structured_output:JSON.parse(reply),structuredO
   b.commit({ 'web/App.tsx': 'export const A = 10\nexport const B = 2\n' })
   const fc = b.sh(process.execPath, [b.gate, '--fix-check', id], { ...extra, STUB_FINDINGS: JSON.stringify({ findings: [scored({ issue: 'b leaks', line: '2', quote: 'export const B = 2', likelihood: 9, impact: 9 })] }) })
   assert.equal(fc.code, 0, fc.out)
-  writeFileSync(join(b.root, 'statuses.json'), JSON.stringify({ f1: { status: 'fixed' }, x1: { status: 'deferred', reason: 'later' } }))
+  writeFileSync(join(b.root, 'statuses.json'), JSON.stringify({ f1: { status: 'fixed', response: 'real' }, x1: { status: 'deferred', reason: 'later' } }))
   const cl = b.sh(process.execPath, [b.gate, '--close', id, '--status', join(b.root, 'statuses.json'), '--test-cmd', 'true'], extra)
   assert.equal(cl.code, 0, cl.out)
   const r = b.facts([], extra).review
@@ -857,7 +857,7 @@ else console.log(JSON.stringify({structured_output:JSON.parse(reply),structuredO
   const issue = 'Two threads can share one file.\n\nThe nearest folder is shared by every session.\nIt takes over the first file.\n\nThe first pointer still points there.\n\nOld items keep dragging along.'
   const x1 = scored({ issue, line: '2', quote: 'export const B = 2', likelihood: 9, impact: 9, trigger: 'two sessions\nin one folder' })
   assert.equal(b.sh(process.execPath, [b.gate, '--fix-check', id], { ...extra, STUB_FINDINGS: JSON.stringify({ findings: [x1] }) }).code, 0)
-  writeFileSync(join(b.root, 'statuses.json'), JSON.stringify({ f1: { status: 'fixed' }, x1: { status: 'deferred', reason: 'later' } }))
+  writeFileSync(join(b.root, 'statuses.json'), JSON.stringify({ f1: { status: 'fixed', response: 'real' }, x1: { status: 'deferred', reason: 'later' } }))
   const cl = b.sh(process.execPath, [b.gate, '--close', id, '--status', join(b.root, 'statuses.json'), '--test-cmd', 'true'], extra)
   assert.equal(cl.code, 0, cl.out)
   const r = b.facts([], extra).review

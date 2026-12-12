@@ -170,7 +170,7 @@ test('P1 a pre-existing finding that was fixed anyway leaves the summary list an
   const review = reviewed([scored({ ...OLD, protected: true })])
   commit({ 'src/one.js': lines({ 2: 'export const v2 = 20', 18: 'export const v18 = 0' }) })
   allowed(script(['--fix-check', review.id]))
-  const record = closed(review.id, { f1: { status: 'fixed' } })
+  const record = closed(review.id, { f1: { status: 'fixed', response: 'real' } })
   assert.ok(!record.tierReasons.some((r) => /pre-existing/.test(r)), JSON.stringify(record.tierReasons))
   assert.equal(section(summary(), 'Pre-existing (not introduced here)'), null)
 })
@@ -190,7 +190,7 @@ test('P1 a fix-check finding marked preExisting is never pre-existing: it still 
   const review = reviewed([scored()])
   const check = fixChecked(review, [{ ...OLD, line: '18' }])
   assert.equal(check.findingDetails[0].inDiff, undefined)
-  refused(review.id, { f1: { status: 'fixed' } }, /Finding x1 needs a fixed or rejected status/)
+  refused(review.id, { f1: { status: 'fixed', response: 'real' } }, /Finding x1 needs a fixed or rejected status/)
   const prompt = prompts().find((c) => c.prompt.startsWith('Fix check:')).prompt
   assert.ok(!/preExisting/.test(prompt), 'the fix check is not asked for preExisting')
 })
@@ -221,7 +221,7 @@ test('I1 two located instances: one finding, both places recorded, one fixed sta
   const check = records().at(-1)
   assert.deepEqual(check.manifest.read.map(([p]) => p), ['src/two.js'], 'src/one.js is back at its base state: no section to read')
   assert.deepEqual(check.asked, ['f1'])
-  const record = closed(review.id, { f1: { status: 'fixed' } })
+  const record = closed(review.id, { f1: { status: 'fixed', response: 'real' } })
   assert.deepEqual(record.unseen, [])
 })
 test('I2 an unlocated instance is dropped with a note; the finding keeps its located places', () => {
@@ -281,7 +281,7 @@ test('R1 a rejection may say wrong or intentional; an unknown one is refused; a 
 test('R1 a deferral takes no response', () => {
   const review = reviewed([scored()])
   fixChecked(review, [scored({ issue: 'v18 off', line: '18', quote: 'export const v18 = 18' })])
-  refused(review.id, { f1: { status: 'fixed' }, x1: { status: 'deferred', reason: 'later', response: 'real' } }, /Unknown status field for x1/)
+  refused(review.id, { f1: { status: 'fixed', response: 'real' }, x1: { status: 'deferred', reason: 'later', response: 'real' } }, /Unknown status field for x1/)
 })
 
 // A fixture log: closes in this repository and another, a team review, a fix check, a security finding, a legacy close
@@ -360,8 +360,9 @@ test('K1 both code-review skills describe pre-existing, grouped findings, respon
     const has = (phrase) => assert.ok(text.includes(phrase), `${harness}: ${phrase}`)
     for (const phrase of ['**Pre-existing findings.**', '`preExisting: true`', '`inDiff`', 'Pre-existing (not introduced here)', '"Pre-existing HIGH"',
       'makes the merge tier HIGH', '**Grouped findings.**', '`instances`', 'one status covers them all',
-      '`"real"` or `"unimportant"`', '`"wrong"` (not a defect) or `"intentional"`', 'required on every rejection', '--noise-report [--since <date>] [--all]',
+      '`"real"` or `"unimportant"`', 'required on every fix', '`"wrong"` (not a defect) or `"intentional"`', 'required on every rejection', '--noise-report [--since <date>] [--all]',
       "A blocking or protected finding marked fixed needs the review's one fix check", 'a protected pre-existing finding']) has(phrase)
+    assert.ok(!text.includes('logged as real'), `${harness}: an unlabelled fix is refused, never logged as real`)
     assert.match(text, /fix check raises a HIGH in the fix itself \(`inFix: true`\), defer it at close.*one more commit.*`REVIEW_PATHS=<those files>`.*close the slice at the tip; whatever that slice's own fix check finds is deferred\. Hard stop/, harness)
     assert.match(text, /When the rule 3 slice ran, that report comes after the slice's close/, harness)
   }
@@ -442,11 +443,12 @@ test('Q2 the fix check is not asked to repair a pre-existing finding, as with a 
   const note = prompt.slice(prompt.indexOf('The fix is meant to repair')).split('\n\n')[0]
   assert.deepEqual(note.split('\n').filter((l) => l.startsWith('- ')), ['- f1 MEDIUM src/one.js:2 — v2 is wrong; Trigger: importing v2 at startup'])
 })
-test('Q4 a new fixed status without a response is logged as real; a legacy close without labels stays unlabeled', () => {
+test('Q4 a new fixed status without a response is refused, naming real and unimportant; a legacy close without labels stays unlabeled', () => {
   const review = reviewed([scored()])
   commit({ 'src/one.js': lines() })
   allowed(script(['--fix-check', review.id]))
-  const record = closed(review.id, { f1: { status: 'fixed' } })
+  refused(review.id, { f1: { status: 'fixed' } }, '✖ Fixed f1 needs a response: real (a defect worth fixing) or unimportant (fixed, though not worth it)')
+  const record = closed(review.id, { f1: { status: 'fixed', response: 'real' } })
   assert.equal(record.statuses.f1.response, 'real')
   appendFileSync(LOG, [JSON.stringify({ type: 'review', kind: 'review', id: 'legacy', family: 'grok', repoId: realpathSync(join(REPO, '.git')), findingDetails: [{ id: 'f1', severity: 'medium' }] }),
     JSON.stringify({ type: 'close', review: 'legacy', ts: new Date().toISOString(), repoId: realpathSync(join(REPO, '.git')), statuses: { f1: { status: 'fixed' } } })].join('\n') + '\n')

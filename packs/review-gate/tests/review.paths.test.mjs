@@ -78,7 +78,7 @@ const notRead = (files) => new RegExp(`Fixed f1: the fix check did not read ${fi
 const finding = (file, quote, extra = {}) => ({ issue: 'it is wrong', file, line: '1', quote, suggestion: 'fix it',
   likelihood: 5, impact: 5, protected: false, trigger: 'importing it', ...extra })
 const ONE = finding('src/one.js', 'export const one = 2')
-const FIXED = { f1: { status: 'fixed' } }, X_FIXED = { x1: { status: 'deferred', reason: 'fixed after the fix check; sliced at the tip' } }
+const FIXED = { f1: { status: 'fixed', response: 'real' } }, X_FIXED = { x1: { status: 'deferred', reason: 'fixed after the fix check; sliced at the tip' } }
 // A review through the stub reviewer with the given findings; returns the logged record and the command output.
 function review(findings = [], extra = {}) {
   const r = script([], { STUB_FINDINGS: JSON.stringify({ findings }), ...extra })
@@ -258,7 +258,7 @@ test('P13 a Grade reads no diff: its close covers nothing, the leading-space fil
   commit({ ' src/one.js': 'the fix lives here\n' })
   grade('PASS', original.id)
   commit({ 'src/one.js': 'export const one = 3\n' })
-  closedAs(original.id, { c1: { status: 'fixed' } }, 'partial', [' src/one.js', 'src/one.js'])
+  closedAs(original.id, { c1: { status: 'fixed', response: 'real' } }, 'partial', [' src/one.js', 'src/one.js'])
 })
 
 // A file whose name has a raw 0xff byte, which APFS cannot hold on disk: added through the index and marked

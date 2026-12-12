@@ -86,12 +86,12 @@ If a builder subagent wrote the branch, send it the HIGH and MEDIUM findings and
 Then run the project's linter/formatter on the changed files (whatever the repo uses — e.g. `npm run lint`) and commit the fixes before closing, never after. Fixes never get a full re-review. Write a status file keyed by finding id; unknown keys and any severity field refuse:
 
 ```json
-{"f1":{"status":"fixed"},"f2":{"status":"rejected","reason":"<why>","evidence":"<file:line or test>","refutedBy":{"review":"<prior review id>","finding":"<prior finding id>"}}}
+{"f1":{"status":"fixed","response":"real"},"f2":{"status":"rejected","reason":"<why>","evidence":"<file:line or test>","response":"wrong","refutedBy":{"review":"<prior review id>","finding":"<prior finding id>"}}}
 ```
 
 After the fix check, defer its x… findings. A Grade recheck’s r… findings or a criterion still failing its recheck may also be deferred: `{"x1":{"status":"deferred","reason":"<why>","fix":"<fix idea>"}}`. The reason is required; any severity or score field refuses; an original finding can't be deferred.
 
-Label what each fixed or rejected finding turned out to be with `response`: on `fixed`, `"real"` or `"unimportant"` (fixed though not worth it; a fix without a label is logged as real); on `rejected`, `"wrong"` (not a defect) or `"intentional"` (the behavior is meant), required on every rejection, e.g. `{"f2":{"status":"rejected","reason":"<why>","evidence":"<file:line>","response":"intentional"}}`. A label never replaces the REFUTED verdict or waiver a blocking rejection needs. `node "$REVIEW_SCRIPT" --noise-report [--since <date>] [--all]` counts, per reviewer family and severity band, real / unimportant / wrong / intentional / unlabeled / deferred / filed / pre-existing findings from each review's latest close (this repository unless `--all`); legacy statuses count as unlabeled.
+Label what each fixed or rejected finding turned out to be with `response`; a close without one refuses: on `fixed`, `"real"` or `"unimportant"` (fixed, though not worth it), required on every fix; on `rejected`, `"wrong"` (not a defect) or `"intentional"` (the behavior is meant), required on every rejection, e.g. `{"f2":{"status":"rejected","reason":"<why>","evidence":"<file:line>","response":"intentional"}}`. A label never replaces the REFUTED verdict or waiver a blocking rejection needs. `node "$REVIEW_SCRIPT" --noise-report [--since <date>] [--all]` counts, per reviewer family and severity band, real / unimportant / wrong / intentional / unlabeled / deferred / filed / pre-existing findings from each review's latest close (this repository unless `--all`); legacy statuses count as unlabeled.
 
 Omit refutedBy when using this review's own REFUTED verdict or a waiver. To dispute a serious finding, the orchestrator runs the first command below once for a real verdict. Then close against the committed fixes:
 

@@ -354,13 +354,13 @@ test('6 close refuses an s HIGH without a status, and closes once it has one', (
   required()
   commit({ 'src/app.ts': APP })
   const { record } = reviewed({ STUB_FINDINGS: findings(finding()), STUB_SEC_FINDINGS: findings(SEC) })
-  const refused = close(record.id, { f1: { status: 'fixed' } })
+  const refused = close(record.id, { f1: { status: 'fixed', response: 'real' } })
   assert.notEqual(refused.status, 0)
   assert.match(refused.out, /Finding s1 needs a fixed or rejected status/)
   // Fixed blocking findings need the review's fix check to read the fix.
   commit({ 'src/app.ts': APP.replace('export const one = 1', 'export const one = 10').replace('export const six = 6', 'export const six = 60') })
   allowed(script(['--fix-check', record.id]))
-  const done = closed(record.id, { f1: { status: 'fixed' }, s1: { status: 'fixed' } })
+  const done = closed(record.id, { f1: { status: 'fixed', response: 'real' }, s1: { status: 'fixed', response: 'real' } })
   assert.equal(done.status, 'complete')
 })
 
@@ -376,7 +376,7 @@ test('6 --dispute <review> s1 works, and the security family cannot refute its o
   // A REFUTED from the security family itself does not count.
   appendFileSync(LOG, `${JSON.stringify({ type: 'dispute', ts: new Date().toISOString(), review: record.id, finding: 's1', head: record.head,
     verdict: 'REFUTED', reason: 'x', evidence: 'y', verdictEvidence: 'z', family: 'sol', verifier: 'opus' })}\n`)
-  const refused = close(record.id, { f1: { status: 'fixed' }, s1: { status: 'rejected', reason: 'not reachable', response: 'wrong', evidence: 'src/app.ts:6' } })
+  const refused = close(record.id, { f1: { status: 'fixed', response: 'real' }, s1: { status: 'rejected', reason: 'not reachable', response: 'wrong', evidence: 'src/app.ts:6' } })
   assert.notEqual(refused.status, 0)
   assert.match(refused.out, /Rejected s1 requires a REFUTED verdict or an operator waiver.*REFUTED from opus does not count/)
 })
@@ -401,7 +401,7 @@ test('6 --summary shows the security line and --deferred lists a filed s finding
   assert.equal(record.findingDetails[1].severity, 'low')
   commit({ 'src/app.ts': APP.replace('export const one = 1', 'export const one = 10') })
   allowed(script(['--fix-check', record.id]))
-  closed(record.id, { f1: { status: 'fixed' } })
+  closed(record.id, { f1: { status: 'fixed', response: 'real' } })
   const summary = script(['--summary'])
   allowed(summary)
   assert.match(summary.stdout, /^Reviewer: sol \(gpt-stub-sol\)\nSecurity: opus \(claude-stub-opus\) — ran, 1 findings$/m)
@@ -504,7 +504,7 @@ test('fix 1 an s finding next to a filed LOW f finding needs its own status; so 
   assert.notEqual(refused.status, 0)
   assert.match(refused.out, /Finding s1 needs a fixed or rejected status/)
   const r2 = reviewed({ STUB_FINDINGS: findings(finding({ likelihood: 8, impact: 8 })), STUB_SEC_FINDINGS: findings(nearHigh) }).record
-  const refused2 = close(r2.id, { f1: { status: 'fixed' } })
+  const refused2 = close(r2.id, { f1: { status: 'fixed', response: 'real' } })
   assert.notEqual(refused2.status, 0)
   assert.match(refused2.out, /Finding s1 needs a fixed or rejected status/)
 })
@@ -547,7 +547,7 @@ test('fix 4 logic changed after a pass that ran: HIGH "security pass did not rea
   assert.ok(record.security.manifest.read.some(([path, , state]) => path === 'src/app.ts' && /^100644 [0-9a-f]{40}$/.test(state)), JSON.stringify(record.security.manifest))
   commit({ 'src/app.ts': APP.replace('export const one = 1', 'export const one = 10'), 'docs/notes.md': '# notes\n' })
   allowed(script(['--fix-check', record.id, '--code-only']))
-  closed(record.id, { f1: { status: 'fixed' } })
+  closed(record.id, { f1: { status: 'fixed', response: 'real' } })
   const tier = tipTier()
   assert.equal(tier.tier, 'high')
   assert.ok(tier.tierReasons.includes('security pass did not read: src/app.ts'), JSON.stringify(tier.tierReasons))

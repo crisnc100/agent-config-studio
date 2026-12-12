@@ -3444,8 +3444,10 @@ function validateStatuses(entries, review, statuses) {
     const labels = RESPONSES[status.status]
     if (Object.hasOwn(status, 'response') && !labels.includes(status.response))
       throw new Error(`${status.status === 'fixed' ? 'Fixed' : 'Rejected'} ${f.id} response must be ${labels.join(' or ')}`)
-    if (RESPONSE_REQUIRED && status.status === 'rejected' && !Object.hasOwn(status, 'response'))
-      throw new Error(`Rejected ${f.id} needs a response: wrong (not a defect) or intentional (the behavior is meant)`)
+    if (RESPONSE_REQUIRED && !Object.hasOwn(status, 'response'))
+      throw new Error(status.status === 'fixed'
+        ? `Fixed ${f.id} needs a response: real (a defect worth fixing) or unimportant (fixed, though not worth it)`
+        : `Rejected ${f.id} needs a response: wrong (not a defect) or intentional (the behavior is meant)`)
     if (Object.hasOwn(status, 'test') && !repoRelativePath(status.test))
       throw new Error(`Fixed ${f.id} test must be a repo-relative path to the test that reproduces it`)
     if (Object.hasOwn(status, 'refutedBy') && !refuted(entries, review, f, status.refutedBy))
@@ -3715,8 +3717,6 @@ async function closeReview(id) {
   for (const key of Object.keys(statuses)) if (!ids.has(key)) throw new Error(`Unknown finding status key: ${key}`)
   for (const r of reviews) validateStatuses(entries, r, statuses)
   for (const r of reviews) checkFixed(review, r, check, statuses)
-  // A fix logged without a label was real; only closes logged before labels existed count as unlabeled.
-  for (const status of Object.values(statuses)) if (status?.status === 'fixed' && !Object.hasOwn(status, 'response')) status.response = 'real'
   // The close answers for every file changed since the coverage base (for a slice, the files it recorded plus whatever its
   // paths match now), and counts as read only what its own review's and fix check's manifests read at the current triple.
   const paths = sliceOf(review), base = recordBase(review, head), changes = changesBetween(base, head)

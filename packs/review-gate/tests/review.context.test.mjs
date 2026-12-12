@@ -164,7 +164,7 @@ test('6 the coordinated flow: code and security in one record, one fix round, on
   // One fix round, one fix check (clean), close.
   commit({ 'src/app.js': 'export const one = 1\nexport const two = 22\nexport const three = 0\n' })
   allowed(script(['--fix-check', main], { REVIEW_REVIEWER: 'sol', STUB_FINDINGS: findings() }))
-  const mainClose = closed(main, { f1: { status: 'fixed' }, s1: { status: 'fixed' } })
+  const mainClose = closed(main, { f1: { status: 'fixed', response: 'real' }, s1: { status: 'fixed', response: 'real' } })
   assert.equal(mainClose.status, 'complete')
   // The context pass: a brief that passes, one writer commit of a comment and a doc edit, and its check.
   const briefPath = join(ROOT, 'context-brief.json')
@@ -281,7 +281,7 @@ test('11 the unsliced close-once flow: review → fix → context commit → fix
   const check = fixCheck(id)
   assert.deepEqual(calls().map((c) => c.kind).sort(), ['code', 'security'], 'the fix round changed src/app.js after the review\'s pass saw it')
   assert.equal(check.security.status, 'ran')
-  const close = closed(id, { f1: { status: 'fixed' } })
+  const close = closed(id, { f1: { status: 'fixed', response: 'real' } })
   assert.equal(close.status, 'complete')
   assert.equal(closes().length, 1, 'exactly one close')
   const state = git('ls-tree', 'HEAD', 'src/app.js').split(/\s+/)
@@ -308,7 +308,7 @@ test('12 a fix check whose fix round and context commit touched only docs and te
   assert.match(r.out, /security pass: not-required \(no file the security pass owes changed since a security pass read it\)/)
   const check = lines(LOG).find((e) => e.kind === 'fix-check' && e.review === id)
   assert.equal(check.security.status, 'not-required')
-  const close = closed(id, { f1: { status: 'fixed' } })
+  const close = closed(id, { f1: { status: 'fixed', response: 'real' } })
   assert.equal(close.status, 'complete')
   assert.ok(!close.tierReasons.some((t) => /security/.test(t)), JSON.stringify(close.tierReasons))
 })
@@ -492,9 +492,9 @@ test('25 a security finding of the fix check, outside the fix diff or in it, is 
   assert.deepEqual([x1.source, x1.inFix, x2.source, x2.inFix], ['security', false, 'security', true])
   const statusFile = join(ROOT, 'statuses.json')
   const defer = { status: 'deferred', reason: 'later' }
-  writeFileSync(statusFile, JSON.stringify({ x1: { status: 'fixed' }, x2: defer }))
+  writeFileSync(statusFile, JSON.stringify({ x1: { status: 'fixed', response: 'real' }, x2: defer }))
   refused(script(['--close', id, '--status', statusFile, '--test-cmd', 'true']), /Fixed x1 is a fix-check finding.*defer it/s)
-  writeFileSync(statusFile, JSON.stringify({ x1: defer, x2: { status: 'fixed' } }))
+  writeFileSync(statusFile, JSON.stringify({ x1: defer, x2: { status: 'fixed', response: 'real' } }))
   refused(script(['--close', id, '--status', statusFile, '--test-cmd', 'true']), /Fixed x2 is a fix-check finding.*defer it/s)
   writeFileSync(statusFile, JSON.stringify({ x1: defer, x2: defer }))
   allowed(script(['--close', id, '--status', statusFile, '--test-cmd', 'true']))

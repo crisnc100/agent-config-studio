@@ -152,11 +152,11 @@ test('1.5 close refuses unknown review, missing statuses, unknown keys, severity
   const r = review({ STUB_FINDINGS: JSON.stringify({ findings: [FINDING, { ...FINDING, severity: 'medium', quote: 'unlocated' }, { ...FINDING, severity: 'low' }] }) })
   const cases = [
     ['missing', {}], [r.id, {}],
-    [r.id, { f1: { status: 'fixed' }, f2: { status: 'fixed' } }],
-    [r.id, { f1: { status: 'fixed', severity: 'low' }, f2: { status: 'fixed' }, f3: { status: 'fixed' } }],
-    [r.id, { f1: { status: 'fixed' }, f2: { status: 'rejected', reason: 'wrong', response: 'wrong' }, f3: { status: 'fixed' } }],
-    [r.id, { f1: { status: 'rejected', reason: 'wrong', response: 'wrong', evidence: 'a.js:1' }, f2: { status: 'fixed' }, f3: { status: 'fixed' } }],
-    [r.id, { f1: { status: 'fixed' }, f2: { status: 'fixed' }, f3: { status: 'fixed' }, typo: { status: 'fixed' } }],
+    [r.id, { f1: { status: 'fixed', response: 'real' }, f2: { status: 'fixed', response: 'real' } }],
+    [r.id, { f1: { status: 'fixed', response: 'real', severity: 'low' }, f2: { status: 'fixed', response: 'real' }, f3: { status: 'fixed', response: 'real' } }],
+    [r.id, { f1: { status: 'fixed', response: 'real' }, f2: { status: 'rejected', reason: 'wrong', response: 'wrong' }, f3: { status: 'fixed', response: 'real' } }],
+    [r.id, { f1: { status: 'rejected', reason: 'wrong', response: 'wrong', evidence: 'a.js:1' }, f2: { status: 'fixed', response: 'real' }, f3: { status: 'fixed', response: 'real' } }],
+    [r.id, { f1: { status: 'fixed', response: 'real' }, f2: { status: 'fixed', response: 'real' }, f3: { status: 'fixed', response: 'real' }, typo: { status: 'fixed', response: 'real' } }],
   ]
   fixedUp(r)
   for (const [id, statuses] of cases) {
@@ -165,7 +165,7 @@ test('1.5 close refuses unknown review, missing statuses, unknown keys, severity
     assert.notEqual(result.status, 0, result.out)
     assert.deepEqual(lines(), before)
   }
-  const accepted = close(r.id, { f1: { status: 'fixed' }, f2: { status: 'fixed' }, f3: { status: 'fixed' } }, ['--test-cmd', 'true'])
+  const accepted = close(r.id, { f1: { status: 'fixed', response: 'real' }, f2: { status: 'fixed', response: 'real' }, f3: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true'])
   assert.equal(accepted.status, 0, accepted.out)
 })
 test('1.5 close tests HEAD, fails without writes on test failure, dirty state and divergent ancestry', () => {
@@ -310,7 +310,7 @@ test('1.7 builds/ needs no read; a file no pass read after the fix check makes t
   fixedUp(r)
   commit('builds/part/log.md', 'choice')
   commit('other.js', 'unrelated')
-  const result = close(r.id, { f1: { status: 'fixed' } }, ['--test-cmd', 'true'])
+  const result = close(r.id, { f1: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true'])
   assert.equal(result.status, 0, result.out)
   assert.deepEqual(lines().at(-1).unseen, ['other.js'])
   assert.equal(lines().at(-1).status, 'partial')
@@ -323,7 +323,7 @@ test('1.8 a fixed finding needs the fix check, which reads the later test files 
   git('add', '.')
   git('commit', '-qm', 'tests')
   const before = lines()
-  const refused = close(r.id, { f1: { status: 'fixed' } }, ['--test-cmd', 'node check.mjs'])
+  const refused = close(r.id, { f1: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'node check.mjs'])
   assert.notEqual(refused.status, 0)
   assert.match(refused.out, new RegExp(`Fixed f1 needs a fix check to read it after the fix: run --fix-check ${r.id}`))
   assert.deepEqual(lines(), before)
@@ -335,7 +335,7 @@ test('1.8 a fixed finding needs the fix check, which reads the later test files 
   const prompt = calls().at(-1).prompt
   assert.match(prompt, /test contents/)
   assert.ok(prompt.includes('+export const a = 2'), 'the file f1 cites is read again from the base, though the fix did not touch it')
-  const accepted = close(r.id, { f1: { status: 'fixed' } }, ['--test-cmd', 'true'])
+  const accepted = close(r.id, { f1: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true'])
   assert.equal(accepted.status, 0, accepted.out)
   assert.deepEqual(lines().at(-1).unseen, []); assert.equal(lines().at(-1).status, 'complete')
   const passCount = calls().length
@@ -344,10 +344,10 @@ test('1.8 a fixed finding needs the fix check, which reads the later test files 
   assert.match(third.out, /no third model pass/)
   assert.equal(calls().length, passCount)
   commit('builds/new/log.md', 'later')
-  const notes = close(r.id, { f1: { status: 'fixed' } }, ['--test-cmd', 'true'])
+  const notes = close(r.id, { f1: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true'])
   assert.equal(notes.status, 0, notes.out); assert.equal(lines().at(-1).status, 'complete')
   commit('a.js', 'export const a = 4\n')
-  const stale = close(r.id, { f1: { status: 'fixed' } }, ['--test-cmd', 'true'])
+  const stale = close(r.id, { f1: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true'])
   assert.equal(stale.status, 0, stale.out)
   assert.equal(lines().at(-1).status, 'partial'); assert.deepEqual(lines().at(-1).unseen, ['a.js'])
   assert.match(stale.out, /REVIEW_PATHS=a\.js/)
@@ -365,11 +365,11 @@ test('1.8 fix-check findings x ids require their own status and dispute; no unre
   assert.equal(check.status, 0, check.out)
   const x = lines().at(-1)
   assert.equal(x.findingDetails[0].id, 'x1')
-  assert.notEqual(close(r.id, { f1: { status: 'fixed' } }, ['--test-cmd', 'true']).status, 0)
-  assert.notEqual(close(r.id, { f1: { status: 'fixed' }, x1: { status: 'rejected', reason: 'intent', response: 'intentional', evidence: 'a.js:1' } }, ['--test-cmd', 'true']).status, 0)
+  assert.notEqual(close(r.id, { f1: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true']).status, 0)
+  assert.notEqual(close(r.id, { f1: { status: 'fixed', response: 'real' }, x1: { status: 'rejected', reason: 'intent', response: 'intentional', evidence: 'a.js:1' } }, ['--test-cmd', 'true']).status, 0)
   const dispute = run(['--dispute', x.id, 'x1', '--reason', 'intent', '--evidence', 'a.js:1'])
   assert.equal(dispute.status, 0, dispute.out)
-  const result = close(r.id, { f1: { status: 'fixed' }, x1: { status: 'rejected', reason: 'intent', response: 'intentional', evidence: 'a.js:1' } }, ['--test-cmd', 'true'])
+  const result = close(r.id, { f1: { status: 'fixed', response: 'real' }, x1: { status: 'rejected', reason: 'intent', response: 'intentional', evidence: 'a.js:1' } }, ['--test-cmd', 'true'])
   assert.equal(result.status, 0, result.out)
   assert.deepEqual(lines().at(-1).unseen, [])
 })
@@ -481,10 +481,10 @@ test('1.1 legacy records still parse; 1.13 old copies are labelled when they can
 test('1.5 every supplied reference validates even for fixed, LOW and waived statuses; nested unknown keys refuse', () => {
   const r = review({ STUB_FINDINGS: JSON.stringify({ findings: [{ ...FINDING, severity: 'low' }] }) })
   for (const statusValue of [
-    { status: 'fixed', refutedBy: { review: 'missing', finding: 'f1' } },
+    { status: 'fixed', response: 'real', refutedBy: { review: 'missing', finding: 'f1' } },
     { status: 'rejected', reason: 'low', response: 'wrong', evidence: 'a.js:1', refutedBy: { review: 'missing', finding: 'f1' } },
-    { status: 'fixed', refutedBy: { review: r.id, finding: 'f1', severity: 'low' } },
-    { status: 'fixed', refutedBy: null },
+    { status: 'fixed', response: 'real', refutedBy: { review: r.id, finding: 'f1', severity: 'low' } },
+    { status: 'fixed', response: 'real', refutedBy: null },
   ]) {
     const before = lines()
     const result = close(r.id, { f1: statusValue }, ['--test-cmd', 'true'])
@@ -847,7 +847,7 @@ test('2.1 a passing Grade still needs a close and additional findings need statu
   const record = logGrade({ ...value, findings: [{ severity: 'low', issue: 'Fix this', file: 'a.js', evidence: 'edge test' }] })
   assert.notEqual(run(['--summary']).status, 0)
   assert.notEqual(close(record.id, {}, ['--test-cmd', 'true']).status, 0)
-  const fixed = close(record.id, { f1: { status: 'fixed' } }, ['--test-cmd', 'true'])
+  const fixed = close(record.id, { f1: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true'])
   assert.notEqual(fixed.status, 0); assert.match(fixed.out, /Fixed f1 is a Grade finding: it is carried to the tip review/)
   const early = close(record.id, { f1: { status: 'carried' } }, ['--test-cmd', 'true'])
   assert.notEqual(early.status, 0); assert.match(early.out, /Carried f1 needs a review after the Grade that lists it among its open findings/)
@@ -863,7 +863,7 @@ const recheckVerdict = (verdict = 'PASS') => ({ ...gradeVerdict(), criteria: [
 ] })
 test('2.2 one recheck supplies fixed-criterion evidence and needs no close of its own', () => {
   const original = logGrade()
-  const statuses = { c1: { status: 'fixed' } }
+  const statuses = { c1: { status: 'fixed', response: 'real' } }
   assert.notEqual(close(original.id, statuses, ['--test-cmd', 'true']).status, 0)
   const recheck = logGrade(recheckVerdict(), ['--recheck-of', original.id])
   assert.equal(recheck.kind, 'recheck')
@@ -908,7 +908,7 @@ test('2.2 rechecks reject unknown targets, non-FAIL ids, changed criteria, other
 test('2.2 a recheck FAIL cannot be fixed and needs dispute or waiver before close', () => {
   const original = logGrade()
   logGrade(recheckVerdict('FAIL'), ['--recheck-of', original.id])
-  assert.notEqual(close(original.id, { c1: { status: 'fixed', evidence: 'claimed pass' } }, ['--test-cmd', 'true']).status, 0)
+  assert.notEqual(close(original.id, { c1: { status: 'fixed', response: 'real', evidence: 'claimed pass' } }, ['--test-cmd', 'true']).status, 0)
   const rejected = { c1: { status: 'rejected', reason: 'accept bug', response: 'intentional', evidence: 'account test' } }
   assert.notEqual(close(original.id, rejected, ['--test-cmd', 'true']).status, 0)
   const waived = run(['--waive', original.id, 'c1', '--reason', 'accepted criterion failure'], {}, true)
@@ -920,10 +920,10 @@ test('2.2 recheck findings join original close statuses, disputes, summary and d
   const original = logGrade()
   const recheck = logGrade({ ...recheckVerdict(), findings: [{ severity: 'medium', issue: 'New recheck defect', evidence: 'new defect test' }] }, ['--recheck-of', original.id])
   assert.deepEqual(recheck.findingDetails.map((f) => f.id), ['r1'])
-  assert.notEqual(close(original.id, { c1: { status: 'fixed' } }, ['--test-cmd', 'true']).status, 0)
+  assert.notEqual(close(original.id, { c1: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true']).status, 0)
   const dispute = run(['--dispute', recheck.id, 'r1', '--reason', 'intended', '--evidence', 'new defect test'])
   assert.equal(dispute.status, 0, dispute.out)
-  const statuses = { c1: { status: 'fixed' }, r1: { status: 'rejected', reason: 'intended recheck behavior', response: 'intentional', evidence: 'new defect test' } }
+  const statuses = { c1: { status: 'fixed', response: 'real' }, r1: { status: 'rejected', reason: 'intended recheck behavior', response: 'intentional', evidence: 'new defect test' } }
   const closed = close(original.id, statuses, ['--test-cmd', 'true'])
   assert.equal(closed.status, 0, closed.out)
   tipReviewClosed()
@@ -940,10 +940,10 @@ test('2.2 recheck evidence cannot close a commit older than the checked head', (
   const recheck = logGrade(recheckVerdict(), ['--recheck-of', original.id])
   git('reset', '--hard', original.head)
   const before = lines()
-  assert.notEqual(close(original.id, { c1: { status: 'fixed' } }, ['--test-cmd', 'true']).status, 0)
+  assert.notEqual(close(original.id, { c1: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true']).status, 0)
   assert.deepEqual(lines(), before)
   git('reset', '--hard', recheck.head)
-  assert.equal(close(original.id, { c1: { status: 'fixed' } }, ['--test-cmd', 'true']).status, 0)
+  assert.equal(close(original.id, { c1: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true']).status, 0)
 })
 
 test('5.2 scores file risk at the boundary, protect sensitive bugs and preserve unscored shapes', () => {
@@ -973,7 +973,7 @@ test('5.2 filed findings need no close status, supplied scores cannot be changed
   const bad = close(r.id, { f1: { status: 'fixed', likelihood: 2 } }, ['--test-cmd', 'true'])
   assert.notEqual(bad.status, 0); assert.match(bad.out, /Unknown status field/)
   fixedUp(r)
-  const fixed = close(r.id, { f1: { status: 'fixed' } }, ['--test-cmd', 'true'])
+  const fixed = close(r.id, { f1: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true'])
   assert.equal(fixed.status, 0, fixed.out); assert.equal(lines().at(-1).status, 'complete')
 })
 
@@ -984,7 +984,7 @@ test('5.2 filed findings are already decided before close and fix-check findings
   commit('a.js', 'export const a = 3\n')
   const check = run(['--fix-check', r.id], { STUB_FINDINGS: JSON.stringify({ findings: [{ ...FINDING, quote: 'export const a = 3', likelihood: 1, impact: 1, protected: false, trigger: 'normal fixture input' }] }) })
   assert.equal(check.status, 0, check.out); assert.equal(lines().at(-1).findingDetails[0].filed, true)
-  const closed = close(r.id, { f1: { status: 'fixed' } }, ['--test-cmd', 'true'])
+  const closed = close(r.id, { f1: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true'])
   assert.equal(closed.status, 0, closed.out)
 })
 
@@ -1048,7 +1048,7 @@ test('5.2 scored disputed and filed unverified findings and preserves identical 
 
 test('5.3 fixed filed findings leave the deferred list and summary; foreign repo decisions stay out of context', () => {
   const r = review({ STUB_FINDINGS: JSON.stringify({ findings: [{ ...FINDING, likelihood: 1, impact: 1, protected: false, trigger: 'normal fixture input' }] }) })
-  assert.equal(close(r.id, { f1: { status: 'fixed' } }, ['--test-cmd', 'true']).status, 0)
+  assert.equal(close(r.id, { f1: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true']).status, 0)
   assert.doesNotMatch(run(['--deferred']).stdout, /wrong return/)
   assert.match(run(['--summary']).stdout, /Deferred findings\nnone/)
   seed({ ...r, id: 'foreign-decision', repoId: '/foreign/.git', findingDetails: [{ ...r.findingDetails[0], issue: 'foreign-only filed bug' }] })
@@ -1080,7 +1080,7 @@ test('6.1 severity derives from scores at both boundaries and a protected likeli
   for (const key of ['likelihood', 'impact', 'protected', 'trigger']) {
     assert.ok(schema.required.includes(key)); assert.equal(Array.isArray(schema.properties[key].type), false)
   }
-  const blockingLowLabel = close(r.id, { f2: { status: 'rejected', reason: 'label low', response: 'wrong', evidence: 'test' }, f3: { status: 'fixed' }, f4: { status: 'fixed' }, f5: { status: 'fixed' } }, ['--test-cmd', 'true'])
+  const blockingLowLabel = close(r.id, { f2: { status: 'rejected', reason: 'label low', response: 'wrong', evidence: 'test' }, f3: { status: 'fixed', response: 'real' }, f4: { status: 'fixed', response: 'real' }, f5: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true'])
   assert.notEqual(blockingLowLabel.status, 0); assert.match(blockingLowLabel.out, /REFUTED/)
 })
 
@@ -1110,7 +1110,7 @@ test('6.4 exactly one same-reviewer score follow-up merges valid indexed answers
   assert.deepEqual(Array.from({ length: 5 }, (_, i) => r.findingDetails.find((f) => f.issue === 'score-' + i)).map((f) => [f.severity, !!f.unscored, !!f.filed]), [['low', false, true], ['medium', false, false], ['medium', true, false], ['medium', true, false], ['high', true, false]])
   const unscoredProtected = r.findingDetails.find((f) => f.issue === 'score-3')
   assert.equal(unscoredProtected.protected, true)
-  const others = Object.fromEntries(r.findingDetails.filter((f) => f !== unscoredProtected && !f.filed).map((f) => [f.id, { status: 'fixed' }]))
+  const others = Object.fromEntries(r.findingDetails.filter((f) => f !== unscoredProtected && !f.filed).map((f) => [f.id, { status: 'fixed', response: 'real' }]))
   const blocked = close(r.id, others, ['--test-cmd', 'true'])
   assert.notEqual(blocked.status, 0); assert.match(blocked.out, new RegExp(`Finding ${unscoredProtected.id} needs a fixed or rejected status`))
   const followups = calls().filter((c) => c.schema.properties.scores)
@@ -1128,9 +1128,9 @@ test('6.4 failed score follow-up keeps findings blocking and legacy LOW needs RE
   assert.deepEqual(r.rescored, { asked: 2, scored: 0 })
   assert.deepEqual(r.findingDetails.map((f) => [f.severity, f.unscored, !!f.filed]), [['medium', true, false], ['medium', true, false], ['low', true, false]])
   assert.equal(r.findingDetails[1].protected, true)
-  const missing = close(r.id, { f1: { status: 'fixed' } }, ['--test-cmd', 'true'])
+  const missing = close(r.id, { f1: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true'])
   assert.notEqual(missing.status, 0); assert.match(missing.out, /Finding f2 needs a fixed or rejected status/)
-  const values = { f1: { status: 'fixed' }, f2: { status: 'fixed' }, f3: { status: 'rejected', reason: 'legacy low', response: 'wrong', evidence: 'a.js:1' } }
+  const values = { f1: { status: 'fixed', response: 'real' }, f2: { status: 'fixed', response: 'real' }, f3: { status: 'rejected', reason: 'legacy low', response: 'wrong', evidence: 'a.js:1' } }
   fixedUp(r)
   const refused = close(r.id, values, ['--test-cmd', 'true']); assert.notEqual(refused.status, 0)
   assert.match(refused.out, /Rejected f3 requires a REFUTED verdict or an operator waiver/)
@@ -1294,7 +1294,7 @@ test('close once: a review, a fix commit and a comment-only commit, one --fix-ch
   assert.equal(checked.status, 0, checked.out)
   const check = lines().find((e) => e.kind === 'fix-check' && e.review === r.id)
   assert.equal(check.focus, 'docs')
-  const closing = close(r.id, { f1: { status: 'fixed' } }, ['--test-cmd', 'true'])
+  const closing = close(r.id, { f1: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true'])
   assert.equal(closing.status, 0, closing.out)
   const records = lines().filter((e) => e.type === 'close')
   assert.equal(records.length, 1)
@@ -1312,10 +1312,10 @@ test('7.1 a protected finding takes its band from its likelihood: 3 or more HIGH
   const r = review({ STUB_FINDINGS: JSON.stringify({ findings: scores.map((f) => ({ ...SCORED, ...f, protected: true })) }) })
   assert.deepEqual(r.findingDetails.map((f) => [f.risk, f.severity, !!f.filed, f.protected]),
     [[3, 'high', false, true], [20, 'medium', false, true], [2, 'medium', false, true], [10, 'low', true, true]])
-  const refused = close(r.id, { f1: { status: 'fixed' }, f2: { status: 'fixed' } }, ['--test-cmd', 'true'])
+  const refused = close(r.id, { f1: { status: 'fixed', response: 'real' }, f2: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true'])
   assert.notEqual(refused.status, 0); assert.match(refused.out, /Finding f3 needs a fixed or rejected status/)
   fixedUp(r)
-  const accepted = close(r.id, { f1: { status: 'fixed' }, f2: { status: 'fixed' }, f3: { status: 'fixed' } }, ['--test-cmd', 'true'])
+  const accepted = close(r.id, { f1: { status: 'fixed', response: 'real' }, f2: { status: 'fixed', response: 'real' }, f3: { status: 'fixed', response: 'real' } }, ['--test-cmd', 'true'])
   assert.equal(accepted.status, 0, accepted.out)
 })
 
