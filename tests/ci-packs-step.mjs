@@ -18,6 +18,8 @@ import { tempDir } from './fixtures/cleanup.mjs';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CI = path.join(ROOT, '.github', 'workflows', 'ci.yml');
 const STEP = 'does this change touch packs/';
+// The files that decide which pack tests run, besides packs/ itself.
+const PICKERS = ['tests/SUITE', 'tests/run.mjs', '.github/workflows/ci.yml'];
 
 let pass = 0, fail = 0;
 const ok = (name, cond, detail = '') => {
@@ -50,8 +52,9 @@ function stepScript(text, name) {
 const ciText = fs.readFileSync(CI, 'utf8');
 const script = stepScript(ciText, STEP);
 console.log('\nci.yml packs condition step');
-ok(`ci.yml has a "${STEP}" step that diffs HEAD^1 against HEAD under packs/ and writes run=`, !!script
-  && /git diff --quiet HEAD\^1 HEAD -- packs\//.test(script) && /GITHUB_OUTPUT/.test(script), script || 'no step');
+ok(`ci.yml has a "${STEP}" step that diffs HEAD^1 against HEAD under packs/ and ${PICKERS.join(', ')}, and writes run=`, !!script
+  && /git diff --quiet HEAD\^1 HEAD -- packs\//.test(script) && /GITHUB_OUTPUT/.test(script)
+  && PICKERS.every((f) => new RegExp(`git diff --quiet HEAD\\^1 HEAD -- [^\\n]*(?<=\\s)${f.replace(/[.\/]/g, '\\$&')}(?=\\s|$)`, 'm').test(script)), script || 'no step');
 
 const conds = ciText.split('\n').filter((l) => /^\s*if:.*steps\.packs\.outputs\.run/.test(l)).map((l) => l.trim());
 ok('the two pack steps after it each run unless the output is exactly false (an empty output runs them)',
@@ -77,6 +80,7 @@ function mergeRepo(name, changed) {
   git(root, 'init', '-q');
   put(root, 'packs/p/a.js', 'a\n');
   put(root, 'lib/b.js', 'b\n');
+  for (const f of [...PICKERS, 'tests/other.mjs']) put(root, f, 'base\n');
   git(root, 'add', '.');
   git(root, 'commit', '-qm', 'base');
   git(root, 'checkout', '-qb', 'feature');
@@ -122,6 +126,8 @@ if (script) {
   const cases = [
     ['a PR whose merge commit changes packs/', () => step(mergeRepo('packs', 'packs/p/a.js'), 'pull_request'), 'run=true'],
     ['a PR whose merge commit changes only lib/', () => step(mergeRepo('lib', 'lib/b.js'), 'pull_request'), 'run=false'],
+    ['a PR whose merge commit changes only a test file that picks nothing', () => step(mergeRepo('other', 'tests/other.mjs'), 'pull_request'), 'run=false'],
+    ...PICKERS.map((f) => [`a PR whose merge commit changes only ${f}`, () => step(mergeRepo(`picker-${f.replace(/\W/g, '-')}`, f), 'pull_request'), 'run=true']),
     ['a PR with no HEAD^1 (a root commit)', () => step(rootCommitRepo('root'), 'pull_request'), 'run=true'],
     ['a push', () => step(mergeRepo('push', 'lib/b.js'), 'push'), 'run=true'],
     ['a PR where git diff fails (exit 128)', () => step(mergeRepo('broken', 'lib/b.js'), 'pull_request', { shim: true }), 'run=true'],
