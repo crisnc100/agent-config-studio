@@ -25,17 +25,28 @@ the command is missing, tell the user and stop.
 These commands were checked against Orca 1.4.309. If `--help` for one of them disagrees with this skill, Orca's help
 wins: follow it and tell the user which line here is out of date.
 
+**Quoting.** Free text you put on a command line (a `--prompt`, an `orca agent send` message, a `cmux send` line) goes
+in single quotes, and it must hold no quotes, backticks, `$` or newlines: inside double quotes the shell runs
+backticks and `$(...)` and expands `$VAR` before Orca sees the text. Anything else (code spans, a reply you are
+relaying, several lines) is written to a file first, then sent as the one line `'Read <absolute path> and follow it.'`,
+or as mail with `orca orchestration send` and its `--body-file <path>`. `orca agent send` has no file or stdin form on
+1.4.309.
+
 ## 1. A new session opens at the project's root
 
-A new session is a chat at the project's root: the trunk checkout that Orca knows as the project, never a worktree.
+A new session is a chat at the project's root, never in a feature worktree. The root is the path Orca has registered
+for the project: usually git's main worktree (the primary checkout), sometimes the trunk named in `.worktrees.conf`
+(which `wtinit` often makes as a linked worktree of the primary). Use that one registered path everywhere below.
 
-1. Find the root: `orca repo list --json` and take that project's `result.repos[].path`. It should be the trunk named in
-   the project's `.worktrees.conf`; if Orca has a worktree registered as the project instead, stop and tell the user.
+1. Find the root: `orca repo list --json` and take that project's `result.repos[].path`. Check it is the primary
+   checkout (the first entry of `git -C <path> worktree list`) or the `TRUNK` in the project's `.worktrees.conf`. If
+   Orca has a feature worktree registered as the project, stop and tell the user. If the project is not registered,
+   set it up first (section 4).
 2. Pick the agent from `orca agent installed --json` (`agents[].id`; Antigravity's id is `antigravity`).
 3. Launch it:
 
    ```
-   orca agent launch --agent <id> --worktree path:<root path> --surface chat --prompt "<one-line first message>" --json
+   orca agent launch --agent <id> --worktree path:<root path> --surface chat --prompt '<one-line first message>' --json
    ```
 
    `--worktree` defaults to the folder you run the command from, so always pass the root explicitly.
@@ -54,7 +65,7 @@ the user can watch it and answer it from the Orca phone app.
 3. Launch the chat in that worktree:
 
    ```
-   orca agent launch --agent <id> --worktree path:<worktree path> --surface chat --prompt "Read <absolute brief path> and follow it." --json
+   orca agent launch --agent <id> --worktree path:<worktree path> --surface chat --prompt 'Read <absolute brief path> and follow it.' --json
    ```
 
    For a model or effort the role picks, add `--model <provider model id> --effort <level>` (`--effort` needs
@@ -70,46 +81,65 @@ outside the gate, and it never counts as a review.
 To follow or reach an agent running in Orca, never type into its terminal:
 
 - Read it: `orca agent read orca_session_id:<id> --limit 20 --json`. Where it is: `orca agent show orca_session_id:<id> --json`.
-- Message a chat: `orca agent send orca_session_id:<id> "<text>" --json`, then `orca agent wait <requestId> --json`.
-- Mail that needs an answer or hands work on: `orca orchestration send --to orca_session_id:<id> --type question|handoff
-  --subject "<topic>" --body-file <path> --json`, as Orca's guide describes.
+- Message a chat: `orca agent send orca_session_id:<id> '<text>' --json`, then `orca agent wait <requestId> --json`.
+  Terminal agents refuse `agent send`.
+- Mail that needs an answer or hands work on: `orca orchestration send --to <recipient> --type question --subject
+  '<topic>' --body-file <path> --json` (or `--type handoff`), as Orca's guide describes. The recipient is
+  `orca_session_id:<id>` for a chat, and the terminal handle (`term_…`, which `orca agent show` lists) for a terminal
+  agent; a terminal agent's session id is refused for sending.
 
 ## 3. Moving a session
 
 A session moves (one of the cmux workspaces, or a chat that has run long) by handoff, never by copying its screen.
 
-1. The old session writes a handoff with the `/handoff` skill and reports its absolute path.
-   - If you are the session that is moving, run `/handoff` yourself.
-   - An Orca chat: `orca agent send orca_session_id:<old id> "Write a handoff with your handoff skill and reply with its absolute path." --json`,
-     then `orca agent wait <requestId> --json` and `orca agent read orca_session_id:<old id> --limit 5 --json` for the path.
-   - A cmux session: send the same one-line request with the cmux skill's `cmux send --surface surface:<n> "<text>"`
-     and `cmux send-key --surface surface:<n> enter`, and read the path from its screen.
-2. Launch the new chat at the project's root (section 1), with the prompt
-   `"Read <absolute handoff path> and continue from its Next objective."`
-3. Confirm it started before touching the old one: `orca agent list --worktree path:<root path> --json` lists the new
-   `orcaSessionId`, `orca agent show orca_session_id:<new id> --json` shows where it is open, and
-   `orca agent read orca_session_id:<new id> --limit 5 --json` shows it read the handoff.
+1. The old session writes a handoff with the `/handoff` skill and reports three things: the handoff's absolute path,
+   the folder it was working in (`git rev-parse --show-toplevel`) and its branch (`git rev-parse --abbrev-ref HEAD`).
+   - If you are the session that is moving, run `/handoff` yourself and note the same three.
+   - The request to another session is this one line:
+     `'Write a handoff with your handoff skill, then reply with its absolute path, your working folder and your branch.'`
+   - An Orca chat: `orca agent send orca_session_id:<old id> '<request>' --json`, then `orca agent wait <requestId> --json`
+     and `orca agent read orca_session_id:<old id> --limit 5 --json` for the reply.
+   - An Orca terminal agent: write the request to a file and send `orca orchestration send --to <terminal handle>
+     --type question --subject 'Handoff' --body-file <path> --json` (the handle is in `orca agent show
+     orca_session_id:<old id> --json`); its answer comes back as a reply to that mail, or read it with `orca agent read orca_session_id:<old id> --limit 5 --json`.
+   - A cmux session: send the request with the cmux skill's `cmux send --surface surface:<n> '<request>'` and
+     `cmux send-key --surface surface:<n> enter`, and read the reply from its screen.
+2. Launch the new chat at the project's root (section 1). Its prompt depends on where the old session worked:
+   - At the root, or a thread handoff (one with a **Thread:** line instead of **Branch:**):
+     `'Read <absolute handoff path> and continue from its Next objective. First reply with that Next objective.'`
+   - In a feature worktree: a branch handoff tells any session on another branch to ignore it, so the new chat must
+     move into that worktree before reading it. Write this to a file and send `'Read <absolute prompt file> and follow
+     it.'` as the prompt: "Work in <worktree path>, not at the root: run every command there and confirm
+     `git -C <worktree path> rev-parse --abbrev-ref HEAD` prints <branch>. Then read <absolute handoff path>, reply
+     first with its Next objective, and continue from it."
+3. Confirm the new chat started and took the handoff before touching the old one: `orca agent list --worktree
+   path:<root path> --json` lists the new `orcaSessionId`, `orca agent show orca_session_id:<new id> --json` shows where
+   it is open, and `orca agent read orca_session_id:<new id> --limit 5 --json` shows its reply naming the handoff's Next
+   objective (and, for a feature worktree, that the branch matched). A `working` state with no reply yet is not a
+   confirmation: read again.
 4. Only then end the old session:
    - An Orca chat: no Orca command closes a chat tab (1.4.309: `orca chat` only renames, and `terminal close` needs a
      terminal handle, which a chat does not have). Ask the user to close the old chat tab in Orca.
-   - An Orca terminal agent: `orca terminal close --terminal <handle> --tab --json`, with the handle
-     `orca agent show` lists.
+   - An Orca terminal agent: `orca terminal close --terminal <handle> --json`, with the handle `orca agent show` lists.
+     This closes that one pane only; if `agent show` lists the agent in more than one pane, ask the user which to close.
    - A cmux session: ask the user to close its cmux workspace.
 
    If you are the old session, stop after step 3 and tell the user the new session id and that this tab can be closed.
 
 ## 4. Setting a project up in Orca
 
-A project is added once, as its root (the trunk), with non-Orca worktrees hidden: worktrees made outside Orca, `wnew`
+A project is added once, at its root (git's main worktree), with non-Orca worktrees hidden: worktrees made outside Orca, `wnew`
 ones included, stay out of its sidebar. unverified — whether a hidden `wnew` worktree still shows once a chat runs in
 it; if the user cannot find a chat you launched, tell them, and leave the visibility setting as it is.
 
-1. Add the root, never a worktree path: `orca repo add --path <trunk absolute path> --json`.
-2. Hide its non-Orca worktrees: `orca repo set --repo path:<trunk absolute path> --external-worktree-visibility hide --json`.
-3. Check: `orca repo show --repo path:<trunk absolute path> --json` shows `result.repo.externalWorktreeVisibility: "hide"`.
-
-If the project is already in `orca repo list --json` at its trunk path, skip step 1. If it is listed at a worktree
-path instead, stop and tell the user rather than adding a second entry.
+1. Find the two paths the project may be registered at: the primary checkout, the first entry of
+   `git -C <any checkout of the project> worktree list`, and the `TRUNK` in its `.worktrees.conf`, if it has one.
+2. Check `orca repo list --json`. If either path is already there, that is the project's root: skip step 3 and use
+   that path below. If a feature worktree of the project is listed instead, stop and tell the user rather than adding a
+   second entry.
+3. Otherwise add the primary checkout, never a worktree path: `orca repo add --path <primary checkout path> --json`.
+4. Hide its non-Orca worktrees: `orca repo set --repo path:<root path> --external-worktree-visibility hide --json`.
+5. Check: `orca repo show --repo path:<root path> --json` shows `result.repo.externalWorktreeVisibility: "hide"`.
 
 Orca also has a global default for non-Orca worktree visibility, which `inherit` follows; it is set in the Orca app,
 not by this skill. unverified — where in the app's settings it sits.
