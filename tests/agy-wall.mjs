@@ -49,9 +49,9 @@ console.log('\nagy wall: one profile, the same in both runtimes');
     else if (c === ')' && --depth === 0) rules.push(AGY_WALL.slice(from, i + 1));
   }
   const head = (rule) => /^\((\S+(?: [^\s()]+)*)/.exec(rule)?.[1];
-  ok('the profile is exactly six rules: version, allow default, the read refusal, the read allow-back, the brain/ read refusal, the ~/.gemini refusal',
-    J(rules.map(head)) === J(['version 1', 'allow default', 'deny file-read-data', 'allow file-read-data', 'deny file-read-data', 'deny file-read-data file-write*']), J(rules.map(head)));
-  const allowBlock = rules[3] ?? '', brainBlock = rules[4] ?? '', geminiBlock = rules[5] ?? '';
+  ok('the profile is exactly seven rules: version, allow default, the read refusal, the read allow-back, the brain/ and token-file read refusals, the ~/.gemini refusal',
+    J(rules.map(head)) === J(['version 1', 'allow default', 'deny file-read-data', 'allow file-read-data', 'deny file-read-data', 'deny file-read-data', 'deny file-read-data file-write*']), J(rules.map(head)));
+  const allowBlock = rules[3] ?? '', brainBlock = rules[4] ?? '', tokenBlock = rules[5] ?? '', geminiBlock = rules[6] ?? '';
   const outsideDenies = rules.slice(0, 4).join('\n');
   const allowed = [...allowBlock.matchAll(
     /\((subpath|literal|regex) (\(param "[A-Z_]+"\)|\(string-append (?:\(param "[A-Z_]+"\)|"\^" \(regex-quote \(param "[A-Z_]+"\)\)) "[^"]+"\))\)/g)]
@@ -66,15 +66,17 @@ console.log('\nagy wall: one profile, the same in both runtimes');
   ok('nothing under ~/.gemini is allowed back', !/\.gemini/.test(allowBlock), allowBlock);
   ok('the call\'s gemini dir\'s brain/ is refused to reads after the allow-back, and only that',
     brainBlock === `(deny file-read-data (subpath (string-append (param "CALL_TMP") "/${AGY_GEMINI_DIR}/antigravity-cli/brain")))`, brainBlock);
+  ok('…and so is the plaintext token file agy falls back to in that gemini dir, and only that file',
+    tokenBlock === `(deny file-read-data (literal (string-append (param "CALL_TMP") "/${AGY_GEMINI_DIR}/antigravity-cli/antigravity-oauth-token")))`, tokenBlock);
   ok('the last rule refuses reads and writes under the real ~/.gemini, and only that, over any allow-back before it',
     geminiBlock === '(deny file-read-data file-write* (subpath (string-append (param "HOME") "/.gemini")))', geminiBlock);
   // Each rule's own filters, counted in that rule alone: a filter written any other way (a path spelled out, a prefix)
   // is missing from its rule's list, and one moved into another rule is counted there.
   const filtersIn = (rule) => (rule.match(/\((subpath|literal|regex|prefix) /g) || []).length;
   const perRule = rules.map((r) => [head(r), filtersIn(r)]);
-  ok('every filter sits in the rule its list belongs to: 6 refused roots, the allow-back list, brain/, ~/.gemini, none elsewhere',
-    J(perRule) === J([['version 1', 0], ['allow default', 0], ['deny file-read-data', 6], ['allow file-read-data', allowed.length], ['deny file-read-data', 1], ['deny file-read-data file-write*', 1]])
-    && filtersIn(AGY_WALL) === 6 + allowed.length + 2, J(perRule));
+  ok('every filter sits in the rule its list belongs to: 6 refused roots, the allow-back list, brain/, the token file, ~/.gemini, none elsewhere',
+    J(perRule) === J([['version 1', 0], ['allow default', 0], ['deny file-read-data', 6], ['allow file-read-data', allowed.length], ['deny file-read-data', 1], ['deny file-read-data', 1], ['deny file-read-data file-write*', 1]])
+    && filtersIn(AGY_WALL) === 6 + allowed.length + 3, J(perRule));
   ok('nothing of agy\'s past conversations is named in the refusal or the allow-back',
     !/conversations|brain|history|summar|conversation_metadata|last_conversations|implicit|annotations/.test(outsideDenies), outsideDenies);
   ok('SANDBOX_EXEC is the system binary by absolute path', SANDBOX_EXEC === '/usr/bin/sandbox-exec');
@@ -278,7 +280,7 @@ if (process.platform !== 'darwin') {
   const gd = path.join(callTmp, AGY_GEMINI_DIR);
   const gdFiles = { readable: ['config/hooks.json', 'config/config.json', 'antigravity-cli/settings.json', 'antigravity-cli/builtin/plugins/swarm/plugin.json',
     'antigravity-cli/conversations/c.db', 'antigravity-cli/cache/onboarding.json'], unreadable: ['antigravity-cli/brain/c/.system_generated/logs/transcript.jsonl',
-    'antigravity-cli/brain/c/task.md'] };
+    'antigravity-cli/brain/c/task.md', 'antigravity-cli/antigravity-oauth-token'] };
   for (const rel of [...gdFiles.readable, ...gdFiles.unreadable]) {
     fs.mkdirSync(path.dirname(path.join(gd, rel)), { recursive: true });
     fs.writeFileSync(path.join(gd, rel), `gd:${rel}`);
@@ -293,6 +295,12 @@ if (process.platform !== 'darwin') {
   }
   const brainWrite = spawnSync(SANDBOX_EXEC, agyWall(p.params, ['/bin/sh', '-c', `mkdir -p '${gd}/antigravity-cli/brain/new' && echo x > '${gd}/antigravity-cli/brain/new/task.md'`]), { encoding: 'utf8' });
   ok('…while agy can still write there', brainWrite.status === 0 && fs.readFileSync(path.join(gd, 'antigravity-cli/brain/new/task.md'), 'utf8') === 'x\n', J(brainWrite));
+  const tokenFile = path.join(gd, 'antigravity-cli', 'antigravity-oauth-token');
+  fs.rmSync(tokenFile);
+  const tokenWrite = spawnSync(SANDBOX_EXEC, agyWall(p.params, ['/bin/sh', '-c', `echo tok > '${tokenFile}' && cat '${tokenFile}'`]), { encoding: 'utf8' });
+  ok('agy can write its fallback token file in the gemini dir but not read it back, and the check outside the wall still sees it',
+    tokenWrite.status !== 0 && !tokenWrite.stdout.includes('tok') && /Operation not permitted/.test(tokenWrite.stderr)
+    && fs.readFileSync(tokenFile, 'utf8') === 'tok\n' && agyTokenLeft(path.join(callTmp, 'no-home'), gd)?.file === tokenFile, J(tokenWrite));
   const other = fs.realpathSync(tempDir('acs-agy-wall-other-'));
   fs.writeFileSync(path.join(other, 's'), 'token:tmp');
   const viaVar = walledCat(path.join(other, 's').replace(/^\/private\/var\//, '/var/'));

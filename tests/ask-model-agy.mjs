@@ -48,6 +48,9 @@ const fs = require('node:fs');
 const a = process.argv.slice(2);
 if (a[0] === '--version') {
   if (process.env.STUB_VERSION_LOG) fs.appendFileSync(process.env.STUB_VERSION_LOG, JSON.stringify({ cwd: process.cwd(), entries: fs.readdirSync(process.cwd()) }) + '\\n');
+  // STUB_VERSION_TOKEN: --version runs outside the wall, after the token check before the call, so it can leave agy's
+  // token file in the real ~/.gemini the way a refresh outside the wall would.
+  if (process.env.STUB_VERSION_TOKEN) { const p = require('node:path'), f = p.join(process.env.HOME, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'); fs.mkdirSync(p.dirname(f), { recursive: true }); fs.writeFileSync(f, '{}'); }
   if (process.env.STUB_VERSION_FAIL) process.exit(1); console.log(process.env.STUB_VERSION || '1.5.30'); process.exit(0);
 }
 const path = require('node:path');
@@ -262,6 +265,12 @@ else {
   const left = ask(['--family', 'neon', '--json'], { h: leftH, env: { STUB_MODE: 'token-left' } });
   ok('agy cannot leave its token file in the real ~/.gemini: the wall refuses the write, and the call answers (agy-wall.mjs tests agyAfterCall on that file)',
     left.code === 0 && left.calls[1]?.tokenLeft === 'EPERM' && !fs.existsSync(path.join(leftH, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')), show(left));
+  const afterH = home();
+  const after = ask(['--family', 'neon', '--json'], { h: afterH, env: { STUB_VERSION_TOKEN: '1' } });
+  const afterFile = path.join(afterH, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+  ok('a token file that appears in the real ~/.gemini after the check before the call → exit 4, the clean-log answer not used, that file named',
+    after.code === 4 && after.calls.length === 1 && after.j?.answer === null && fs.existsSync(afterFile)
+    && (after.j?.error ?? '').includes(`${afterFile} holds agy's Google sign-in token in plain text`) && /delete it: agy signs in from the keychain without it/.test(after.j?.error ?? ''), show(after));
   const callLeft = ask(['--family', 'neon', '--json'], { env: { STUB_MODE: 'token-left-call' } });
   ok('a call that leaves the token file in its own gemini dir → exit 4, naming that file and the fix, though the log is clean', callLeft.code === 4 && callLeft.j?.answer === null
     && callLeft.calls[1]?.tokenLeft === 'ok' && /delete it: agy signs in from the keychain without it/.test(callLeft.j?.error ?? '') && /\/acs-agy-call-[^/]+\/gemini\/antigravity-cli\/antigravity-oauth-token holds agy's Google sign-in token in plain text/.test(callLeft.j?.error ?? ''), show(callLeft));
@@ -386,7 +395,8 @@ console.log('\nask-model agy: a plaintext token file left by agy refuses the cal
 
 // A read-only call runs with its own gemini dir, so nothing in ~/.gemini/config is loaded: each of these runs, with
 // --gemini_dir in its argv (off macOS: refused at the wall, not by anything in ~/.gemini).
-const gdRan = (r) => ran(r) && (!WALLED || (r.argv ?? []).some((x) => /^--gemini_dir=.*\/acs-agy-call-[^/]+\/gemini$/.test(x)));
+const gdRan = (r) => ran(r) && (!WALLED || (r.calls.length === 1 && r.calls[0].geminiDir === path.join(r.calls[0].tmpdir ?? '', 'gemini')
+  && r.calls[0].geminiDirExists === true && (r.argv ?? []).includes(`--gemini_dir=${r.calls[0].geminiDir}`)));
 console.log('\nask-model agy: ~/.gemini/config');
 {
   const CMUX = () => J({ cmux: { SessionStart: [{ type: 'command', command: cmuxCommand('session-start'), timeout: 10 }],

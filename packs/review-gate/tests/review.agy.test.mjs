@@ -50,6 +50,9 @@ const fs = require('node:fs'), path = require('node:path')
 const a = process.argv.slice(2)
 if (a[0] === '--version') {
   fs.writeFileSync(path.join(${J(ARGV)}, 'version-' + process.pid + '.json'), JSON.stringify({ cwd: process.cwd(), entries: fs.readdirSync(process.cwd()) }))
+  // STUB_VERSION_TOKEN: --version runs outside the wall, after the token check before the review, so it can leave agy's
+  // token file in the real ~/.gemini the way a refresh outside the wall would.
+  if (process.env.STUB_VERSION_TOKEN) { const f = path.join(process.env.HOME, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, '{}') }
   if (process.env.STUB_AGY_VERSION === 'fail') process.exit(1); console.log(process.env.STUB_AGY_VERSION || '1.5.30'); process.exit(0)
 }
 const gd = a.find((x) => x.startsWith('--gemini_dir='))?.slice('--gemini_dir='.length) ?? null
@@ -67,6 +70,8 @@ fs.writeFileSync(path.join(${J(ARGV)}, 'agy-' + process.pid + '.json'), JSON.str
   stdin: st.isCharacterDevice() ? 'chardev' : 'other', cmuxHooksOff: process.env.CMUX_ANTIGRAVITY_HOOKS_DISABLED ?? null,
   autoUpdateOff: process.env.AGY_CLI_DISABLE_AUTO_UPDATE ?? null, tmpdir: process.env.TMPDIR ?? null,
   tmpdirExists: !!process.env.TMPDIR && fs.existsSync(process.env.TMPDIR), geminiDir: gd, geminiDirExists: !!gd && fs.existsSync(gd), peek, writes, tokenLeft }))
+// sleep: hang well past an eval's --timeout, so the review is killed mid-call.
+if (mode === 'sleep') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000)
 if (mode !== 'no-log' && mode !== 'status-error-no-log') fs.appendFileSync(a[a.indexOf('--log-file') + 1], 'I1121 keyring.go:64] keyringAuth: loaded token\\n')
 if (mode === 'token-file') fs.appendFileSync(a[a.indexOf('--log-file') + 1], 'W1121 keyring.go] Using file-based token storage because a keyring timeout was recorded within the last 1h0m0s\\n')
 const model = a[a.indexOf('--model') + 1]
@@ -277,6 +282,17 @@ macTest('a review after which agy\'s token file exists in its gemini dir fails n
   assert.equal(logLines().filter((e) => e.type === 'review').length, 0)
 })
 
+macTest('a token file that appears in the real ~/.gemini after the check before the review fails it, naming that file, though the log is clean', () => {
+  const r = run([], { REVIEW_REVIEWER: 'neon', STUB_VERSION_TOKEN: '1' })
+  const file = join(HOME, '.gemini/antigravity-cli/antigravity-oauth-token')
+  assert.notEqual(r.status, 0, r.out)
+  assert.equal(calls('agy').length, 1, 'the review reached agy')
+  assert.equal(existsSync(file), true)
+  assert.ok(r.out.includes(`agy review failed: ${file} holds agy's Google sign-in token in plain text`), r.out)
+  assert.match(r.out, /delete it: agy signs in from the keychain without it/)
+  assert.equal(logLines().filter((e) => e.type === 'review').length, 0)
+})
+
 macTest('agy cannot leave its token file in the real ~/.gemini during a review: the wall refuses the write and the review stands', () => {
   const r = run([], { REVIEW_REVIEWER: 'neon', STUB_AGY: 'token-left' })
   assert.equal(r.status, 0, r.out)
@@ -400,7 +416,15 @@ test('a workspace customization agy would run, from the cwd up to the filesystem
 // below runs (off macOS it is refused at the wall, not by ~/.gemini), with --gemini_dir in its argv.
 function ranOwnDir(r, what) {
   reached(r, what)
-  if (WALLED) assert.ok(calls('agy').every((c) => c.argv.some((x) => /^--gemini_dir=.*\/acs-agy-call-[^/]+\/gemini$/.test(x))), `${what}: --gemini_dir in argv`)
+  if (WALLED) {
+    const made = calls('agy')
+    assert.ok(made.length >= 1, `${what}: agy ran`)
+    for (const c of made) {
+      assert.equal(c.geminiDir, join(c.tmpdir, 'gemini'), `${what}: its gemini dir is in the call's temp folder`)
+      assert.equal(c.geminiDirExists, true, `${what}: the gemini dir existed during the call`)
+      assert.ok(c.argv.includes(`--gemini_dir=${c.geminiDir}`), `${what}: --gemini_dir in argv`)
+    }
+  }
   assert.doesNotMatch(r.out, /agy review refused: .*(plugins|mcp_config|hooks\.json)/, what)
   for (const f of readdirSync(ARGV)) rmSync(join(ARGV, f))
 }
@@ -499,6 +523,29 @@ macTest('agy denials inside eval cases and slices reach the parent\'s stderr, an
   const s = run(['--slices', 'a.js'], { REVIEW_REVIEWER: 'neon', STUB_AGY: 'subagent', STUB_SUB: 'write' })
   assert.equal(s.status, 0, s.out)
   assert.equal(s.stderr.split('\n').filter((l) => l.startsWith('slice 1/1: ⚠ agy review: denied (subagent perm-test-subagent)')).length, 2, s.stderr)
+})
+
+macTest('an eval case review killed at its timeout mid-call leaves no agy call folder behind', () => {
+  const callDirs = () => {
+    const found = []
+    const walk = (d, depth) => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        if (!e.isDirectory()) continue
+        if (/^(acs-agy-call-|agy-tmp-)/.test(e.name)) found.push(join(d, e.name))
+        else if (depth < 3) walk(join(d, e.name), depth + 1)
+      }
+    }
+    walk(ROOT, 0)
+    return found.sort()
+  }
+  const before = callDirs()
+  const cases = join(dirname(SCRIPT), 'eval', 'examples')
+  const started = Date.now()
+  const e = run(['--eval', '--family', 'neon', '--cases', cases, '--timeout', '2s', '--yes'], { STUB_AGY: 'sleep' })
+  assert.ok(Date.now() - started < 25000, `timed out promptly: ${e.out}`)
+  assert.match(e.out, /timed out after 2s/)
+  assert.ok(calls('agy').length >= 1, `agy was running when the timeout hit: ${e.out}`)
+  assert.deepEqual(callDirs(), before, 'no acs-agy-call- or agy-tmp- folder left under the temp folder')
 })
 
 macTest('in an eval, a subagent the wall stopped is passed on as a note, not counted as a denied call or an error', () => {
