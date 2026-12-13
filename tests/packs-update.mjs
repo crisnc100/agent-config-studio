@@ -77,8 +77,10 @@ console.log('\nAntigravity skill update');
   const rel = 'handoff/SKILL.md';
   const skill = path.join(sb.home, '.gemini/config/skills', rel);
   const source = path.join(pkg.dest, 'packs/handoff/skills/claude', rel);
+  fs.chmodSync(source, 0o750);
   const i = pkg.run(['install', 'handoff', '--harness', 'agy', '--yes']);
   ok('setup: installs the agy skill from the Claude variant', i.code === 0 && sb.read(skill) === sb.read(source), i.out);
+  ok('install preserves the source mode of the agy SKILL.md', (fs.statSync(skill).mode & 0o777) === 0o750);
   fs.appendFileSync(source, '\nNew Antigravity skill content.\n');
   const st = pkg.json(['status', '--no-trust-check']);
   ok('status detects a changed Claude source for an installed agy skill', st.code === 0
@@ -88,6 +90,7 @@ console.log('\nAntigravity skill update');
     && p.data?.preview.some((r) => r.path === skill && r.action === 'replace'), p.out);
   const u = pkg.run(['update', 'handoff', '--yes']);
   ok('update writes the new Claude bytes to the agy destination', u.code === 0 && sb.read(skill) === sb.read(source), u.out);
+  ok('update preserves the source mode of the agy SKILL.md', (fs.statSync(skill).mode & 0o777) === 0o750);
   const current = pkg.json(['status', '--no-trust-check']);
   ok('status reports the updated agy copy as installed', current.code === 0
     && STATUS(current, 'handoff', 'handoff').statuses.join() === 'installed', current.out);

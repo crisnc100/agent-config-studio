@@ -21,6 +21,7 @@ Scores are **likelihood × impact**, each on a 1–10 scale, as recorded when th
 
 | Limit | How it could happen | Likelihood × impact | Fix idea |
 |---|---|---|---|
+| `/flag` labels reports from Antigravity (`agy`) as `claude` and finds no session transcript. | Filing a report with `/flag` from Antigravity. | unscored | Detect Antigravity and look up its session transcripts. |
 | When `model-id` is missing or fails, a role lookup stops with "model-id failed: run acs install-model-id". A single model lookup instead passes `MODEL-ID-UNRESOLVED-<family>`, so the step only stops when the agent CLI rejects that name. An effort lookup (`model-id --flavor … \| jq`) comes back empty, and the command then leaves the effort flag out, so the CLI uses its own default effort. | Running a pack skill in a shell where `model-id` isn't on PATH (for example, one that never read your shell profile). | unscored | Stop on a failed single-model or effort lookup too, before any CLI runs. |
 
 ## The Packs card in the studio

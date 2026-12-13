@@ -11,6 +11,7 @@ import path from 'node:path';
 import { snapshotRealHomes, assertRealHomesUnchanged } from './real-home.mjs';
 import { ROOT, sandbox, tests } from './fixtures/packs-sandbox.mjs';
 import { explainOf, loadCatalog, validatePack } from '../lib/packs.js';
+import { hashSnap, snapshot } from '../lib/packs-files.js';
 
 const realBefore = snapshotRealHomes();
 const { ok, done } = tests();
@@ -86,6 +87,63 @@ console.log('\nC3 nothing personal ships, or gets installed');
   const swept = installed.filter((f) => !f.endsWith('/hooks/node-path') && fs.existsSync(f) && !fs.lstatSync(f).isSymbolicLink());
   const bad = swept.flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').map((l, i) => (C3.test(l) ? `${f}:${i + 1}` : null)).filter(Boolean));
   ok(`C3 the sweep finds nothing in the ${swept.length} files every pack installed`, swept.length > 30 && bad.length === 0, bad.join(' '));
+}
+
+console.log('\nAntigravity pack skills');
+{
+  const sb = box('agy-catalog', { clis: ['agy'] });
+  const skillRoot = path.join(sb.home, '.gemini/config/skills');
+  const packsWithHelpers = ['flag', 'pr', 'advisor', 'build'];
+  sb.roles({ roles: Object.fromEntries(['advisor', 'builder', 'judge', 'reviewer'].map((role) => [role, { use: ['neon'] }])) });
+  for (const pack of catalog) {
+    for (const part of pack.parts.filter((p) => p.kind === 'skill' && p.harnesses.includes('agy'))) {
+      const install = sb.packs(['install', pack.id, '--part', part.id, '--harness', 'agy', '--yes', '--with-deps']);
+      ok(`${pack.id}/${part.id} installs for agy`, install.code === 0, install.out);
+      if (install.code !== 0) continue;
+      const { files } = sb.state().packs[pack.id].parts[part.id];
+      const prefix = `packs/${pack.id}/skills/claude/`;
+      for (const source of part.files.filter((file) => file.startsWith(prefix))) {
+        const dest = path.join(skillRoot, source.slice(prefix.length));
+        const installed = sb.read(dest);
+        ok(`${source} installs without a Claude skills path`, Object.hasOwn(files, dest)
+          && installed !== null && !/\.claude\/skills/i.test(installed), installed?.match(/^.*\.claude\/skills.*$/im)?.[0]);
+      }
+      if (packsWithHelpers.includes(pack.id)) {
+        const skill = sb.read(path.join(skillRoot, part.id, 'SKILL.md')) ?? '';
+        const helpers = [...skill.matchAll(/\$HOME\/\.gemini\/config\/skills\/([^"\s]+)/g)]
+          .map(([, rel]) => path.join(skillRoot, rel));
+        ok(`${part.id} names its recorded agy helpers`, helpers.length > 0
+          && helpers.every((helper) => Object.hasOwn(files, helper) && fs.existsSync(helper)), helpers.join(', '));
+      }
+    }
+  }
+  ok('packs install on an agy-only home', !fs.existsSync(path.join(sb.home, '.claude')));
+  const status = sb.json(['status', '--no-trust-check']);
+  for (const id of packsWithHelpers) {
+    const part = status.data?.packs.find((p) => p.id === id)?.parts.find((p) => p.id === id);
+    ok(`${id} reports installed immediately`, status.code === 0 && part?.statuses.join() === 'installed', part ? JSON.stringify(part) : status.out);
+  }
+
+  const flag = path.join(skillRoot, 'flag/SKILL.md');
+  const installed = sb.read(flag);
+  fs.copyFileSync(path.join(ROOT, 'packs/flag/skills/claude/flag/SKILL.md'), flag);
+  const raw = sb.read(flag);
+  const state = sb.state();
+  state.packs.flag.parts.flag.files[flag].hash = hashSnap(snapshot(flag));
+  fs.writeFileSync(path.join(sb.home, '.agent-config-studio/packs/state.json'), JSON.stringify(state));
+  const update = sb.json(['update', 'flag', '--yes']);
+  ok('update replaces the recorded raw agy skill', update.code === 0
+    && update.data?.preview.some((row) => row.path === flag && row.action === 'replace')
+    && sb.read(flag) === installed && installed !== raw
+    && sb.state().packs.flag.parts.flag.files[flag].hash === hashSnap(snapshot(flag)), update.out);
+  const second = sb.packs(['update', 'flag', '--yes']);
+  ok('second update is a no-op', second.code === 0 && second.stdout.includes('Nothing to change.'), second.out);
+  for (const id of packsWithHelpers) {
+    const { files } = sb.state().packs[id].parts[id];
+    const uninstall = sb.packs(['uninstall', id, '--yes']);
+    ok(`${id} uninstall removes the recorded agy files`, uninstall.code === 0
+      && Object.keys(files).every((file) => !fs.existsSync(file)) && !sb.state().packs[id], uninstall.out);
+  }
 }
 
 console.log('\nC15 the npm package');
