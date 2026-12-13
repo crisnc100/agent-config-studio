@@ -260,9 +260,11 @@ const AGY_ENV = { CMUX_ANTIGRAVITY_HOOKS_DISABLED: '1', AGY_CLI_DISABLE_AUTO_UPD
 // folder that holds user data (/Users, /Volumes, the temp folders, HOME), then allowed back for: the folder under
 // review (ROOT), the call's own temp folder (which holds its gemini dir, AGY_GEMINI_DIR) and log, and the agy
 // executable. The gemini dir's brain/ stays unreadable: agy hands a subagent its instructions through it, so a
-// subagent started inside the wall does nothing (as when brain/ was ~/.gemini's). The login keychain's file is allowed
-// back because securityd lets a sandboxed process use the keychain only when it may read that file; its secrets are encrypted, but which
-// services and accounts it holds is in clear text. Saving a refreshed token (agy runs /usr/bin/security) also reads
+// subagent started inside the wall does nothing (as when brain/ was ~/.gemini's). So does the plaintext token file
+// agy falls back to there (antigravity-oauth-token): agy only writes it, and the model must not read it by absolute
+// path before agyAfterCall fails the call. The login keychain's file is allowed back because securityd lets a
+// sandboxed process use the keychain only when it may read that file; its secrets are encrypted, but which services
+// and accounts it holds is in clear text. Saving a refreshed token (agy runs /usr/bin/security) also reads
 // the keychain's empty lock file (.fl and eight hex digits) and the login.keychain-db.sb-* copy it writes before
 // renaming it into place; refused either, the save fails (exit 161) and agy keeps the token in a plain file instead.
 // The sandbox's regex has no {n} counts, hence the eight classes.
@@ -283,6 +285,7 @@ const AGY_WALL = [
   '  (regex (string-append "^" (regex-quote (param "HOME")) "/Library/Keychains/login\\\\.keychain-db\\\\.sb-[0-9a-f]+-[A-Za-z0-9]+$"))',
   '  (literal (string-append (param "USER_TMP") "/xcrun_db")))',
   '(deny file-read-data (subpath (string-append (param "CALL_TMP") "/gemini/antigravity-cli/brain")))',
+  '(deny file-read-data (literal (string-append (param "CALL_TMP") "/gemini/antigravity-cli/antigravity-oauth-token")))',
   '(deny file-read-data file-write* (subpath (string-append (param "HOME") "/.gemini")))',
 ].join('\n');
 const SANDBOX_EXEC = '/usr/bin/sandbox-exec';

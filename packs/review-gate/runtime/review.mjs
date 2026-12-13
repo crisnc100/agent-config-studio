@@ -2543,7 +2543,7 @@ const AGY_PRINT_TIMEOUT = '3600s'
 const AGY_ENV = { CMUX_ANTIGRAVITY_HOOKS_DISABLED: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }
 // The macOS sandbox every agy review runs in: file contents are refused under /Users, /Volumes, the temp folders and
 // HOME, then allowed back for the reviewed tree, the call's temp folder (its gemini dir included, but not that dir's
-// brain/) and log, and the agy executable; the real ~/.gemini is refused, reads and writes, over everything else.
+// brain/ or fallback token file) and log, and the agy executable; the real ~/.gemini is refused, reads and writes, over everything else.
 // ask-model's AGY_WALL has the reasons for each line; tests/agy-wall.mjs keeps the two identical.
 const AGY_WALL = [
   '(version 1)',
@@ -2556,6 +2556,7 @@ const AGY_WALL = [
   '  (regex (string-append "^" (regex-quote (param "HOME")) "/Library/Keychains/login\\\\.keychain-db\\\\.sb-[0-9a-f]+-[A-Za-z0-9]+$"))',
   '  (literal (string-append (param "USER_TMP") "/xcrun_db")))',
   '(deny file-read-data (subpath (string-append (param "CALL_TMP") "/gemini/antigravity-cli/brain")))',
+  '(deny file-read-data (literal (string-append (param "CALL_TMP") "/gemini/antigravity-cli/antigravity-oauth-token")))',
   '(deny file-read-data file-write* (subpath (string-append (param "HOME") "/.gemini")))',
 ].join('\n')
 const SANDBOX_EXEC = '/usr/bin/sandbox-exec'
@@ -2777,8 +2778,10 @@ function runAgy(m, prompt, schema) {
   const dir = join(homedir(), '.agent-config-studio', 'logs', 'agy')
   mkdirSync(dir, { recursive: true })
   const logFile = join(dir, `review-${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}-${randomBytes(3).toString('hex')}.log`)
-  // agy's TMPDIR for the call: the temp folders it would otherwise share are walled off.
-  const callTmp = mkdtempSync(join(tmpdir(), 'acs-agy-call-'))
+  // agy's TMPDIR for the call: the temp folders it would otherwise share are walled off. An eval case review makes it
+  // in a folder its parent owns (REVIEW_EVAL_AGY_TMP): the parent SIGKILLs a review at its timeout, which skips the
+  // finally below, and removes that folder itself.
+  const callTmp = mkdtempSync(join(EVAL_MODE && process.env.REVIEW_EVAL_AGY_TMP ? process.env.REVIEW_EVAL_AGY_TMP : tmpdir(), 'acs-agy-call-'))
   try {
     const walled = agyWallParams({ root: read.root, callTmp, logFile, bin })
     if (walled.error) throw new Error(`agy review refused: ${walled.error}`)
@@ -5121,6 +5124,9 @@ function evalModeChecks() {
     stop(`Eval mode (REVIEW_EVAL) needs REVIEW_EVAL_ROOT, the eval run's review-eval- folder in ${tmpdir()}; got ${JSON.stringify(rootValue)}.\n` +
       '  Fix: run review.mjs --eval, which sets it.')
   if (!within(logDir, root)) stop(`REVIEW_EVAL_LOG_DIR (${dir}) is outside the eval run's temp folder ${root}.`)
+  const agyTmp = String(process.env.REVIEW_EVAL_AGY_TMP ?? '')
+  if (agyTmp && (!isAbsolute(agyTmp) || !within(realish(agyTmp), root) || !isFolderPath(agyTmp)))
+    stop(`REVIEW_EVAL_AGY_TMP (${agyTmp}) is not a folder inside the eval run's temp folder ${root}.`)
   const gitVars = GIT_LOCATION_VARS.filter((k) => process.env[k] != null)
   if (gitVars.length) stop(`Eval mode (REVIEW_EVAL) refuses ${gitVars.join(', ')}: git must find the case repo from the working directory alone.`)
   evalOwnRepo(root)
@@ -5329,13 +5335,22 @@ function evalRepo(c, dir) {
   return repo
 }
 const EVAL_CHILDREN = new Set()
+// Each live case review's folder for its agy calls (REVIEW_EVAL_AGY_TMP), removed by this process once the review is
+// gone: a review killed at its timeout or by a stop never runs its own cleanup, and an agy call's folder holds its
+// conversation state and, if agy fell back to it, a plaintext token.
+const EVAL_AGY_TMPS = new Map()
+const removeEvalAgyTmp = (child) => { const dir = EVAL_AGY_TMPS.get(child); if (dir) rmSync(dir, { recursive: true, force: true }); EVAL_AGY_TMPS.delete(child) }
 // One case review: a child review.mjs in the case's repo, in eval mode, with nothing of this run's REVIEW_* settings.
 function evalChild(m, c, repo, logDir, root, timeoutMs) {
-  const env = { ...evalEnv(), REVIEW_EVAL: '1', REVIEW_EVAL_ROOT: root, REVIEW_EVAL_LOG_DIR: logDir, REVIEW_BASE: 'main', REVIEW_REVIEWER: m.family, REVIEW_PATHS: '', REVIEW_WATCH_CHILD: '1' }
+  const agyTmp = mkdtempSync(join(root, 'agy-tmp-'))
+  const env = { ...evalEnv(), REVIEW_EVAL: '1', REVIEW_EVAL_ROOT: root, REVIEW_EVAL_LOG_DIR: logDir, REVIEW_EVAL_AGY_TMP: agyTmp, REVIEW_BASE: 'main', REVIEW_REVIEWER: m.family, REVIEW_PATHS: '', REVIEW_WATCH_CHILD: '1' }
   return new Promise((done) => {
     let out = '', err = '', timedOut = false
-    const child = spawnFile(process.execPath, [COPY_PATH, c.intent], { cwd: repo, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    let child
+    try { child = spawnFile(process.execPath, [COPY_PATH, c.intent], { cwd: repo, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] }) }
+    catch (e) { rmSync(agyTmp, { recursive: true, force: true }); throw e }
     EVAL_CHILDREN.add(child)
+    EVAL_AGY_TMPS.set(child, agyTmp)
     const kill = () => { try { process.kill(-child.pid, 'SIGKILL') } catch { /* gone */ } }
     const timer = setTimeout(() => { timedOut = true; kill() }, timeoutMs)
     child.stdout.on('data', (d) => { out += d })
@@ -5345,6 +5360,7 @@ function evalChild(m, c, repo, logDir, root, timeoutMs) {
       clearTimeout(timer)
       EVAL_CHILDREN.delete(child)
       kill() // anything the review left running in its group
+      removeEvalAgyTmp(child)
       done({ code, signal, out, err, timedOut })
     })
   })
@@ -5543,7 +5559,10 @@ async function runEval() {
   const resumeHint = `re-run the same command ${hasFlag('--fresh') ? 'without --fresh ' : ''}to resume`
   // The case reviews run detached, in groups of their own: whatever ends this process (a signal, a thrown write
   // error, a normal exit) takes every live group with it, so none keeps spending quota with nobody to save its result.
-  const killChildren = () => { for (const child of EVAL_CHILDREN) try { process.kill(-child.pid, 'SIGKILL') } catch { /* gone */ } }
+  const killChildren = () => {
+    for (const child of EVAL_CHILDREN) try { process.kill(-child.pid, 'SIGKILL') } catch { /* gone */ }
+    for (const child of [...EVAL_AGY_TMPS.keys()]) removeEvalAgyTmp(child)
+  }
   process.once('exit', killChildren)
   const stopChildren = () => {
     killChildren()
