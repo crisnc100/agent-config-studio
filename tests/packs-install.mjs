@@ -521,6 +521,22 @@ console.log('\nreview-gate instructions: harness limitBytes (agy 24,000-byte lim
   const linkedOk = linked.packs(['install', 'review-gate', '--part', 'instructions', '--harness', 'codex', '--yes']);
   ok('when linked to GEMINI.md, installing for codex at exactly 24,000 bytes succeeds',
     linkedOk.code === 0 && fs.statSync(linkedGemini).size === 24_000, linkedOk.out);
+
+  // GEMINI.md -> ~/.codex/agents.md while the file on disk is AGENTS.md: the same file in another case.
+  const cased = box('agy-link-case', { clis: ['codex', 'agy'], dirs: ['codex', 'agy'] });
+  const casedCodex = path.join(cased.env.CODEX_HOME, 'AGENTS.md');
+  const casedGemini = path.join(cased.home, '.gemini', 'GEMINI.md');
+  fs.writeFileSync(casedCodex, overPrefix);
+  if (!fs.existsSync(path.join(cased.env.CODEX_HOME, 'agents.md'))) {
+    console.log('  skip a link whose target differs only in case: this disk is case-sensitive');
+  } else {
+    fs.symlinkSync(path.join(cased.env.CODEX_HOME, 'agents.md'), casedGemini);
+    const casedBefore = tree(cased.home);
+    const casedYes = cased.packs(['install', 'review-gate', '--part', 'instructions', '--harness', 'codex', '--yes']);
+    ok('when GEMINI.md links to ~/.codex/agents.md (file named AGENTS.md), installing for codex over 24,000 bytes is refused',
+      casedYes.code === 1 && casedYes.out.includes('24001') && casedYes.out.includes('24000')
+        && changed(casedBefore, tree(cased.home)).length === 0, `${casedYes.out}\n${changed(casedBefore, tree(cased.home)).join(' ')}`);
+  }
 }
 
 for (const b of boxes) b.cleanup();

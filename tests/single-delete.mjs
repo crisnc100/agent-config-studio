@@ -106,6 +106,25 @@ async function refused(name, target) {
 await refused('POST /api/delete on ~/.gemini', gemini);
 await refused('POST /api/delete on ~/.gemini (tilde spelling)', '~/.gemini');
 await refused('POST /api/delete on ~/.gemini/config (with mcp_config.json)', geminiConfig);
+// The ~/.gemini allow list: config/ holding any entry but skills.json is refused,
+// and a link named like a private file is judged by its name, not skipped.
+{
+  const mcp = path.join(geminiConfig, 'mcp_config.json');
+  const parked = path.join(home, 'parked-mcp.json');
+  fs.renameSync(mcp, parked);
+  fs.renameSync(path.join(geminiConfig, 'skills.json'), path.join(home, 'parked-skills.json'));
+  put(path.join(geminiConfig, 'config.json'), '{"x":1}\n');
+  await refused('POST /api/delete on ~/.gemini/config holding only config.json', geminiConfig);
+  ok('…config.json is still there', fs.readFileSync(path.join(geminiConfig, 'config.json'), 'utf8') === '{"x":1}\n');
+  fs.rmSync(path.join(geminiConfig, 'config.json'));
+  fs.renameSync(path.join(home, 'parked-skills.json'), path.join(geminiConfig, 'skills.json'));
+
+  fs.symlinkSync(parked, mcp);
+  await refused('POST /api/delete on ~/.gemini/config holding skills.json and a symlinked mcp_config.json', geminiConfig);
+  ok('…the link and its target are still there', fs.lstatSync(mcp).isSymbolicLink() && fs.existsSync(parked));
+  fs.rmSync(mcp);
+  fs.renameSync(parked, mcp);
+}
 await refused('POST /api/delete on ~/.codex (holding auth.json)', codex);
 await refused('POST /api/delete on edit root ~/code/work', work);
 await refused('POST /api/delete on ~/.claude/plugins', path.join(claude, 'plugins'));

@@ -161,6 +161,8 @@ tests/models-agy.mjs                                  ci:offline
 tests/models-families.mjs                             ci:offline
 tests/memory.mjs                                      ci:offline
 tests/context-map.mjs                                 ci:offline
+# Inside ~/.gemini only GEMINI.md and config/skills.json open, by every spelling of the folder.
+tests/gemini-allow.mjs                                ci:offline
 # Multi-select delete: the batch route (temp HOME), and Memory's trash-fact over several ids.
 tests/single-delete.mjs                               ci:offline
 tests/batch-delete.mjs                                ci:offline
