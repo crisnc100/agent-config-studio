@@ -1,0 +1,11 @@
+{
+  "f1": {"status": "fixed", "response": "real"},
+  "f2": {"status": "fixed", "response": "real"},
+  "f3": {"status": "fixed", "response": "real"},
+  "f4": {"status": "fixed", "response": "real"},
+  "f5": {"status": "fixed", "response": "real"},
+  "x1": {"status": "deferred", "reason": "Needs a dangling link whose parent folder differs only in letter case, plus a first write over 24,000 bytes; the case-different file name is fixed and tested. Fold into the Codex allow-list PR, which reworks how paths under a CLI home are matched."},
+  "x2": {"status": "deferred", "reason": "Needs one batch delete naming both a real folder and a linked ~/.gemini folder pointing at it, in that order, sent by hand to the local API; the UI never builds that batch. Fix with the Codex allow-list PR, which touches the same delete checks."},
+  "x3": {"status": "deferred", "reason": "Needs two chained folder links into ~/.gemini and a hand-written request; direct and single-link requests are refused and tested. Fix with the Codex allow-list PR, which keeps every requested spelling through traversal."},
+  "x4": {"status": "deferred", "reason": "Needs ~/.claude/settings.json to be a link into ~/.gemini; the read only collects enabled plugin names and shows nothing from the file. Fix with the Codex allow-list PR by resolving the settings path through resolveSafe."}
+}
