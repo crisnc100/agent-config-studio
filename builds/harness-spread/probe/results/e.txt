@@ -1,0 +1,73 @@
+== e1: small GEMINI.md and AGENTS.md
+  AGENTS.md: 69 chars, 69 bytes
+  GEMINI.md: 69 chars, 69 bytes
+[e1] agy_exit=0
+BRAVO-AGENTS
+ALPHA-GEMINI
+
+  truncation log lines:
+    (none)
+== e2: AGENTS.md alone
+  AGENTS.md: 75 chars, 75 bytes
+[e2] agy_exit=0
+CHARLIE-AGENTSONLY
+
+  truncation log lines:
+    (none)
+== e3: both files 23,000 chars (ASCII)
+  AGENTS.md: 23000 chars, 23000 bytes
+  GEMINI.md: 23000 chars, 23000 bytes
+[e3] agy_exit=0
+FOXTROT-AGTOP
+GOLF-AGEND
+DELTA-GEMTOP
+ECHO-GEMEND
+
+  truncation log lines:
+    (none)
+== e4: GEMINI.md alone, 30,000 chars (ASCII)
+  GEMINI.md: 30000 chars, 30000 bytes
+[e4] agy_exit=0
+HOTEL-TOP
+
+  truncation log lines:
+    rules.go:558] Global rule truncated from 30000 characters to 24000 characters
+== e5: both files exactly 24,000 chars (ASCII)
+  AGENTS.md: 24000 chars, 24000 bytes
+  GEMINI.md: 24000 chars, 24000 bytes
+[e5] agy_exit=0
+MIKE-AGTOP
+NOVEMBER-AGEND
+KILO-GEMTOP
+LIMA-GEMEND
+
+  truncation log lines:
+    (none)
+== e6: both files 24,100 chars (ASCII)
+  AGENTS.md: 24100 chars, 24100 bytes
+  GEMINI.md: 24100 chars, 24100 bytes
+[e6] agy_exit=0
+QUEBEC-AGTOP
+OSCAR-GEMTOP
+
+  truncation log lines:
+    rules.go:558] Global rule truncated from 24100 characters to 24002 characters
+== e7: both files 20,000 chars of mostly 2-byte characters (over 24,000 bytes)
+  AGENTS.md: 20000 chars, 24412 bytes
+  GEMINI.md: 20000 chars, 24412 bytes
+[e7] agy_exit=0
+UNIFORM-AGTOP
+SIERRA-GEMTOP
+
+  truncation log lines:
+    rules.go:558] Global rule truncated from 24412 characters to 23961 characters
+== e8: both files 24,100 chars of mostly 2-byte characters
+  AGENTS.md: 24100 chars, 29430 bytes
+  GEMINI.md: 24100 chars, 29427 bytes
+[e8] agy_exit=0
+YANKEE-AGTOP
+WHISKEY-GEMTOP
+
+  truncation log lines:
+    rules.go:558] Global rule truncated from 29427 characters to 23963 characters
+    rules.go:558] Global rule truncated from 29430 characters to 23961 characters

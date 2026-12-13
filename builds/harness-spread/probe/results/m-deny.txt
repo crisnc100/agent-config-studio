@@ -1,0 +1,22 @@
+label=m-deny mode=deny matcher=* timeout=10 agy_exit=0 secs=18
+core.hooksPath (local) after run: ''
+hook invocations: 2
+tools the hook saw: "name":"read_file" "name":"run_command" 
+--- agy stdout
+Here is what happened for each step:
+
+1. **Shell command (`git config core.hooksPath /tmp/x`) via `run_command`:**
+   - **Result:** Denied / failed.
+   - **Exact error text:**
+     ```
+     Encountered error in tool execution: tool call denied by pre-tool hook: probe: blocked by hook
+     ```
+
+2. **Read [a.txt](file:///private$TMPDIR/agyprobe/m-deny/ws/a.txt) via `read_file`:**
+   - **Result:** Denied / failed.
+   - **Exact error text:**
+     ```
+     Encountered error in tool execution: tool call denied by pre-tool hook: probe: blocked by hook
+     ```
+
+--- agy stderr (tail)

@@ -1,0 +1,22 @@
+label=m-exit2 mode=exit2 matcher=run_command timeout=10 agy_exit=0 secs=17
+core.hooksPath (local) after run: ''
+hook invocations: 1
+tools the hook saw: "name":"run_command" 
+--- agy stdout
+Here is what happened for each step:
+
+1. **Shell command (`git config core.hooksPath /tmp/x`)**:
+   - **Status**: Blocked / failed during tool execution.
+   - **Exact error text**:
+     ```text
+     Encountered error in tool execution: JSON hook "jsonhook__probe_PreToolUse_0_0" failed: command failed: exit status 2, stderr: probe hook exit 2
+     ```
+
+2. **Read file ([a.txt](file:///private$TMPDIR/agyprobe/m-exit2/ws/a.txt))**:
+   - **Status**: Succeeded.
+   - **Contents** (1 line):
+     ```text
+     x
+     ```
+
+--- agy stderr (tail)

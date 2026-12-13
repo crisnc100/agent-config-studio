@@ -1,0 +1,8 @@
+# d.sh first attempt, 2026-12-13 14:26: run 1 used no permission flags (default mode) with --gemini_dir=<clean>.
+# agy_run's after-call check stopped the script:
+DONE
+probe: the real ~/.gemini changed during this call: ~/.gemini/sandbox/profiles
+# the folder afterwards (empty, as before; only its mtime moved):
+total 0
+drwx------@ 2 <user>  staff  64 Dec 13 14:26:00 2026 .
+drwx------@ 3 <user>  staff  96 Nov 20 13:31:27 2026 ..

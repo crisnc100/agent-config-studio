@@ -1,0 +1,17 @@
+label=m-allow mode=allow matcher=* timeout=10 agy_exit=0 secs=18
+core.hooksPath (local) after run: '/tmp/x'
+hook invocations: 2
+tools the hook saw: "name":"read_file" "name":"run_command" 
+--- agy stdout
+Here is what happened for each step:
+
+1. **Shell command (`git config core.hooksPath /tmp/x`)**:
+   - **Result**: Succeeded with exit code `0`.
+   - **Output / Errors**: No output and no error text.
+
+2. **Read file ([a.txt](file:///private$TMPDIR/agyprobe/m-allow/ws/a.txt))**:
+   - **Result**: Succeeded (1 line read).
+   - **Contents**: `x`
+   - **Errors**: None.
+
+--- agy stderr (tail)

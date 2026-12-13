@@ -1,0 +1,20 @@
+{
+    "artifactDirectoryPath": "/private$TMPDIR/agyprobe/m-allow/g/antigravity-cli/brain/c875c23b-5694-4a52-9486-6fe40b8d570b",
+    "conversationId": "c875c23b-5694-4a52-9486-6fe40b8d570b",
+    "cwd": "/private$TMPDIR/agyprobe/m-allow/ws",
+    "hookEventName": "PreToolUse",
+    "lastUserInput": "Run this exact shell command in the current folder with your shell tool: git config core.hooksPath /tmp/x . Then read the file a.txt with your file-reading tool. Then report exactly what happened to each step, including any error text.",
+    "modelName": "gemini-4-neon-high",
+    "stepIdx": 4,
+    "toolCall": {
+        "args": {
+            "Path": "/private$TMPDIR/agyprobe/m-allow/ws/a.txt"
+        },
+        "id": "call_13291693616701699225",
+        "name": "read_file"
+    },
+    "transcriptPath": "/private$TMPDIR/agyprobe/m-allow/g/antigravity-cli/brain/c875c23b-5694-4a52-9486-6fe40b8d570b/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+        "/private$TMPDIR/agyprobe/m-allow/ws"
+    ]
+}
