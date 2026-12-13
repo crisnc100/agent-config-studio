@@ -1,0 +1,6 @@
+{
+  "f1": {"status": "fixed", "response": "real"},
+  "f2": {"status": "fixed", "response": "real"},
+  "x1": {"status": "deferred", "reason": "Needs a symlink whose target differs from the real file only in letter case, on a case-insensitive disk, plus a pack write over 24,000 bytes. The matching-case link is fixed and tested; comparing by file identity belongs with PR 2, which touches the same pack paths.", "fix": "Compare native realpaths or dev:ino for the destination and each harness file, with a case-insensitive regression test for install and update."},
+  "x2": {"status": "deferred", "reason": "Only reachable by a hand-written POST /api/delete naming ~/.gemini/config while mcp_config.json is itself a symlink; no shipped UI path selects that folder, and the move goes to the ACS trash, which restores it.", "fix": "In walkFiles, check every entry name against isDenied before filtering by type, without following symlinked folders; add a single-delete test with a symlinked mcp_config.json."}
+}
