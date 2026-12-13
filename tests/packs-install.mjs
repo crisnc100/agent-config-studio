@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { snapshotRealHomes, assertRealHomesUnchanged } from './real-home.mjs';
 import { PACKS, ROOT, changed, reviewRepo, sandbox, tests, track, tree } from './fixtures/packs-sandbox.mjs';
+import { renderBlock } from '../lib/packs-files.js';
 
 const realBefore = snapshotRealHomes();
 const { ok, done } = tests();
@@ -407,6 +408,76 @@ console.log('\nreview-gate instructions for agy (~/.gemini/GEMINI.md)');
     ro.code === 0 && fs.existsSync(path.join(other.home, '.claude', 'CLAUDE.md'))
       && fs.existsSync(path.join(other.env.CODEX_HOME, 'AGENTS.md'))
       && !fs.existsSync(path.join(other.home, '.gemini')), ro.out);
+}
+
+console.log('\nreview-gate instructions: harness limitBytes (agy 24,000-byte limit)');
+{
+  const body = fs.readFileSync(path.join(ROOT, 'packs', 'review-gate', 'instructions', 'review-gate.md'), 'utf8');
+  const addedBytes = 1 + Buffer.byteLength(renderBlock('review-gate/instructions', body), 'utf8');
+  const exactPrefix = `${'x'.repeat(24_000 - addedBytes - 1)}\n`;
+  const overPrefix = `${'x'.repeat(24_000 - addedBytes)}\n`;
+  // 'é' is 2 UTF-8 bytes and 1 JS code unit: string length stays 24,000 while UTF-8 byte length is 24,001.
+  const utf8OverPrefix = `é${'x'.repeat(24_000 - addedBytes - 2)}\n`;
+
+  const sb = box('agy-limit', { clis: ['claude', 'agy'], dirs: ['claude', 'agy'] });
+  const geminiMd = path.join(sb.home, '.gemini', 'GEMINI.md');
+  const claudeMd = path.join(sb.home, '.claude', 'CLAUDE.md');
+  fs.writeFileSync(claudeMd, '# Claude\n');
+  fs.writeFileSync(geminiMd, overPrefix);
+
+  const before = tree(sb.home);
+  const dry = sb.json(['install', 'review-gate', '--part', 'instructions', '--dry-run']);
+  ok('agy install over 24,000 bytes (24,001) is refused in the plan, naming both numbers',
+    dry.code === 1 && dry.data?.refusals?.some((r) => r.includes('~/.gemini/GEMINI.md') && r.includes('24001') && r.includes('24000')), dry.out);
+  const res = sb.packs(['install', 'review-gate', '--part', 'instructions', '--yes']);
+  ok('…and install --yes refuses before writing anything (CLAUDE.md, GEMINI.md and state unchanged)',
+    res.code === 1 && res.out.includes('24001') && res.out.includes('24000') && changed(before, tree(sb.home)).length === 0, `${res.out}\n${changed(before, tree(sb.home)).join(' ')}`);
+
+  // The Packs card's planView sees the same refusal.
+  const cardScript = path.join(sb.root, 'card-plan.mjs');
+  fs.writeFileSync(cardScript, `
+    const R = await import(${JSON.stringify(path.join(ROOT, 'lib/packs-routes.js'))});
+    const P = await import(${JSON.stringify(path.join(ROOT, 'lib/packs.js'))});
+    const m = P.machine();
+    const view = R.planView(R.buildPlan({ action: 'install', pack: 'review-gate', opts: { parts: ['instructions'], harnesses: ['agy'] } }, m), m);
+    console.log(JSON.stringify(view.refusals));
+  `);
+  const card = sb.run(process.execPath, [cardScript]);
+  ok('Packs card planView shows the same size-limit refusal',
+    card.code === 0 && card.stdout.includes('~/.gemini/GEMINI.md') && card.stdout.includes('24001') && card.stdout.includes('24000'), card.out);
+
+  // Multi-byte UTF-8 counts UTF-8 bytes, not JS string length.
+  fs.writeFileSync(geminiMd, utf8OverPrefix);
+  const utf8Dry = sb.json(['install', 'review-gate', '--part', 'instructions', '--harness', 'agy', '--dry-run']);
+  ok('limitBytes checks UTF-8 byte length (multi-byte character at 24,001 bytes refused)',
+    utf8Dry.code === 1 && utf8Dry.data?.refusals?.some((r) => r.includes('24001') && r.includes('24000')), utf8Dry.out);
+
+  // Exact 24,000-byte boundary is accepted.
+  fs.writeFileSync(geminiMd, exactPrefix);
+  const okAtLimit = sb.packs(['install', 'review-gate', '--part', 'instructions', '--harness', 'agy', '--yes']);
+  ok('agy accepts an install of exactly 24,000 bytes',
+    okAtLimit.code === 0 && fs.statSync(geminiMd).size === 24_000 && sb.read(geminiMd).startsWith(exactPrefix), okAtLimit.out);
+
+  // Uninstall removing the block is never refused for size, even when the remaining file is over 24,000 bytes.
+  const extra = `\n${'z'.repeat(25_000)}\n`;
+  fs.appendFileSync(geminiMd, extra);
+  const un = sb.packs(['uninstall', 'review-gate', '--yes']);
+  const afterUn = sb.read(geminiMd) || '';
+  ok('uninstall removes the block even when GEMINI.md is over 24,000 bytes, keeping user content intact',
+    un.code === 0 && !afterUn.includes('<!-- acs-pack:review-gate/instructions') && afterUn === `${exactPrefix}${extra}` && fs.statSync(geminiMd).size > 24_000, un.out);
+
+  // Harnesses without limitBytes behave as before (files over 24,000 bytes succeed).
+  const big = box('no-limit', { clis: ['claude', 'codex'] });
+  const bigClaude = path.join(big.home, '.claude', 'CLAUDE.md');
+  const bigCodex = path.join(big.env.CODEX_HOME, 'AGENTS.md');
+  const pad = `${'y'.repeat(25_000)}\n`;
+  fs.writeFileSync(bigClaude, pad);
+  fs.writeFileSync(bigCodex, pad);
+  const bigRes = big.packs(['install', 'review-gate', '--part', 'instructions', '--yes']);
+  ok('harnesses without limitBytes still accept files over 24,000 bytes',
+    bigRes.code === 0 && fs.statSync(bigClaude).size > 25_000 && fs.statSync(bigCodex).size > 25_000
+      && big.read(bigClaude).includes('<!-- acs-pack:review-gate/instructions begin -->')
+      && big.read(bigCodex).includes('<!-- acs-pack:review-gate/instructions begin -->'), bigRes.out);
 }
 
 for (const b of boxes) b.cleanup();
