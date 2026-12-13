@@ -33,7 +33,7 @@ const rolesIn = (wf) => {
 {
   ok('every pack has a workflow', catalog.every((p) => p.workflow && typeof p.workflow === 'object'), catalog.filter((p) => !p.workflow).map((p) => p.id).join(', '));
   const strips = catalog.filter((p) => p.workflow?.strip).map((p) => p.id).sort();
-  ok('handoff, flag, worktree and cursor are one-line strips; every other pack is a diagram of steps', JSON.stringify(strips) === '["cursor","flag","handoff","worktree"]'
+  ok('handoff, flag, worktree, cursor and orca are one-line strips; every other pack is a diagram of steps', JSON.stringify(strips) === '["cursor","flag","handoff","orca","worktree"]'
     && catalog.filter((p) => !p.workflow?.strip).every((p) => p.workflow.steps.length >= 3), JSON.stringify(strips));
   const rg = catalog.find((p) => p.id === 'review-gate').workflow;
   ok('review-gate: the /pr-review flow, with no variant tabs (the reviewer tiers are /code-review\'s)', rg.command === '/pr-review' && !rg.variants?.length, JSON.stringify(rg.variants));

@@ -392,6 +392,7 @@ const PK_LINES = {
   flag: 'Files a short report when the agent workflow itself goes wrong.',
   worktree: 'Shell commands that give each goal its own tidy worktree.',
   cursor: 'Load your working agreement when a Cursor agent session starts.',
+  orca: 'Runs sessions and builders as Orca chats you can follow from your phone.',
 };
 const PK_WHO = [['role', 'a model from your roles'], ['agent', 'your session agent'], ['you', 'you'], ['script', 'a script']];
 /** Who does a single-step pack, said on its card. */
@@ -552,6 +553,11 @@ const PK_DOES = {
   worktree: [
     ['A worktree per goal', 'wnew makes one in the right place from a fresh base, with its env files and a free port.'],
     ['Finds strays', 'wls lists a project’s worktrees and flags any outside the expected place.'],
+  ],
+  orca: [
+    ['Sessions at the root', 'A new session opens as an Orca chat at the project’s main checkout, never in a worktree.'],
+    ['Builders you can watch', 'Each builder gets its own Orca chat in a wnew worktree, so you can follow and answer it.'],
+    ['Moves by handoff', 'A session moves by handoff: the new chat starts and is checked before the old one ends.'],
   ],
 };
 /** The first sentence of a text. */
