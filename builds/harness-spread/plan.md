@@ -98,7 +98,7 @@ editable folder and writes agent instructions).
   names them would also break tests/no-personal-paths.mjs.
 
 **PR 2: pack skills for agy; skills.json paths. MEDIUM.**
-- Pack skills install into ~/.gemini/config/skills/<skill> (agy already reads that folder; connor-slack
+- Pack skills install into ~/.gemini/config/skills/<skill> (agy already reads that folder; one hand-made skill
   is there). Source per D4: the Claude version, plus a GEMINI.md note copied from the Grok one ("where a
   skill says Agent/Task subagent, use your own subagents and say which step you adapted").
 - skills.json: when an entry uses `~/`, the Model guide row shows "agy can't read these skill paths" and
