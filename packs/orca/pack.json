@@ -1,0 +1,58 @@
+{
+  "id": "orca",
+  "title": "Orca workflow",
+  "version": "1.0.0",
+  "summary": "Our conventions for working in the Orca app: new sessions at the project's root, builders as their own Orca chats in their wnew worktrees, sessions moved by handoff, and projects set up root-only.",
+  "explain": {
+    "what": "The orca-workflow skill holds the conventions we follow on top of Orca's own orca-cli and orchestration skills, which stay the command reference. It sends the agent to Orca's version-matched guide first and names only the commands the conventions need.",
+    "does": "Day to day it tells the agent to open a new session as a chat at the project's root, never in a worktree; to start a builder (or a reviewer you want to watch) as its own Orca chat in a worktree made by wnew, so you can follow and answer it from the Orca phone app; to move a session by writing a handoff, launching a new chat at the root that reads it, confirming it started, and only then ending the old one; and to add a project to Orca as its root with worktrees made outside Orca hidden. Review-gate reviews keep running through the review script. It needs the Orca app and its orca CLI, which ACS does not check for, plus the handoff and worktree packs.",
+    "changes": [
+      "~/.claude/skills/orca-workflow/, ~/.codex/skills/orca-workflow/ and ~/.gemini/config/skills/orca-workflow/ (the skill, for the CLIs you have)"
+    ],
+    "undo": "Uninstalling removes the skill folders. A file you edited after installing is kept and reported. Orca's own skills, settings, projects and chats are never touched."
+  },
+  "workflow": {
+    "command": "/orca-workflow",
+    "strip": "runs the orca commands for each convention — no extra model is called.",
+    "stripWho": "agent"
+  },
+  "requires": {
+    "node": ">=20",
+    "git": false,
+    "modelId": false,
+    "askModel": false,
+    "clis": {
+      "anyOf": [
+        "claude",
+        "codex",
+        "grok",
+        "agy"
+      ]
+    },
+    "packs": []
+  },
+  "parts": [
+    {
+      "id": "orca-workflow",
+      "title": "Orca workflow skill",
+      "default": true,
+      "kind": "skill",
+      "harnesses": [
+        "claude",
+        "codex",
+        "agy"
+      ],
+      "files": [
+        "packs/orca/skills/claude/orca-workflow/SKILL.md",
+        "packs/orca/skills/codex/orca-workflow/SKILL.md"
+      ],
+      "explain": {
+        "changes": [
+          "~/.claude/skills/orca-workflow/SKILL.md (Claude Code; Grok reads this folder too)",
+          "~/.codex/skills/orca-workflow/SKILL.md (Codex)",
+          "~/.gemini/config/skills/orca-workflow/SKILL.md (Antigravity)"
+        ]
+      }
+    }
+  ]
+}
