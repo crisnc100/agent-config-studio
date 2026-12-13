@@ -28,11 +28,11 @@ const PREAMBLE = 'You are the implementer for this task. Do not invoke other mod
 const BRIEF = 'Fixture brief.\n';
 const ALLOWED = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 _-./:=@,+"\'';
 
-const base = { id: NEON, effort: 'high', prompt: 'P', cwd: '/w', logFile: '/l/agy.log' };
+const base = { id: NEON, effort: 'high', prompt: 'P', cwd: '/w', logFile: '/l/agy.log', geminiDir: '/t/acs-agy-call-x/gemini' };
 const plainBuild = ['-p', 'P', '--model', NEON, '--effort', 'high', '--output-format', 'stream-json', '--print-timeout', '1800s',
   '--disable-slash-commands', '--mode', 'accept-edits', '--log-file', '/l/agy.log'];
 const readOnly = ['-p', 'P', '--model', NEON, '--effort', 'high', '--output-format', 'stream-json', '--print-timeout', '1800s',
-  '--disable-slash-commands', '--settings',
+  '--disable-slash-commands', '--gemini_dir=/t/acs-agy-call-x/gemini', '--settings',
   '{"permissions":{"deny":["command(*)","write_file(*)","mcp(*)","read_url(*)","download_url(*)","execute_url(*)"]}}', '--log-file', '/l/agy.log'];
 const unsafe = (argv) => argv.filter((a) => /--sandbox|skip-permissions|bypass|^auto$|^--yolo$/.test(a));
 
@@ -120,7 +120,7 @@ function fixture(t) {
   fs.writeFileSync(path.join(stubs, 'agy'), `#!${process.execPath}
 const fs = require('node:fs');
 const argv = process.argv.slice(2);
-if (argv[0] === '--version') { fs.writeFileSync(${JSON.stringify(marks.version)}, ''); console.log('1.5.14'); process.exit(0); }
+if (argv[0] === '--version') { fs.writeFileSync(${JSON.stringify(marks.version)}, ''); console.log('1.5.30'); process.exit(0); }
 const at = (flag) => argv[argv.indexOf(flag) + 1];
 fs.writeFileSync(${JSON.stringify(marks.call)}, JSON.stringify(argv));
 fs.writeFileSync(at('--log-file'), 'fixture keychain log');
