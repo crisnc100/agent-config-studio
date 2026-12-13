@@ -168,10 +168,12 @@ The file's header spells out the format.
   them needs a Node newer than the minimum: its Linux leg runs the `ci:packs`
   group with `--jobs 4`, its macOS leg the `ci:packs-macos` group (files that
   need BSD `script`, or a `/usr/bin` without `gh`) with `--jobs 3`. Both legs
-  skip their test steps only when a pull request provably leaves `packs/`,
-  `tests/SUITE`, `tests/run.mjs` and `ci.yml` unchanged, and then report pass
-  rather than skipping; on a push to main, a change to any of those, or any
-  git error they run.
+  skip their test steps only when a pull request provably leaves unchanged
+  `packs/`, the files that pick the pack tests (`tests/SUITE`,
+  `tests/run.mjs`, `ci.yml`) and the files outside `packs/` they read (the
+  diff line in `ci.yml` lists them), and then report pass rather than
+  skipping; on a push to main, a change to any of those, or any git error
+  they run.
   `tests/ci-packs-step.mjs`, in `guards`, runs that condition step from
   `ci.yml` under `bash -e` in scratch git repos and checks that the pack
   steps run unless it wrote `false`.

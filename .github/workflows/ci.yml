@@ -106,9 +106,12 @@ jobs:
           # changes, which the packs step below is decided on.
           fetch-depth: 2
       # The pack tests take minutes, so they run only when a PR changes
-      # packs/ or a file that picks which of them run (tests/SUITE,
-      # tests/run.mjs, this file), and on every push to main. Anything short
-      # of a clean "unchanged" answer runs them: a skip must be proven.
+      # packs/, a file that picks which of them run (tests/SUITE,
+      # tests/run.mjs, this file), or a file outside packs/ that one of them
+      # reads (the fixtures and root files on the diff line; review.packs and
+      # review.skills read the last three), and on every push to main.
+      # Anything short of a clean "unchanged" answer runs them: a skip must
+      # be proven.
       - name: does this change touch packs/
         id: packs
         env:
@@ -120,10 +123,10 @@ jobs:
             # GitHub runs this under bash -e: a bare diff exiting 1 or 128
             # would end the step before its status is read.
             rc=0
-            git diff --quiet HEAD^1 HEAD -- packs/ tests/SUITE tests/run.mjs .github/workflows/ci.yml || rc=$?
+            git diff --quiet HEAD^1 HEAD -- packs/ tests/SUITE tests/run.mjs .github/workflows/ci.yml tests/fixtures/agy-subagent/ tests/fixtures/cmux-antigravity-hook.txt tests/fixtures/context-pass-shapes.txt models.default.json bin/model-id.mjs tools/ask-model.mjs || rc=$?
             case $rc in
-              0) run=false; echo 'packs/ and the files that pick the pack tests are unchanged: pack tests skipped' ;;
-              1) echo 'packs/ or a file that picks the pack tests changed: pack tests run' ;;
+              0) run=false; echo 'packs/ and the files that pick or feed the pack tests are unchanged: pack tests skipped' ;;
+              1) echo 'packs/ or a file that picks or feeds the pack tests changed: pack tests run' ;;
               *) echo 'could not diff against the base: pack tests run' ;;
             esac
           else
