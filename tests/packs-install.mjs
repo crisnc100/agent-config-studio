@@ -187,6 +187,21 @@ console.log('\nharnesses: only those present, unless forced');
   ok('…and installing again adds just that harness', again.code === 0 && fs.existsSync(path.join(sb2.env.CODEX_HOME, 'skills/handoff/SKILL.md')) && sb2.state().packs.handoff.parts.handoff.harnesses.join() === 'claude,codex', again.out);
 }
 
+console.log('\nAntigravity skill install');
+{
+  const sb = box('agy-skill-install', { clis: ['agy'], dirs: ['agy'] });
+  const skill = path.join(sb.home, '.gemini/config/skills/handoff/SKILL.md');
+  const shipped = sb.read(path.join(ROOT, 'packs/handoff/skills/claude/handoff/SKILL.md'));
+  const p = sb.json(['install', 'handoff', '--dry-run']);
+  ok('an agy-only machine plans the handoff skill under ~/.gemini/config/skills', p.code === 0
+    && p.data?.preview.some((r) => r.path === skill && r.action === 'create'), p.out);
+  const i = sb.packs(['install', 'handoff', '--yes']);
+  const rec = i.code === 0 ? sb.state().packs.handoff?.parts.handoff : null;
+  ok('install copies the Claude skill and records only its agy destination', !!shipped && sb.read(skill) === shipped
+    && rec?.harnesses.join() === 'agy' && Object.keys(rec.files).join() === skill
+    && !fs.existsSync(path.join(sb.home, '.claude')) && !fs.existsSync(sb.env.CODEX_HOME), i.out);
+}
+
 console.log('\nC12 build needs review-gate');
 {
   const sb = box('c12', { clis: ['claude'] });
