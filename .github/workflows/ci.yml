@@ -58,11 +58,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-        with:
-          # On a PR the checkout is GitHub's merge commit, whose first parent
-          # is the base branch's tip: HEAD^1..HEAD is exactly what the PR
-          # changes, which the packs step below is decided on.
-          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: '20.0.0'
@@ -83,14 +78,42 @@ jobs:
           node --version
           nproc
           node tests/run.mjs offline --jobs 4
-      # The pack tests add minutes, so they run only when a PR changes
-      # packs/, and on every push to main. Anything short of a clean
-      # "packs/ unchanged" answer runs them: a skip must be proven.
-      # These three steps run even when the offline suite failed, so one red
-      # step does not hide whether the pack tests pass.
+  packs:
+    # The review gate's and the PR pack's own tests, beside offline rather
+    # than after it, so they add no wait to a PR. Linux runs ci:packs;
+    # macOS runs ci:packs-macos, the files that need BSD script or a PATH
+    # whose /usr/bin has no gh. On a PR that leaves packs/ alone each leg
+    # skips its steps, not the job, so the check reports pass: merge.mjs
+    # refuses a skipped check.
+    # The check names (packs-linux, packs-macos) do not follow the runner
+    # image label, so branch protection can name them.
+    name: packs-${{ matrix.leg }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: linux
+            os: ubuntu-latest
+          - leg: macos
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # On a PR the checkout is GitHub's merge commit, whose first parent
+          # is the base branch's tip: HEAD^1..HEAD is exactly what the PR
+          # changes, which the packs step below is decided on.
+          fetch-depth: 2
+      # The pack tests take minutes, so they run only when a PR changes
+      # packs/, a file that picks which of them run (tests/SUITE,
+      # tests/run.mjs, this file), or a file outside packs/ that one of them
+      # reads (the fixtures and root files on the diff line; review.packs and
+      # review.skills read the last three), and on every push to main.
+      # Anything short of a clean "unchanged" answer runs them: a skip must
+      # be proven.
       - name: does this change touch packs/
         id: packs
-        if: ${{ !cancelled() }}
         env:
           EVENT: ${{ github.event_name }}
         run: |
@@ -100,10 +123,10 @@ jobs:
             # GitHub runs this under bash -e: a bare diff exiting 1 or 128
             # would end the step before its status is read.
             rc=0
-            git diff --quiet HEAD^1 HEAD -- packs/ || rc=$?
+            git diff --quiet HEAD^1 HEAD -- packs/ tests/SUITE tests/run.mjs .github/workflows/ci.yml tests/fixtures/agy-subagent/ tests/fixtures/cmux-antigravity-hook.txt tests/fixtures/context-pass-shapes.txt models.default.json bin/model-id.mjs tools/ask-model.mjs || rc=$?
             case $rc in
-              0) run=false; echo 'packs/ is unchanged: pack tests skipped' ;;
-              1) echo 'packs/ changed: pack tests run' ;;
+              0) run=false; echo 'packs/ and the files that pick or feed the pack tests are unchanged: pack tests skipped' ;;
+              1) echo 'packs/ or a file that picks or feeds the pack tests changed: pack tests run' ;;
               *) echo 'could not diff against the base: pack tests run' ;;
             esac
           else
@@ -113,20 +136,23 @@ jobs:
       # LTS, not the minimum: review.eval reads its examples with
       # fs.readdirSync's recursive option, which arrived in Node 20.1, so
       # on 20.0.0 it passes without checking them (every example sits in a
-      # subfolder). The offline suite above covers the minimum-Node
-      # promise.
+      # subfolder). The offline job covers the minimum-Node promise.
       - uses: actions/setup-node@v4
-        if: ${{ !cancelled() && steps.packs.outputs.run != 'false' }}
+        if: ${{ steps.packs.outputs.run != 'false' }}
         with:
           node-version: 'lts/*'
       - name: pack tests
-        if: ${{ !cancelled() && steps.packs.outputs.run != 'false' }}
+        if: ${{ steps.packs.outputs.run != 'false' }}
         env:
           ACS_SUITE: offline
         run: |
           set -euo pipefail
           node --version
-          node tests/run.mjs packs --jobs 4
+          if [ "$RUNNER_OS" = macOS ]; then
+            node tests/run.mjs packs-macos --jobs 3
+          else
+            node tests/run.mjs packs --jobs 4
+          fi
 
   stranger-macos:
     # The README is written for a Mac: follow it there, on current Node, and
