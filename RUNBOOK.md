@@ -152,23 +152,25 @@ The file's header spells out the format.
   per-file `HOME`. To run the offline group as CI does:
   `ACS_SUITE=offline node tests/run.mjs offline --jobs 4`; without
   `ACS_SUITE`, `tests/phase1.mjs` runs live.
-- CI (`.github/workflows/ci.yml`) shows five checks. `syntax`; `guards` (the
+- CI (`.github/workflows/ci.yml`) shows seven checks. `syntax`; `guards` (the
   `guards` group); `offline` (the `offline` group with `--jobs 4`, on Node
-  20.0.0, the declared minimum, with `ACS_SUITE=offline`, then the `packs`
-  group below); `package` (Node 20.0.0: `npm pack`, then `tests/package.mjs`
-  and `tests/bunx.mjs` named with that tarball, since they take it); and
-  `stranger-macos` (the `stranger-macos` group on the current LTS Node, which
-  includes `tests/package.mjs` packing the tree itself). Current Node is
-  covered there and by the `packs` group. Branch protection requires
-  `syntax`, `guards` and `offline`.
-- The pack tests tagged `ci:packs ci-only` (the review-gate and pr pack
-  tests that pass on a Linux runner) are never run by `verify.sh`. The other
-  pack tests are `manual`, in no gate, each with its reason in `tests/SUITE`.
-  Later steps of the `offline` job run the `ci:packs` ones with `--jobs 4` on
-  the current LTS Node, since one of them needs a Node newer than the
-  minimum. They are skipped only when a pull request provably leaves
-  `packs/` unchanged; on a push to main, a change to `packs/`, or any git
-  error they run, and they run even when the offline suite failed.
+  20.0.0, the declared minimum, with `ACS_SUITE=offline`); `packs (ubuntu-latest)`
+  and `packs (macos-latest)` (the pack tests below); `package` (Node 20.0.0:
+  `npm pack`, then `tests/package.mjs` and `tests/bunx.mjs` named with that
+  tarball, since they take it); and `stranger-macos` (the `stranger-macos`
+  group on the current LTS Node, which includes `tests/package.mjs` packing
+  the tree itself). Current Node is covered there and by the `packs` job.
+  Branch protection requires `syntax`, `guards` and `offline`.
+- The pack tests tagged `ci:packs ci-only` and `ci:packs-macos ci-only` (the
+  review-gate and pr pack tests) are never run by `verify.sh`. The other pack
+  tests are `manual`, in no gate, each with its reason in `tests/SUITE`. The
+  `packs` job runs beside `offline`, on the current LTS Node since one of
+  them needs a Node newer than the minimum: its Linux leg runs the `ci:packs`
+  group with `--jobs 4`, its macOS leg the `ci:packs-macos` group (files that
+  need BSD `script`, or a `/usr/bin` without `gh`) with `--jobs 3`. Both legs
+  skip their test steps only when a pull request provably leaves `packs/`
+  unchanged, and then report pass rather than skipping; on a push to main, a
+  change to `packs/`, or any git error they run.
   `tests/ci-packs-step.mjs`, in `guards`, runs that condition step from
   `ci.yml` under `bash -e` in scratch git repos and checks that the pack
   steps run unless it wrote `false`.
