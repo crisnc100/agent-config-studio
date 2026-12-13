@@ -170,7 +170,9 @@ There is no telemetry. What reaches the network, and when:
 What it writes:
 
 - **Your CLIs' own homes** (`~/.claude`, `~/.codex`, `~/.agents`, `~/.grok`, `~/.cursor`,
-  `~/.config/worktree`): editable regardless of your folder choices.
+  `~/.gemini`, `~/.config/worktree`): editable regardless of your folder choices. Sign-in
+  files stay closed, and so does agy's own folder, `~/.gemini/antigravity-cli`, which
+  holds its token and conversation history.
 - **Inside project folders you marked edit:** the instruction files
   (`CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.worktrees.conf`). Setting a project
   up under **Worktrees** also runs `wtinit` there, which creates the project's
