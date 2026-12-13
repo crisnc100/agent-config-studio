@@ -45,7 +45,7 @@ Routes listen on 127.0.0.1; if your sandbox refuses the port (EPERM), say so and
 
 Commit with exactly:
 - `git add lib tests`
-- `git commit -m "Fix: the size limit follows linked instruction files; single delete refuses folders holding private files"`
+- `git commit -m "Fix: the size limit follows linked instruction files, and single delete refuses folders holding private files"`
 
 STOP for new decision logic beyond reusing the batch checks and the existing limit. The sibling check
 applies once, before the commit.
