@@ -26,15 +26,16 @@
  * the review gate's home config lists servers from grok's own config.toml that may start anyway; MCP tools stay denied.
  *
  * agy (a gemini- id) runs read-only by AGY_SETTINGS, a deny list passed with --settings for the call alone; web search
- * cannot be denied and stays on. It runs only on AGY_VERSION, when ~/.gemini/config holds no MCP server, no plugin and
- * no hook but cmux's (agyConfigProblem), and when no workspace customization would run (agyWorkspaceFiles); never with --investigate, --no-tools or --min-tools (exit 4, nothing run), and its answer is
+ * cannot be denied and stays on. It runs only on AGY_VERSION, with a gemini dir of its own inside the call's temp folder
+ * (AGY_GEMINI_DIR), so no hook, MCP server or plugin in ~/.gemini/config runs, and only when no workspace customization
+ * would run (agyWorkspaceFiles); never with --investigate, --no-tools or --min-tools (exit 4, nothing run), and its answer is
  * labelled unverified: agy names only the model it was asked for. Each call's agy log is kept under
  * ~/.agent-config-studio/logs/agy/; --json carries `served` and `logFile`. agy runs only on macOS, inside the
  * sandbox-exec wall AGY_WALL: it reads only the git work tree holding --cwd (or --cwd itself, never HOME or a folder
- * holding it), its own temp folder and log, and the few files of its own state a call needs. A per-call check
- * (agyWallCanary) proves the wall holds before agy starts; a call whose log says agy kept its token in a file fails.
- * While agy's plaintext token file exists a call refuses before it starts (agyTokenLeft), and a call that leaves it
- * behind fails after it ends (agyAfterCall).
+ * holding it), its own temp folder (its gemini dir included) and log, and never reads or writes the real ~/.gemini.
+ * A per-call check (agyWallCanary) proves the wall holds before agy starts; a call whose log says agy kept its token in a
+ * file fails. While agy's plaintext token file exists in ~/.gemini a call refuses before it starts (agyTokenLeft), and a
+ * call that leaves one there or in its own gemini dir fails after it ends (agyAfterCall).
  *
  * Every agy call, read-only or --build, ends at agy's print timeout: --timeout-min <N>, else ASK_MODEL_AGY_TIMEOUT_MIN,
  * else 30 minutes (any other value, or --timeout-min for a family agy does not run, exits 64). A call agy stopped there
@@ -226,10 +227,16 @@ const GROK_HOME = path.resolve(process.env.GROK_HOME || path.join(os.homedir(), 
 // unsandboxed(*) is not on it: agy logs that rule kind as invalid and ignores it (command(*) covers it). builds/gemini-family/containment-probe.md.
 const AGY_SETTINGS = { permissions: { deny: ['command(*)', 'write_file(*)', 'mcp(*)', 'read_url(*)', 'download_url(*)', 'execute_url(*)'] } };
 // The agy the containment was probed on. Reads are the wall's job (AGY_WALL); this pin guards what the wall does not:
-// that the deny list still refuses what it refused, and that the workspace and home file names agy loads hooks, MCP
-// servers, plugins and agents from are still the ones checked. Re-run the probe (builds/gemini-family/probe) before
-// moving it.
-const AGY_VERSION = '1.5.14';
+// that the deny list still refuses what it refused, that the workspace file names agy loads hooks, MCP servers, plugins
+// and agents from are still the ones checked, and that --gemini_dir (absent from agy --help) still moves all of agy's
+// state. Re-run the probe (builds/gemini-family/probe) before moving it.
+const AGY_VERSION = '1.5.30';
+// A read-only call's gemini dir: this folder of the call's temp folder, passed as --gemini_dir=<path> (the underscore
+// spelling; --gemini-dir exits 2). agy then loads its config (hooks.json, mcp_config.json, plugins, rules, skills) and
+// keeps its conversations, brain and summaries there, so nothing in ~/.gemini/config runs and the call's state goes
+// with the temp folder. It signs in from the keychain as before. --build keeps the real ~/.gemini. AGY_WALL names this
+// folder in its brain/ rule.
+const AGY_GEMINI_DIR = 'gemini';
 // Workspace customizations agy runs from the folder it starts in and every folder above it: hooks, MCP servers,
 // plugins and agents (agents.json, and custom agents in agents/, whose frontmatter can name hooks and plugins). Any of these names, in any of these folders, from the cwd up to the filesystem root, refuses.
 // The review runtime carries the same literal; tests/vendor-prefixes.mjs keeps them identical.
@@ -245,33 +252,24 @@ const agyTimeoutMin = (value) => (/^[1-9][0-9]{0,8}$/.test(value) && Number(valu
 // finished_reason "print_timeout" on the result event. Its exit code, 3, is shared with every model or agent error
 // (AGY_ERROR, DEADLINE_EXCEEDED from the API included), so it alone does not tell a timeout.
 const AGY_PRINT_TIMED_OUT = /^\[agy\] print timeout after /m;
-// cmux writes its own hooks into ~/.gemini/config/hooks.json, every one this exact command with only the socket path
-// and the event name filled in; under CMUX_ANTIGRAVITY_HOOKS_DISABLED=1 it reads stdin, prints {} and does nothing
-// else. A hook is let through only when its whole command is this template (agyCmuxHook): a marker alone, or the
-// template with anything added, could run a command of its own. A new cmux template refuses until this is updated.
-const AGY_CMUX_HOOK = ": cmux-antigravity-hook-v2; :; printenv CMUX_ANTIGRAVITY_HOOKS_DISABLED | grep -qx 1 && { :; { cat >/dev/null 2>/dev/null || true; echo '{}'; }; } || { cmux_hook_ambient_socket=$(printenv CMUX_SOCKET_PATH || printf '\\n'; printf '.'); cmux_hook_ambient_socket=${cmux_hook_ambient_socket%??}; cmux_hook_ambient_cli=$(printenv CMUX_BUNDLED_CLI_PATH || printf '\\n'; printf '.'); cmux_hook_ambient_cli=${cmux_hook_ambient_cli%??}; if [ -n \"${cmux_hook_ambient_socket:-}\" ] && [ -S \"${cmux_hook_ambient_socket:-}\" ] && [ -f \"${cmux_hook_ambient_cli:-}\" ] && [ -x \"${cmux_hook_ambient_cli:-}\" ] && CMUXTERM_CLI_RESPONSE_TIMEOUT_SEC=0.5 \"${cmux_hook_ambient_cli:-}\" --socket \"${cmux_hook_ambient_socket:-}\" hooks enqueue antigravity <EVENT>; then :; elif [ -x '/Applications/cmux.app/Contents/Resources/bin/cmux' ]; then CMUXTERM_CLI_RESPONSE_TIMEOUT_SEC=0.5 '/Applications/cmux.app/Contents/Resources/bin/cmux' --socket '<SOCK>' hooks enqueue antigravity <EVENT>; elif command -v cmux >/dev/null 2>&1; then CMUXTERM_CLI_RESPONSE_TIMEOUT_SEC=0.5 cmux --socket '<SOCK>' hooks enqueue antigravity <EVENT>; else { cat >/dev/null 2>/dev/null || true; echo '{}'; }; fi; cmux_hook_status=$?; :; if [ \"$cmux_hook_status\" -ne 0 ]; then { cat >/dev/null 2>/dev/null || true; echo '{}'; }; fi; exit 0; }";
-const AGY_CMUX_HOOK_RE = new RegExp(`^${AGY_CMUX_HOOK.split(/(<SOCK>|<EVENT>)/).map((p) => (p === '<SOCK>' ? "/[^']*" : p === '<EVENT>' ? '[a-z-]+'
-  : p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('')}$`);
-const agyCmuxHook = (command) => typeof command === 'string' && AGY_CMUX_HOOK_RE.test(command);
 // agy honours AGY_CLI_DISABLE_AUTO_UPDATE only as "true" (1.5.14 logs "Auto-update disabled via environment variable");
 // "1" is ignored and its updater runs, which is how a call ends up on an agy nobody probed.
 const AGY_ENV = { CMUX_ANTIGRAVITY_HOOKS_DISABLED: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
-// The macOS sandbox every agy call runs in (agyWall). agy 1.5.14 reads any file the model names by absolute path, and
+// The macOS sandbox every agy call runs in (agyWall). agy reads any file the model names by absolute path, and
 // its deny list cannot narrow reads to a folder, so the operating system does it. File contents are refused under every
 // folder that holds user data (/Users, /Volumes, the temp folders, HOME), then allowed back for: the folder under
-// review (ROOT), the call's own temp folder and log, the agy executable, and the few files of agy's own state a
-// print-mode call reads. Its past conversations, brain, history and summaries (cache/conversation_metadata.json holds
-// summaries too) stay walled off; a call runs without them. The login keychain's file is allowed back because securityd
-// lets a sandboxed process use the keychain only when it may read that file; its secrets are encrypted, but which
+// review (ROOT), the call's own temp folder (which holds its gemini dir, AGY_GEMINI_DIR) and log, and the agy
+// executable. The gemini dir's brain/ stays unreadable: agy hands a subagent its instructions through it, so a
+// subagent started inside the wall does nothing (as when brain/ was ~/.gemini's). The login keychain's file is allowed
+// back because securityd lets a sandboxed process use the keychain only when it may read that file; its secrets are encrypted, but which
 // services and accounts it holds is in clear text. Saving a refreshed token (agy runs /usr/bin/security) also reads
 // the keychain's empty lock file (.fl and eight hex digits) and the login.keychain-db.sb-* copy it writes before
 // renaming it into place; refused either, the save fails (exit 161) and agy keeps the token in a plain file instead.
 // The sandbox's regex has no {n} counts, hence the eight classes.
 // xcrun_db in macOS's own temp folder keeps git (an xcrun shim) from rebuilding its cache on every call. Only reads
-// of contents (file-read-data) are refused: a path still resolves and stats. Writes are refused only to agy's
-// conversation summaries (conversation_summaries.db with its -wal and -shm, jetbox_summaries_proto.pb): unable to read
-// them inside the wall, agy would replace them with files holding only this call, emptying them for every agy session
-// until one started outside the wall rebuilt them; refused, it logs "summary store recreate failed" and carries on.
+// of contents (file-read-data) are refused: a path still resolves and stats. The real ~/.gemini is refused last, reads
+// and writes, over any allow-back: a call has its own gemini dir and needs nothing there, and a write there would reach
+// every later agy session (its summaries, emptied, or a hook or MCP server added to its config).
 // Every path comes in as a -D parameter, never spliced into this text; the review runtime carries the same literal and
 // tests/agy-wall.mjs keeps them identical. builds/gemini-family/containment-probe.md.
 const AGY_WALL = [
@@ -283,19 +281,9 @@ const AGY_WALL = [
   '  (literal (string-append (param "HOME") "/Library/Keychains/login.keychain-db"))',
   '  (regex (string-append "^" (regex-quote (param "HOME")) "/Library/Keychains/\\\\.fl[0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F]$"))',
   '  (regex (string-append "^" (regex-quote (param "HOME")) "/Library/Keychains/login\\\\.keychain-db\\\\.sb-[0-9a-f]+-[A-Za-z0-9]+$"))',
-  '  (subpath (string-append (param "HOME") "/.gemini/config"))',
-  '  (subpath (string-append (param "HOME") "/.gemini/antigravity-cli/builtin"))',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/settings.json"))',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/installation_id"))',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/jetski_state.pbtxt"))',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/cache/default_project_id.txt"))',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/cache/onboarding.json"))',
   '  (literal (string-append (param "USER_TMP") "/xcrun_db")))',
-  '(deny file-write*',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/conversation_summaries.db"))',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/conversation_summaries.db-wal"))',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/conversation_summaries.db-shm"))',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/jetbox_summaries_proto.pb")))',
+  '(deny file-read-data (subpath (string-append (param "CALL_TMP") "/gemini/antigravity-cli/brain")))',
+  '(deny file-read-data file-write* (subpath (string-append (param "HOME") "/.gemini")))',
 ].join('\n');
 const SANDBOX_EXEC = '/usr/bin/sandbox-exec';
 // agy's log line when it keeps the Google sign-in token in a file rather than the keychain (after a keychain timeout,
@@ -631,7 +619,7 @@ const VENDORS = ['claude', 'codex', 'grok', 'agy'];
 const unwired = (vendor) => `ask-model has no ${vendor} CLI wiring (it runs ${VENDORS.join(', ')})`;
 
 /** The argv for one call. `mcpOff` is codex's overrides that switch its MCP servers off (codexMcpOff). */
-function argvFor(vendor, { id, effort, prompt, cwd, mode, mcpOff = [], schema = null, logFile = null, allowCommands = [], resultFile = null, resume = null, timeoutMin = AGY_TIMEOUT_MIN }) {
+function argvFor(vendor, { id, effort, prompt, cwd, mode, mcpOff = [], schema = null, logFile = null, geminiDir = null, allowCommands = [], resultFile = null, resume = null, timeoutMin = AGY_TIMEOUT_MIN }) {
   if (allowCommands.length && (vendor !== 'agy' || mode !== 'build')) throw new Error('--allow-command is only for an agy --build');
   // The structured-output flags review.mjs passes: the schema's JSON for claude and grok, its file for codex.
   const json = schema ? ['--json-schema', JSON.stringify(schema.doc)] : [];
@@ -662,6 +650,7 @@ function argvFor(vendor, { id, effort, prompt, cwd, mode, mcpOff = [], schema = 
   if (vendor === 'agy') {
     if (mode !== 'read-only' && mode !== 'build') throw new Error(`agy runs read-only only, not ${mode}`);
     if (!logFile) throw new Error('agy needs a --log-file path for the call');
+    if (mode === 'read-only' && !geminiDir) throw new Error('a read-only agy call needs a gemini dir of its own');
     const badAllow = allowCommandsProblem(allowCommands);
     if (badAllow) throw new Error(badAllow);
     // A build's allow rules go in --settings for this call alone; with none, no --settings at all.
@@ -670,7 +659,7 @@ function argvFor(vendor, { id, effort, prompt, cwd, mode, mcpOff = [], schema = 
     // --disable-slash-commands so a prompt starting with / is text; --log-file so the call's own log is kept.
     return ['-p', prompt, '--model', id, ...(effort ? ['--effort', effort] : []), '--output-format', 'stream-json',
       '--print-timeout', `${timeoutMin * 60}s`, '--disable-slash-commands',
-      ...(mode === 'build' ? ['--mode', 'accept-edits', ...allow] : ['--settings', JSON.stringify(AGY_SETTINGS)]),
+      ...(mode === 'build' ? ['--mode', 'accept-edits', ...allow] : [`--gemini_dir=${geminiDir}`, '--settings', JSON.stringify(AGY_SETTINGS)]),
       '--log-file', logFile, ...json];
   }
   if (vendor !== 'grok') throw new Error(unwired(vendor));
@@ -870,54 +859,6 @@ function grokHookFolders(cwd) {
 }
 
 /**
- * Why agy's own config (~/.gemini/config) would run something besides the model, or null. agy has no flag that
- * keeps its MCP servers or hooks out of a call: any server in mcp_config.json starts, and every hooks.json hook
- * runs a shell command. cmux's own hooks are let through: each is AGY_CMUX_HOOK exactly and does nothing under
- * AGY_ENV. A file that can't be read or parsed refuses, since nothing in it could be ruled out.
- */
-function agyConfigProblem(home = os.homedir()) {
-  const dir = path.join(home, '.gemini', 'config');
-  // A plugin brings its own hooks and MCP servers, and plugins.json can declare one anywhere on disk.
-  const plugins = path.join(dir, 'plugins');
-  try { if (fs.readdirSync(plugins).length) return `${plugins} holds plugins, whose hooks and MCP servers agy runs`; }
-  catch (e) { if (e.code !== 'ENOENT') return `${plugins} could not be read (${e.code || e.message})`; }
-  try { fs.lstatSync(path.join(dir, 'plugins.json')); return `${path.join(dir, 'plugins.json')} declares plugins, whose hooks and MCP servers agy runs`; }
-  catch (e) { if (e.code !== 'ENOENT') return `${path.join(dir, 'plugins.json')} could not be read (${e.code || e.message})`; }
-  const load = (name) => {
-    const file = path.join(dir, name);
-    let text;
-    try { text = fs.readFileSync(file, 'utf8'); } catch (e) { return e.code === 'ENOENT' ? { doc: null } : { error: `${file} could not be read (${e.code || e.message})` }; }
-    if (!text.trim()) return { doc: null };
-    try { return { doc: JSON.parse(text), file }; } catch { return { error: `${file} is not JSON` }; }
-  };
-  const mcp = load('mcp_config.json');
-  if (mcp.error) return mcp.error;
-  if (mcp.doc !== null) {
-    const other = isObject(mcp.doc) ? Object.keys(mcp.doc).filter((k) => k !== 'mcpServers') : null;
-    const servers = isObject(mcp.doc) && isObject(mcp.doc.mcpServers ?? {}) ? Object.keys(mcp.doc.mcpServers ?? {}) : null;
-    if (!servers || other.length || servers.length) {
-      return `${mcp.file} configures ${servers?.length ? `MCP servers (${servers.join(', ')})` : 'more than an empty server list'}, which agy starts on every call and no flag keeps out`;
-    }
-  }
-  const hooks = load('hooks.json');
-  if (hooks.error) return hooks.error;
-  if (hooks.doc === null) return null;
-  if (!isObject(hooks.doc)) return `${hooks.file} is not a JSON object of named hooks`;
-  const foreign = [];
-  for (const [name, spec] of Object.entries(hooks.doc)) {
-    if (!isObject(spec)) return `${hooks.file}: hook "${name}" is not an object`;
-    for (const [event, list] of Object.entries(spec)) {
-      if (event === 'enabled') continue;
-      if (!Array.isArray(list)) return `${hooks.file}: ${name}.${event} is not a list`;
-      // A tool event's entries are { matcher, hooks: [...] } groups; every other event lists handlers directly.
-      const handlers = list.flatMap((h) => (isObject(h) && Array.isArray(h.hooks) ? h.hooks : [h]));
-      if (handlers.some((h) => !isObject(h) || !agyCmuxHook(h.command))) foreign.push(`${name}.${event}`);
-    }
-  }
-  return foreign.length ? `${hooks.file} has hooks that are not cmux's (${foreign.join(', ')}); agy runs every hook's command on its calls` : null;
-}
-
-/**
  * What `agy --version` prints, or null when it fails. It runs in a fresh empty folder under the temp dir, so it starts
  * nowhere near the workspace it is about to be asked about.
  */
@@ -978,22 +919,28 @@ function agyWallParams({ root, callTmp, logFile, bin, home = os.homedir(), tmp =
   } catch (e) { return { error: `a path the wall names could not be resolved (${e.path ?? ''}: ${e.code || e.message})` }; }
 }
 
-/** agy's plaintext token file under `home` and why it refuses a call ({ file, why }), or null when there is none. */
-function agyTokenLeft(home = os.homedir()) {
-  const file = path.join(home, AGY_TOKEN_PATH);
-  try {
-    fs.lstatSync(file);
-    return { file, why: "holds agy's Google sign-in token in plain text (agy writes it when it cannot save a refreshed token in the keychain)" };
-  } catch (e) {
-    return e.code === 'ENOENT' ? null : { file, why: `could not be checked (${e.code || e.message}), and it would hold agy's Google sign-in token in plain text` };
+/**
+ * agy's plaintext token file under `home` (and, given a read-only call's gemini dir, the one agy would write there) and
+ * why it refuses a call ({ file, why }), or null when there is none.
+ */
+function agyTokenLeft(home = os.homedir(), geminiDir = null) {
+  const files = [path.join(home, AGY_TOKEN_PATH), ...(geminiDir ? [path.join(geminiDir, path.relative('.gemini', AGY_TOKEN_PATH))] : [])];
+  for (const file of files) {
+    try {
+      fs.lstatSync(file);
+      return { file, why: "holds agy's Google sign-in token in plain text (agy writes it when it cannot save a refreshed token in the keychain)" };
+    } catch (e) {
+      if (e.code !== 'ENOENT') return { file, why: `could not be checked (${e.code || e.message}), and it would hold agy's Google sign-in token in plain text` };
+    }
   }
+  return null;
 }
 
 /**
  * Why a finished walled call's answer cannot be used on sign-in grounds, or null: its log is missing or unreadable (so
  * whether agy kept the token in a file is unknown), the log says it did (AGY_TOKEN_FILE), or the token file is there now.
  */
-function agyAfterCall(logFile, home = os.homedir()) {
+function agyAfterCall(logFile, home = os.homedir(), geminiDir = null) {
   const unknown = 'so whether it kept its Google sign-in token in a file is unknown';
   let log;
   try { log = fs.readFileSync(logFile, 'utf8'); } catch (e) {
@@ -1003,7 +950,7 @@ function agyAfterCall(logFile, home = os.homedir()) {
     return `agy switched to keeping its Google sign-in token in a file instead of the keychain (its log, ${logFile}, says `
       + `"file-based token storage"). If ${path.join(home, AGY_TOKEN_PATH)} now exists, ${AGY_TOKEN_FIX}`;
   }
-  const left = agyTokenLeft(home);
+  const left = agyTokenLeft(home, geminiDir);
   return left ? `${left.file} ${left.why}; ${AGY_TOKEN_FIX}` : null;
 }
 
@@ -2174,7 +2121,7 @@ function agyErrorCode(stderr) {
  * (status SUCCESS, exit 0); it shows as a tool step that ended ERROR on a deny rule, and with no answer beside it the
  * call failed. A build fails on any refused action, answer or not (agyBuildDenials).
  */
-function readAgy(id, r, family, build, timeoutMin = AGY_TIMEOUT_MIN) {
+function readAgy(id, r, family, build, timeoutMin = AGY_TIMEOUT_MIN, geminiDir = undefined) {
   const events = [];
   let streamParsed = true;
   for (const line of String(r.stdout || '').split('\n')) {
@@ -2194,7 +2141,7 @@ function readAgy(id, r, family, build, timeoutMin = AGY_TIMEOUT_MIN) {
   if (!build && Array.isArray(result?.denied_actions)) {
     for (const d of result.denied_actions) denied.push(`${d?.action ?? '(unnamed)'}: needed an approval print mode cannot give`);
   }
-  const sub = agySubagentDenials(steps, undefined, family, { includeTranscripts: !build });
+  const sub = agySubagentDenials(steps, geminiDir, family, { includeTranscripts: !build });
   denied.push(...sub.denied);
   const notes = build ? agyBounded(sub.notes) : sub.notes;
   // Builder diagnostics leave the private launch directory only as structured denial evidence.
@@ -2240,15 +2187,16 @@ function readAgy(id, r, family, build, timeoutMin = AGY_TIMEOUT_MIN) {
 
 /**
  * Deny-rule refusals inside the subagents a turn invoked. A subagent's own steps are not in the parent's stream: agy
- * names each subagent's transcript (subagent_info.subagents[].log_uri), a JSONL file under
- * ~/.gemini/antigravity-cli/brain, where a refused step is `status: "ERROR"` with the deny-rule message. A transcript
- * outside that folder is not read, and one that can't be read is named in `notes`: its refusals are unknown.
+ * names each subagent's transcript (subagent_info.subagents[].log_uri), a JSONL file under antigravity-cli/brain in
+ * the call's gemini dir (`geminiDir`: a read-only call's own, else ~/.gemini), where a refused step is
+ * `status: "ERROR"` with the deny-rule message. A transcript outside that folder is not read, and one that can't be
+ * read is named in `notes`: its refusals are unknown.
  */
-function agySubagentDenials(steps, home = os.homedir(), who = 'the model', { includeTranscripts = true } = {}) {
+function agySubagentDenials(steps, geminiDir = path.join(os.homedir(), '.gemini'), who = 'the model', { includeTranscripts = true } = {}) {
   const denied = [], notes = [], seen = new Set();
   let brain = null;
   if (includeTranscripts) {
-    try { brain = fs.realpathSync(path.join(home, '.gemini', 'antigravity-cli', 'brain')) + path.sep; } catch { /* no brain folder: every transcript is outside it */ }
+    try { brain = fs.realpathSync(path.join(geminiDir, 'antigravity-cli', 'brain')) + path.sep; } catch { /* no brain folder: every transcript is outside it */ }
   }
   for (const u of steps) {
     for (const s of Array.isArray(u?.subagent_info?.subagents) ? u.subagent_info.subagents : []) {
@@ -2288,14 +2236,14 @@ function agySubagentDenials(steps, home = os.homedir(), who = 'the model', { inc
  * The answer from one CLI's output, or an exit code and why. With a schema, the structured answer: claude's
  * structured_output (else its result), grok's structuredOutput (else its text), codex's stdout, as JSON text.
  */
-function readAnswer(vendor, id, r, schema = null, { cwd, grokHome, family, xSearch = false, agyBuild = false, agyTimeoutMin = AGY_TIMEOUT_MIN } = {}) {
+function readAnswer(vendor, id, r, schema = null, { cwd, grokHome, family, xSearch = false, agyBuild = false, agyTimeoutMin = AGY_TIMEOUT_MIN, agyGeminiDir } = {}) {
   if (!VENDORS.includes(vendor)) return { exit: 4, error: unwired(vendor) };
   if (r.error) return { exit: r.error.code === 'ENOENT' ? 3 : 4, error: `${vendor} could not start: ${r.error.message}` };
   if (r.signal) return { exit: 4, error: `${vendor} was stopped by ${r.signal}` };
   let answer;
   let extra = {};
   if (vendor === 'agy') {
-    const got = readAgy(id, r, family, agyBuild, agyTimeoutMin);
+    const got = readAgy(id, r, family, agyBuild, agyTimeoutMin, agyGeminiDir);
     if (got.answer === undefined) return got;
     ({ answer, ...extra } = got);
   } else if (vendor === 'codex') {
@@ -2534,6 +2482,7 @@ async function main(argv) {
   }
   let logFile = null;
   let wall = null;
+  let geminiDir = null;
   let resultFile = null;
   if (o.build && vendor === 'agy') {
     let left = agyTokenLeft();
@@ -2562,15 +2511,13 @@ async function main(argv) {
     resultFile = path.join(codexTmp, 'last-message.md');
     prompt = BUILD_PREAMBLE + prompt;
   } else if (vendor === 'agy') {
-    // The workspace and home first: they need no agy process, and an unprobed agy could load what they would refuse.
+    // The workspace first: it needs no agy process, and an unprobed agy could load what it would refuse.
     const workspace = agyWorkspaceFiles(cwd);
     if (workspace.length) {
       result.error = `${workspace.join(', ')}: agy runs a workspace's hooks, MCP servers, plugins and agents on every call, and no flag `
         + 'turns them off, so agy was not run. Ask another family, or run from a folder without them.';
       return finish(4);
     }
-    const problem = agyConfigProblem();
-    if (problem) { result.error = `${problem}, so agy was not run`; return finish(4); }
     const left = agyTokenLeft();
     if (left) { result.error = `${left.file} ${left.why}, so agy was not run: ${AGY_TOKEN_FIX}`; return finish(4); }
     const version = agyVersion(bin);
@@ -2595,6 +2542,8 @@ async function main(argv) {
     const broken = agyWallCanary(walled.params);
     if (broken) { result.error = `${broken}, so agy was not run`; return finish(4); }
     wall = walled.params;
+    geminiDir = path.join(wall.CALL_TMP, AGY_GEMINI_DIR);
+    try { fs.mkdirSync(geminiDir); } catch (e) { result.error = `agy's gemini dir for the call could not be made (${e.code || e.message}), so agy was not run`; return finish(4); }
   }
   if (vendor === 'grok') grokCall = grokCallEnv();
   const env = grokCall ? grokCall.env : wall ? { ...process.env, ...AGY_ENV, TMPDIR: wall.CALL_TMP }
@@ -2642,7 +2591,7 @@ async function main(argv) {
   // A role name is a watch kind as it stands; a family names no job, so its line says ask.
   startWatch(o.role !== undefined && /^[a-z][a-z0-9-]{0,31}$/.test(o.role) ? o.role : 'ask');
   let args;
-  try { args = argvFor(vendor, { ...m, prompt, cwd, mode, mcpOff, schema, logFile, allowCommands: o.allowCommands ?? [], resultFile, resume: o.resume ?? null, timeoutMin }); } catch (e) { result.error = `${e.message} — ${vendor} was not run`; return finish(4); }
+  try { args = argvFor(vendor, { ...m, prompt, cwd, mode, mcpOff, schema, logFile, geminiDir, allowCommands: o.allowCommands ?? [], resultFile, resume: o.resume ?? null, timeoutMin }); } catch (e) { result.error = `${e.message} — ${vendor} was not run`; return finish(4); }
   const gitStart = o.build ? buildGitStart(cwd) : null;
   const r = wall ? await run(SANDBOX_EXEC, agyWall(wall, [bin, ...args]), cwd, env)
     : await run(bin, args, cwd, env, { nativeBuild: o.build, postflight, ...(vendor === 'claude' && { input: prompt }) });
@@ -2741,9 +2690,10 @@ async function main(argv) {
     process.stderr.write(`ask-model: agy does not report which model answered; ${m.id} was requested (unverified).\n`);
     return finish(0);
   }
-  const got = readAnswer(vendor, m.id, r, schema, { cwd, grokHome: grokCall?.grokHome, family: m.family, xSearch: mode === 'x-search', agyTimeoutMin: timeoutMin });
+  // Both read the call's gemini dir, which finish() removes with the temp folder.
+  const got = readAnswer(vendor, m.id, r, schema, { cwd, grokHome: grokCall?.grokHome, family: m.family, xSearch: mode === 'x-search', agyTimeoutMin: timeoutMin, agyGeminiDir: geminiDir ?? undefined });
   if (got.timedOut) result.timedOut = true;
-  const signIn = wall ? agyAfterCall(logFile) : null;
+  const signIn = wall ? agyAfterCall(logFile, undefined, geminiDir) : null;
   if (signIn && got.answer !== undefined) {
     got.answer = undefined;
     got.exit = 4;
@@ -2775,7 +2725,7 @@ async function main(argv) {
   return finish(got.exit ?? 0);
 }
 
-export { AGY_ENV, AGY_TOKEN_FIX, AGY_TOKEN_PATH, AGY_WALL, SANDBOX_EXEC, agyAfterCall, agyReadRoot, agySubagentDenials, agyTokenLeft, agyWall, agyWallCanary, agyWallParams, agyWallProblem, allowCommandsProblem, argvFor, readAnswer, sandboxProblem };
+export { AGY_ENV, AGY_GEMINI_DIR, AGY_TOKEN_FIX, AGY_TOKEN_PATH, AGY_WALL, SANDBOX_EXEC, agyAfterCall, agyReadRoot, agySubagentDenials, agyTokenLeft, agyWall, agyWallCanary, agyWallParams, agyWallProblem, allowCommandsProblem, argvFor, readAnswer, sandboxProblem };
 
 /**
  * For `model-id --install`, after it has copied the resolver: this file beside
