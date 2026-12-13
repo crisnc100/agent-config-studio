@@ -261,6 +261,41 @@ fs.readFileSync = (file, ...args) => {
   const geminiInstalled = await account('gemini', 'Antigravity subscription');
   ok('once ~/.gemini exists, the first gemini seat offers the agy template and writes no file', geminiInstalled.status === 200
     && geminiInstalled.data.guideTemplate === 'agy' && !fs.existsSync(home('.gemini', 'GEMINI.md')));
+
+  const agyPreview = await propose('agy');
+  ok('agy template through HTTP is blocks-only and leaves out CLAUDE.md agreement text', agyPreview.status === 200
+    && countBlocks(agyPreview.data.proposed) === 1
+    && !agyPreview.data.proposed.includes('Keep the original bytes')
+    && !fs.existsSync(home('.gemini', 'GEMINI.md')));
+  ok('agy template accepts and writes GEMINI.md', (await accept(agyPreview.data)).status === 200
+    && read(home('.gemini', 'GEMINI.md')) === agyPreview.data.proposed);
+
+  const agyToken = home('.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+  const agyConv = home('.gemini', 'antigravity-cli', 'conversations', 'c1.json');
+  const agyMcp = home('.gemini', 'config', 'mcp_config.json');
+  const agySkills = home('.gemini', 'config', 'skills.json');
+  for (const [f, body] of [
+    [agyToken, 'SECRET_TOKEN\n'],
+    [agyConv, '{"chat":"private"}\n'],
+    [agyMcp, '{"mcpServers":{}}\n'],
+    [agySkills, '{"skills":[]}\n'],
+  ]) {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    write(f, body);
+  }
+  for (const [label, f] of [['oauth token', agyToken], ['conversations file', agyConv], ['mcp_config.json', agyMcp]]) {
+    const r = await request(`/api/file?path=${encodeURIComponent(f)}`);
+    ok(`GET /api/file refuses ~/.gemini ${label} (403)`, r.status === 403 && !JSON.stringify(r.data).includes('SECRET_TOKEN'), JSON.stringify(r));
+  }
+  for (const [label, f] of [['GEMINI.md', home('.gemini', 'GEMINI.md')], ['config/skills.json', agySkills]]) {
+    const r = await request(`/api/file?path=${encodeURIComponent(f)}`);
+    ok(`GET /api/file allows ~/.gemini ${label} (200)`, r.status === 200, JSON.stringify(r));
+  }
+  const agyBadPack = await request('/api/packs/plan', { action: 'install', pack: 'handoff', harnesses: ['agy'] });
+  ok('POST /api/packs/plan refuses agy for a pack with no agy part (400)', agyBadPack.status === 400 && /unknown harness "agy"/.test(agyBadPack.data?.error), JSON.stringify(agyBadPack));
+  const agyGoodPack = await request('/api/packs/plan', { action: 'install', pack: 'review-gate', parts: ['instructions'], harnesses: ['agy'] });
+  ok('POST /api/packs/plan accepts agy for review-gate instructions', agyGoodPack.status === 200
+    && agyGoodPack.data.preview.some((row) => row.path === '~/.gemini/GEMINI.md'), JSON.stringify(agyGoodPack.data));
 } catch (e) {
   ok('the harness registry checks completed', false, e.stack);
 } finally {

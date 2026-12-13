@@ -384,6 +384,31 @@ console.log('\nC16 two installs at once leave a valid state.json');
   ok('C16 a crashed writer\'s lock is taken over', r.code === 0 && sb.state().packs.handoff, r.out);
 }
 
+console.log('\nreview-gate instructions for agy (~/.gemini/GEMINI.md)');
+{
+  const sb = box('agy-inst', { clis: ['agy'], dirs: ['agy'] });
+  const geminiMd = path.join(sb.home, '.gemini', 'GEMINI.md');
+  const rulesDir = path.join(sb.home, '.gemini', 'config', 'rules');
+  const r = sb.packs(['install', 'review-gate', '--part', 'instructions', '--harness', 'agy', '--yes']);
+  const text = sb.read(geminiMd) || '';
+  ok('agy satisfies review-gate CLI requirement and installs the instructions block into ~/.gemini/GEMINI.md',
+    r.code === 0 && text.includes('<!-- acs-pack:review-gate/instructions begin -->') && text.includes('<!-- acs-pack:review-gate/instructions end -->'), r.out);
+  ok('…and writes nothing under ~/.gemini/config/rules/', !fs.existsSync(rulesDir));
+  const st = sb.json(['status', 'review-gate', '--no-trust-check']);
+  const part = st.data?.packs?.[0]?.parts?.find((p) => p.id === 'instructions');
+  ok('status reports review-gate/instructions installed for agy', part?.statuses?.join() === 'installed' && part?.harnesses?.join() === 'agy', JSON.stringify(part));
+  const un = sb.packs(['uninstall', 'review-gate', '--yes']);
+  ok('uninstalling removes the created GEMINI.md cleanly', un.code === 0 && !fs.existsSync(geminiMd), un.out);
+
+  // Other harnesses' installs are unchanged when agy is not present.
+  const other = box('no-agy-inst', { clis: ['claude', 'codex'] });
+  const ro = other.packs(['install', 'review-gate', '--part', 'instructions', '--yes']);
+  ok('without agy, review-gate instructions writes CLAUDE.md and AGENTS.md only (no ~/.gemini)',
+    ro.code === 0 && fs.existsSync(path.join(other.home, '.claude', 'CLAUDE.md'))
+      && fs.existsSync(path.join(other.env.CODEX_HOME, 'AGENTS.md'))
+      && !fs.existsSync(path.join(other.home, '.gemini')), ro.out);
+}
+
 for (const b of boxes) b.cleanup();
 assertRealHomesUnchanged(realBefore, ok);
 done();

@@ -47,7 +47,7 @@ Where each file lands:
 | `packs/<id>/skills/claude/<skill>/…` | `~/.claude/skills/<skill>/…` |
 | `packs/<id>/skills/codex/<skill>/…` | `$CODEX_HOME/skills/<skill>/…` (default `~/.codex`) |
 | `packs/review-gate/runtime/…` | `~/.agent-config-studio/review-gate/…`, once, whichever harnesses use it |
-| `packs/review-gate/instructions/review-gate.md` | a marked block in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` |
+| `packs/review-gate/instructions/review-gate.md` | a marked block in `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.gemini/GEMINI.md` |
 | `packs/cursor/session/…` | `~/.agent-config-studio/cursor/hooks/…`, with a `sessionStart` entry in `~/.cursor/hooks.json` |
 | `packs/cursor/turns/…` | `~/.agent-config-studio/cursor/hooks/turns/…`, with `stop` and `sessionEnd` entries in `~/.cursor/hooks.json` |
 
@@ -121,7 +121,7 @@ Each part is `{ id, title, default, kind, harnesses, files, explain }`:
   checks and removes the part. Manifests never contain commands. A `codex-log-access` part also names
   `writableRoot`, the folder under `~/` it adds to `writable_roots` in each Codex home's config.toml (review-gate's
   review log, flag's field reports).
-- `harnesses` — the harnesses the part installs into (`claude`, `codex`, `cursor`); empty when it does not depend on one.
+- `harnesses` — the harnesses the part installs into (`claude`, `codex`, `cursor`, `agy`); empty when it does not depend on one.
 - `files` — the source files, as paths from the root of the ACS package. The worktree part points at
   `bin/install-worktree.mjs` and `tools/worktree/`, which ACS already ships, rather than copying them.
 - `explain` — inherits the pack's `explain` and overrides only the fields that differ. Its `changes` is always its

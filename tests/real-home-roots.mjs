@@ -107,5 +107,17 @@ console.log('\nreal-home tripwire, following roots.json');
   cleanup();
 }
 
+// ~/.gemini is watched too: GEMINI.md content and ~/.gemini entry names.
+{
+  const { T, put, scenario, cleanup } = scratch('gemini');
+  const gem = put('.gemini/GEMINI.md', '# agy AAAA\n');
+  put('.gemini/antigravity-cli/history.jsonl', '{"turn":1}\n');
+  scenario('an untouched ~/.gemini', () => {}, false);
+  scenario('an in-place edit of ~/.gemini/GEMINI.md', () => sameShape(gem, '# agy ZZZZ\n'), true, () => sameShape(gem, '# agy AAAA\n'));
+  scenario('a new file appearing at the top of ~/.gemini', () => put('.gemini/stray.md', 'x\n'), true, () => fs.rmSync(path.join(T, '.gemini', 'stray.md')));
+  scenario('live churn under ~/.gemini/antigravity-cli (not content-hashed)', () => put('.gemini/antigravity-cli/history.jsonl', '{"turn":2}\n'), false);
+  cleanup();
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
