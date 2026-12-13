@@ -173,7 +173,7 @@ try {
     const pa = (await post('/api/model-guide/propose', { target: 'agy', action: 'install' })).body;
     ok('agy: accept creates GEMINI.md with the block', (await post('/api/model-guide/accept', { id: pa.id })).status === 200 && fs.readFileSync(files.agy, 'utf8') === pa.proposed);
     const updated = (await get('/api/model-guide')).body.targets;
-    ok('all five guide statuses are now current', updated.length === 5 && updated.every((t) => t.status === 'current'));
+    ok('all five guide statuses are now current', updated.map((t) => t.key).join(',') === 'claude,codex,grok,cursor,agy' && updated.every((t) => t.status === 'current'));
 
     const pr = (await post('/api/model-guide/propose', { target: 'claude', action: 'remove' })).body;
     fs.appendFileSync(files.claude, 'an edit made in an editor\n');

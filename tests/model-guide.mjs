@@ -434,7 +434,7 @@ try {
     const g = createModelGuide({ hist: quiet });
     const st = g.status().targets;
     const by = Object.fromEntries(st.map((t) => [t.key, t]));
-    ok('all five are listed', st.length === 5);
+    ok('all five are listed', st.map((t) => t.key).join(',') === 'claude,codex,grok,cursor,agy');
     ok('a folder in place of the file → error: directory', by.grok.status === 'error' && by.grok.reason === 'directory', JSON.stringify(by.grok));
     ok('over 1 MB → error: too large', by.claude.status === 'error' && by.claude.reason === 'too-large', JSON.stringify(by.claude));
     ok('R5 not UTF-8 → its own status, no proposals', by.codex.status === 'not-utf8' && (await rejects(() => g.propose({ target: 'codex', action: 'install' })))?.status === 409);
@@ -606,6 +606,15 @@ try {
         !paths.isDenied(p) && !paths.isCredential(p)
           && paths.resolveSafe(p) === p && paths.assertWritable(p) === p && paths.openUserFile(p).buf.length > 0);
     }
+  }
+
+  console.log('\nmodel guide: templateOffer');
+  {
+    reset();
+    fs.mkdirSync(CODEX); fs.mkdirSync(GEMINI);
+    const g = createModelGuide({ hist: quiet });
+    ok('templateOffer returns the key for mapped harnesses with missing files', g.templateOffer('codex') === 'codex' && g.templateOffer('agy') === 'agy');
+    ok('templateOffer returns null for a harness key with no guide target', ['unmapped', 'toString', '', null, undefined].every((k) => g.templateOffer(k) === null));
   }
 } finally {
   _setAcceptHook(null);

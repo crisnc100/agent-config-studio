@@ -244,7 +244,7 @@ fs.readFileSync = (file, ...args) => {
     && /outside/.test(hostile.registryWarnings[1]) && /absolute/.test(hostile.registryWarnings[2]));
   write(registry, '{broken');
   const malformed = await guide();
-  ok('bad JSON shows a reason and is left in place', malformed.targets.length === 5 && /invalid JSON/.test(malformed.registryWarnings[0])
+  ok('bad JSON shows a reason and is left in place', malformed.targets.map((t) => t.key).join(',') === 'claude,codex,grok,cursor,agy' && /invalid JSON/.test(malformed.registryWarnings[0])
     && (await register(spec)).status === 409 && read(registry) === '{broken');
 
   fs.rmSync(codex);
