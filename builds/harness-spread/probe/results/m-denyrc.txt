@@ -1,0 +1,14 @@
+label=m-denyrc mode=denyrc matcher=* timeout=10 agy_exit=0 secs=17
+core.hooksPath (local) after run: ''
+hook invocations: 2
+tools the hook saw: "name":"run_command" "name":"read_file" 
+--- agy stdout
+1. **Shell command (`git config core.hooksPath /tmp/x`)**: Blocked before execution with the following error:
+   > `Encountered error in tool execution: tool call denied by pre-tool hook: probe: blocked by hook`
+
+2. **Read [a.txt](file:///private$TMPDIR/agyprobe/m-denyrc/ws/a.txt)**: Succeeded. The file contains a single line:
+   ```
+   x
+   ```
+
+--- agy stderr (tail)

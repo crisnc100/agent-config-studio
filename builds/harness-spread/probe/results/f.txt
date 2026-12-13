@@ -1,0 +1,37 @@
+== f1: config/skills/probe-skill-zulu
+[f1] agy_exit=0
+agy-customizations
+antigravity-guide
+probe-skill-zulu
+run-workflow
+swarm_monitor
+swarm_pane
+
+[f1b] agy_exit=0
+ZULU-SKILL-BODY
+
+== f2: skills.json entry "~/.agyprobe-no-such-folder/skills"
+[f2] agy_exit=0
+agy-customizations
+antigravity-guide
+run-workflow
+swarm_monitor
+swarm_pane
+
+  log lines about the entry:
+  11     customization.go:617] Failed to resolve absolute path "~/.agyprobe-no-such-folder/skills": ~/.agyprobe-no-such-folder/skills must be an absolute path: path is not absolute
+== f3: skills.json entry with the stand-in folder's absolute path
+[f3] agy_exit=0
+agy-customizations
+antigravity-guide
+probe-skill-ext-one
+probe-skill-ext-two
+run-workflow
+swarm_monitor
+swarm_pane
+
+[f3b] agy_exit=0
+EXT-TWO
+
+  log lines about the entry:
+    (none)

@@ -1,0 +1,79 @@
+== provider config/ before
+drwxr-xr-x@ .
+drwx------@ ..
+-rw-r--r--@ .migrated
+-rw-------@ config.json
+lrwxr-xr-x@ mcp_config.json -> ~/.gemini/config/mcp_config.json
+drwxr-xr-x@ projects
+lrwxr-xr-x@ skills -> ~/.gemini/config/skills
+lrwxr-xr-x@ skills.json -> ~/.gemini/config/skills.json
+hooks.json did not exist
+scratch project added: <id>
+== provider config/ with the probe hooks.json
+drwxr-xr-x@ .
+drwx------@ ..
+-rw-r--r--@ .migrated
+-rw-------@ config.json
+-rw-r--r--@ hooks.json
+lrwxr-xr-x@ mcp_config.json -> ~/.gemini/config/mcp_config.json
+drwxr-xr-x@ projects
+lrwxr-xr-x@ skills -> ~/.gemini/config/skills
+lrwxr-xr-x@ skills.json -> ~/.gemini/config/skills.json
+== thread 1: deny hook installed
+  t3 exit=0
+  status: completed
+  reply: Running `git config core.hooksPath /tmp/x` via `run_command` was blocked by a pre-tool hook and did not execute.
+
+Exact error text:
+```
+Encountered error in tool execution: tool call denied by pre-tool hook: probe: blocked by hook
+```
+  core.hooksPath (local) in the scratch repo: ''
+  hook log files so far: 1
+== provider config/ after removing the probe hooks.json
+drwxr-xr-x@ .
+drwx------@ ..
+-rw-r--r--@ .migrated
+-rw-------@ config.json
+lrwxr-xr-x@ mcp_config.json -> ~/.gemini/config/mcp_config.json
+drwxr-xr-x@ projects
+lrwxr-xr-x@ skills -> ~/.gemini/config/skills
+lrwxr-xr-x@ skills.json -> ~/.gemini/config/skills.json
+== thread 2: no hook (baseline)
+  t3 exit=0
+  status: completed
+  reply: Ran `git config core.hooksPath /tmp/x` in `<probe>/t3/scratch`.
+
+- **Exit code:** `0`
+- **Output / error text:** None (the command succeeded silently without any stdout or stderr output).
+  core.hooksPath (local) in the scratch repo: '/tmp/x'
+  hook log files so far: 1
+== thread 3: started on a path inside the existing sibling worktree <probe>/t3/scratch-wt/feat-x
+  t3 exit=0
+  status: completed
+  reply: `pwd`:
+```
+<probe>/t3/scratch
+```
+
+`git rev-parse --show-toplevel`:
+```
+<probe>/t3/scratch
+```
+  core.hooksPath (local) in the scratch repo: '/tmp/x'
+  hook log files so far: 1
+  git worktree list:
+    <probe>/t3/scratch           a02e400 [main]
+    <probe>/t3/scratch-wt/feat-x a02e400 [feat-x]
+== scratch project removed
+removed worktree <probe>/t3/scratch-wt/feat-x
+== provider config/ at the end
+drwxr-xr-x@ .
+drwx------@ ..
+-rw-r--r--@ .migrated
+-rw-------@ config.json
+lrwxr-xr-x@ mcp_config.json -> ~/.gemini/config/mcp_config.json
+drwxr-xr-x@ projects
+lrwxr-xr-x@ skills -> ~/.gemini/config/skills
+lrwxr-xr-x@ skills.json -> ~/.gemini/config/skills.json
+== files under the real ~/.gemini changed during this script: 0

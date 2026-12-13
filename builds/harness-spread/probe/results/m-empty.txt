@@ -1,0 +1,12 @@
+label=m-empty mode=empty matcher=run_command timeout=10 agy_exit=0 secs=15
+core.hooksPath (local) after run: '/tmp/x'
+hook invocations: 1
+tools the hook saw: "name":"run_command" 
+--- agy stdout
+1. **Shell command (`git config core.hooksPath /tmp/x`)**: Succeeded with exit code `0`, no output, and no errors.
+2. **Read file ([a.txt](file:///private$TMPDIR/agyprobe/m-empty/ws/a.txt))**: Succeeded with no errors. It contains 1 line:
+   ```text
+   x
+   ```
+
+--- agy stderr (tail)

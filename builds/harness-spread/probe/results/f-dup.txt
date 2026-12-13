@@ -1,0 +1,23 @@
+== a
+[dup-a] agy_exit=0
+FROM-SKILLS-JSON
+
+- **Full path of `SKILL.md` read:** [<probe>/fdup/a/ext-skills/dup-skill/SKILL.md](file://<probe>/fdup/a/ext-skills/dup-skill/SKILL.md)
+- **Number of skills named `dup-skill` visible:** 1
+
+== b
+[dup-b] agy_exit=0
+FROM-SKILLS-JSON
+
+- **Full path read:** [<probe>/fdup/b/ext-skills/dup-skill/SKILL.md](file://<probe>/fdup/b/ext-skills/dup-skill/SKILL.md)
+- **Number of skills named `dup-skill` visible:** 1
+
+== c
+[dup-c] agy_exit=0
+FROM-CONFIG-SKILLS
+
+- **Full path:** [<probe>/fdup/c/g/config/skills/dup-skill/SKILL.md](file://<probe>/fdup/c/g/config/skills/dup-skill/SKILL.md)
+- **Skills named `dup-skill` visible:** 1
+
+== log lines naming duplicates or conflicts, all runs
+(none)

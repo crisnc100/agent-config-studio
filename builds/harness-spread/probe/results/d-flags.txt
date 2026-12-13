@@ -1,0 +1,13 @@
+== underscore-equals
+OK
+exit=0
+== underscore-space
+OK
+exit=0
+== hyphen-equals
+flags provided but not defined: -gemini-dir
+Usage of agy:
+exit=2
+g1 created: yes
+g2 created: yes
+g3 created: no

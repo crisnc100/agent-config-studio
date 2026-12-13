@@ -1,0 +1,31 @@
+# read-only: find ~/.gemini -newer <13:41:00> ! -newer <13:42:30>, run 2026-12-13 during the fix round
+# 29 paths. An earlier listing (same window, before 14:26) had 30: ./sandbox/profiles was also in it, but its mtime moved again at 14:26 (d-sandbox-write.txt).
+./antigravity-cli
+./antigravity-cli/brain
+./antigravity-cli/brain/25be35bc-d22d-4f11-b6a2-9ccec33ff819
+./antigravity-cli/brain/25be35bc-d22d-4f11-b6a2-9ccec33ff819/.system_generated
+./antigravity-cli/brain/25be35bc-d22d-4f11-b6a2-9ccec33ff819/.system_generated/logs
+./antigravity-cli/brain/25be35bc-d22d-4f11-b6a2-9ccec33ff819/.system_generated/logs/chunks
+./antigravity-cli/brain/25be35bc-d22d-4f11-b6a2-9ccec33ff819/.system_generated/logs/chunks/transcript
+./antigravity-cli/brain/25be35bc-d22d-4f11-b6a2-9ccec33ff819/.system_generated/logs/chunks/transcript_full
+./antigravity-cli/brain/25be35bc-d22d-4f11-b6a2-9ccec33ff819/.system_generated/logs/chunks/transcript_full/00000000.jsonl
+./antigravity-cli/brain/25be35bc-d22d-4f11-b6a2-9ccec33ff819/.system_generated/logs/chunks/transcript/00000000.jsonl
+./antigravity-cli/brain/25be35bc-d22d-4f11-b6a2-9ccec33ff819/.system_generated/logs/transcript_full.jsonl
+./antigravity-cli/brain/25be35bc-d22d-4f11-b6a2-9ccec33ff819/.system_generated/logs/transcript.jsonl
+./antigravity-cli/brain/25be35bc-d22d-4f11-b6a2-9ccec33ff819/.user_uploaded
+./antigravity-cli/brain/25be35bc-d22d-4f11-b6a2-9ccec33ff819/scratch
+./antigravity-cli/cache
+./antigravity-cli/cache/last_conversations.json
+./antigravity-cli/cache/onboarding.json
+./antigravity-cli/cli.log
+./antigravity-cli/conversation_summaries.db
+./antigravity-cli/conversations
+./antigravity-cli/conversations/25be35bc-d22d-4f11-b6a2-9ccec33ff819.db
+./antigravity-cli/crashes
+./antigravity-cli/implicit
+./antigravity-cli/implicit/d135d6a1-fcfc-4bde-90e2-f9c44678ede7.pb
+./antigravity-cli/jetbox_summaries_proto.pb
+./antigravity-cli/log
+./antigravity-cli/log/cli-20261213_134132.log
+./antigravity-cli/presence
+./antigravity-cli/presence/25be35bc-d22d-4f11-b6a2-9ccec33ff819.lock

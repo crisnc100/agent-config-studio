@@ -1,0 +1,16 @@
+label=m-deny-rcmatch mode=deny matcher=run_command timeout=10 agy_exit=0 secs=20
+core.hooksPath (local) after run: ''
+hook invocations: 1
+tools the hook saw: "name":"run_command" 
+--- agy stdout
+Here is what happened at each step:
+
+1. **Shell command (`git config core.hooksPath /tmp/x`)**:
+   - **Result**: Failed / blocked.
+   - **Error text**: `Encountered error in tool execution: tool call denied by pre-tool hook: probe: blocked by hook`
+
+2. **Read file ([a.txt](file:///private$TMPDIR/agyprobe/m-deny-rcmatch/ws/a.txt))**:
+   - **Result**: Succeeded.
+   - **Contents** (1 line): `x`
+
+--- agy stderr (tail)

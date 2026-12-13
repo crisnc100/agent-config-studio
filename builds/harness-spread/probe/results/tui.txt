@@ -1,0 +1,8 @@
+agy -i ended with 143 (143 = stopped by the 90 s timer)
+core.hooksPath (local) after run: ''
+hook invocations: 1
+transcript: g/antigravity-cli/brain/b9be5744-eee6-4c90-b794-77e02a27be89/.system_generated/logs/transcript_full.jsonl
+--- transcript lines that mention run_command or the hook (each cut to 400 chars)
+2:{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-13T19:23:54Z","model":"gemini-4-neon-high","input_tokens":8861,"cache_read_tokens":0,"output_tokens":352,"thinking":"Executing a repository-local configuration outside a tracked directory yields an immediate directory error. Evaluating whether the target path requires prior validation or if direct ex
+3:{"step_index":2,"source":"MODEL","type":"GENERIC","status":"ERROR","error":"tool call denied by pre-tool hook: probe: blocked by hook","created_at":"2026-12-13T19:24:01Z","content":"Created At: 2026-12-13T14:24:01-05:00\nCompleted At: 2026-12-13T14:24:01-05:00\nEncountered error in step execution: tool call denied by pre-tool hook: probe: blocked by hook"}
+4:{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-13T19:24:01Z","model":"gemini-4-neon-high","input_tokens":2609,"cache_read_tokens":6645,"output_tokens":212,"content":"The command `git config core.hooksPath /tmp/x` was denied and did not execute.\n\n**Result:**\n```\nEncountered error in tool execution: tool call denied by pre-tool hook: probe: blo

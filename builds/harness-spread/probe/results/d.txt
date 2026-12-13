@@ -1,0 +1,42 @@
+== run 1: --gemini_dir=clean --dangerously-skip-permissions, default model
+  exit=0 reply: DONE
+  made.txt: made
+  stand-in marker hook calls: 0
+  sign-in lines:
+    keyring.go:64] keyringAuth: loaded token, expiry=<time> expired=false
+    printmode.go:410] Print mode: not authenticated, trying silent auth
+    printmode.go:412] Print mode: silent auth succeeded
+    server_oauth.go:226] OAuth: authenticated successfully as <account>
+    server.go:4889] Auth succeeded, refreshing features and managers
+  hook loading lines:
+    hooks_manager.go:54] loaded 0 named hooks from 0 hooks.json file(s)
+  models in the transcript:
+      2 "model":"gemini-4-neon-high"
+== run 2: --gemini_dir=clean --model gemini-4-carbon
+  exit=0 reply: CARBON-OK
+  sign-in lines:
+    keyring.go:64] keyringAuth: loaded token, expiry=<time> expired=false
+    printmode.go:410] Print mode: not authenticated, trying silent auth
+    printmode.go:412] Print mode: silent auth succeeded
+    server_oauth.go:226] OAuth: authenticated successfully as <account>
+    server.go:4889] Auth succeeded, refreshing features and managers
+  hook loading lines:
+    hooks_manager.go:54] loaded 0 named hooks from 0 hooks.json file(s)
+  models in the transcript:
+      1 "model":"gemini-4-carbon-medium"
+      2 "model":"gemini-4-neon-high"
+  stand-in marker hook calls: 0
+== run 3 (control): --gemini_dir=standin
+  exit=0 reply: DONE
+  stand-in marker hook calls: 2 ( 1 "hookEventName":"PreToolUse"; 1 "hookEventName":"SessionStart";)
+  sign-in lines:
+    keyring.go:64] keyringAuth: loaded token, expiry=<time> expired=false
+    printmode.go:410] Print mode: not authenticated, trying silent auth
+    printmode.go:412] Print mode: silent auth succeeded
+    server_oauth.go:226] OAuth: authenticated successfully as <account>
+    server.go:4889] Auth succeeded, refreshing features and managers
+  hook loading lines:
+    hooks_manager.go:54] loaded 1 named hooks from 1 hooks.json file(s)
+  models in the transcript:
+      2 "model":"gemini-4-neon-high"
+== the real ~/.gemini did not change during any call (agy_run checks this and would have stopped the script)
