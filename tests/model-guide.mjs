@@ -624,6 +624,18 @@ try {
         && acceptOver.message.includes('24001') && acceptOver.message.includes('24000')
         && fs.readFileSync(files.codex, 'utf8') === overPrefix, acceptOver?.message);
 
+    // A dangling GEMINI.md -> ~/.codex/agents.md while AGENTS.md does not exist yet: the Codex template
+    // would create the file agy reads, so agy's limit applies (case-insensitive disk; over-applied otherwise).
+    fs.unlinkSync(files.agy); fs.unlinkSync(files.codex);
+    fs.symlinkSync(path.join(CODEX, 'agents.md'), files.agy);
+    const danglingOver = await rejects(() => g.propose({ target: 'codex', action: 'template' }));
+    ok('a Codex template through a dangling, case-different GEMINI.md link over 24,000 bytes is refused with 413',
+      danglingOver?.status === 413 && danglingOver.payload?.reason === 'too-large' && danglingOver.message.includes('24000')
+        && !fs.existsSync(files.codex), danglingOver?.message);
+    fs.unlinkSync(files.agy);
+    fs.writeFileSync(files.codex, overPrefix);
+    fs.symlinkSync(files.codex, files.agy);
+
     // Smallest limit wins when multiple harnesses with limitBytes resolve to the same real file.
     const tightest = typeof harnesses.limitHarnessFor === 'function'
       ? harnesses.limitHarnessFor(files.codex, {

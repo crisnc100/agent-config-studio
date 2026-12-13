@@ -171,8 +171,10 @@ What it writes:
 
 - **Your CLIs' own homes** (`~/.claude`, `~/.codex`, `~/.agents`, `~/.grok`, `~/.cursor`,
   `~/.gemini`, `~/.config/worktree`): editable regardless of your folder choices. Sign-in
-  files stay closed, and so does agy's own folder, `~/.gemini/antigravity-cli`, which
-  holds its token and conversation history.
+  files stay closed. Other Google tools keep tokens and settings in `~/.gemini` too, so
+  there ACS opens only `GEMINI.md` and `config/skills.json`; everything else in it
+  (`config/rules/`, `config/hooks.json`, `config/config.json`, `settings.json`,
+  `antigravity-cli/` and the rest) stays closed.
 - **Inside project folders you marked edit:** the instruction files
   (`CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.worktrees.conf`). Setting a project
   up under **Worktrees** also runs `wtinit` there, which creates the project's
