@@ -154,8 +154,8 @@ The file's header spells out the format.
   `ACS_SUITE`, `tests/phase1.mjs` runs live.
 - CI (`.github/workflows/ci.yml`) shows seven checks. `syntax`; `guards` (the
   `guards` group); `offline` (the `offline` group with `--jobs 4`, on Node
-  20.0.0, the declared minimum, with `ACS_SUITE=offline`); `packs (ubuntu-latest)`
-  and `packs (macos-latest)` (the pack tests below); `package` (Node 20.0.0:
+  20.0.0, the declared minimum, with `ACS_SUITE=offline`); `packs-linux`
+  and `packs-macos` (the two legs of the `packs` job: the pack tests below); `package` (Node 20.0.0:
   `npm pack`, then `tests/package.mjs` and `tests/bunx.mjs` named with that
   tarball, since they take it); and `stranger-macos` (the `stranger-macos`
   group on the current LTS Node, which includes `tests/package.mjs` packing

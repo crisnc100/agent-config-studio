@@ -85,10 +85,17 @@ jobs:
     # whose /usr/bin has no gh. On a PR that leaves packs/ alone each leg
     # skips its steps, not the job, so the check reports pass: merge.mjs
     # refuses a skipped check.
+    # The check names (packs-linux, packs-macos) do not follow the runner
+    # image label, so branch protection can name them.
+    name: packs-${{ matrix.leg }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - leg: linux
+            os: ubuntu-latest
+          - leg: macos
+            os: macos-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
