@@ -12,9 +12,7 @@
     "response": "real"
   },
   "f4": {
-    "status": "deferred",
-    "reason": "Chat mail by session id and terminal mail by handle are fixed; the remaining step (getting a terminal agent's handle, which agent show does not return) is x1, deferred.",
-    "fix": "Match agent show's paneKey to a terminal list --json row and use its handle.",
+    "status": "fixed",
     "response": "real"
   },
   "f5": {
