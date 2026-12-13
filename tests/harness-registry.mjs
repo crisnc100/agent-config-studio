@@ -46,7 +46,7 @@ const hook = (extra) => {
 
 try {
   fs.mkdirSync(studio, { recursive: true });
-  ok('status lists the four shipped keys in order', (await guide()).targets.map((t) => t.key).join(',') === 'claude,codex,grok,cursor');
+  ok('status lists the five shipped keys in order', (await guide()).targets.map((t) => t.key).join(',') === 'claude,codex,grok,cursor,agy');
   ok('a missing home refuses a template without creating a folder', (await propose('grok')).status === 409 && !fs.existsSync(home('.grok')));
   ok('Claude keeps Add for its missing instruction file', (await row('claude')).canTemplate === false && (await propose('claude')).status === 409);
   const noAgreement = await propose('codex');
@@ -239,12 +239,12 @@ fs.readFileSync = (file, ...args) => {
     retained,
   ] });
   const hostile = await guide();
-  ok('bad entries show indexed reasons, and the valid entry remains', hostile.targets.map((t) => t.key).join(',') === 'claude,codex,grok,cursor,valid'
+  ok('bad entries show indexed reasons, and the valid entry remains', hostile.targets.map((t) => t.key).join(',') === 'claude,codex,grok,cursor,agy,valid'
     && hostile.registryWarnings.length === 3 && /reserved/.test(hostile.registryWarnings[0])
     && /outside/.test(hostile.registryWarnings[1]) && /absolute/.test(hostile.registryWarnings[2]));
   write(registry, '{broken');
   const malformed = await guide();
-  ok('bad JSON shows a reason and is left in place', malformed.targets.length === 4 && /invalid JSON/.test(malformed.registryWarnings[0])
+  ok('bad JSON shows a reason and is left in place', malformed.targets.length === 5 && /invalid JSON/.test(malformed.registryWarnings[0])
     && (await register(spec)).status === 409 && read(registry) === '{broken');
 
   fs.rmSync(codex);
@@ -255,7 +255,12 @@ fs.readFileSync = (file, ...args) => {
   const two = await account('codex', 'Another account');
   ok('a second account has no template offer', two.status === 200 && !Object.hasOwn(two.data, 'guideTemplate'));
   const gemini = await account('gemini', 'Another subscription');
-  ok('a subscription with no guide target has no offer', gemini.status === 200 && !Object.hasOwn(gemini.data, 'guideTemplate'));
+  ok('a subscription whose harness folder is absent has no offer', gemini.status === 200 && !Object.hasOwn(gemini.data, 'guideTemplate'));
+  await request('/api/usage/seats/remove', { id: gemini.data.seat.id });
+  fs.mkdirSync(home('.gemini'));
+  const geminiInstalled = await account('gemini', 'Antigravity subscription');
+  ok('once ~/.gemini exists, the first gemini seat offers the agy template and writes no file', geminiInstalled.status === 200
+    && geminiInstalled.data.guideTemplate === 'agy' && !fs.existsSync(home('.gemini', 'GEMINI.md')));
 } catch (e) {
   ok('the harness registry checks completed', false, e.stack);
 } finally {

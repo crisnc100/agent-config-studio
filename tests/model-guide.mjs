@@ -42,10 +42,11 @@ const quiet = { recordBaseline: async () => null, record: async () => null };
 const CLAUDE = path.join(home, '.claude');
 const CODEX = path.join(home, '.codex');
 const GROK = path.join(home, '.grok');
-const files = { claude: path.join(CLAUDE, 'CLAUDE.md'), codex: path.join(CODEX, 'AGENTS.md'), grok: path.join(GROK, 'AGENTS.md') };
+const GEMINI = path.join(home, '.gemini');
+const files = { claude: path.join(CLAUDE, 'CLAUDE.md'), codex: path.join(CODEX, 'AGENTS.md'), grok: path.join(GROK, 'AGENTS.md'), agy: path.join(GEMINI, 'GEMINI.md') };
 const writeRolesFile = (doc) => { fs.mkdirSync(path.dirname(rolesUserPath(home)), { recursive: true }); fs.writeFileSync(rolesUserPath(home), JSON.stringify(doc)); };
 const clearRoles = () => fs.rmSync(rolesUserPath(home), { force: true });
-const reset = () => { for (const d of [CLAUDE, CODEX, GROK, path.join(home, '.agents')]) fs.rmSync(d, { recursive: true, force: true }); clearRoles(); };
+const reset = () => { for (const d of [CLAUDE, CODEX, GROK, GEMINI, path.join(home, '.agents')]) fs.rmSync(d, { recursive: true, force: true }); clearRoles(); };
 
 try {
   console.log('\nmodel guide: G1 — the renderer');
@@ -277,11 +278,11 @@ try {
   console.log('\nmodel guide: G3 — propose and accept, on this temp HOME');
   {
     reset();
-    fs.mkdirSync(CLAUDE); fs.mkdirSync(CODEX); fs.mkdirSync(GROK);
+    fs.mkdirSync(CLAUDE); fs.mkdirSync(CODEX); fs.mkdirSync(GROK); fs.mkdirSync(GEMINI);
     fs.writeFileSync(files.claude, '# Claude\n');
     fs.writeFileSync(files.codex, 'codex\r\nnotes');
     const g = createModelGuide({ hist: quiet });
-    for (const key of ['claude', 'codex', 'grok']) {
+    for (const key of ['claude', 'codex', 'grok', 'agy']) {
       const before = fs.existsSync(files[key]) ? fs.readFileSync(files[key]) : null;
       const p = g.propose({ target: key, action: 'install' });
       ok(`${key}: propose returns the full before and after`, p.current === (before ? before.toString() : '') && p.proposed.includes('<!-- acs:model-guide v1') && p.base === (before ? `sha256:${sha(before)}` : 'absent'));
@@ -431,7 +432,7 @@ try {
     const g = createModelGuide({ hist: quiet });
     const st = g.status().targets;
     const by = Object.fromEntries(st.map((t) => [t.key, t]));
-    ok('all four are listed', st.length === 4);
+    ok('all five are listed', st.length === 5);
     ok('a folder in place of the file → error: directory', by.grok.status === 'error' && by.grok.reason === 'directory', JSON.stringify(by.grok));
     ok('over 1 MB → error: too large', by.claude.status === 'error' && by.claude.reason === 'too-large', JSON.stringify(by.claude));
     ok('R5 not UTF-8 → its own status, no proposals', by.codex.status === 'not-utf8' && (await rejects(() => g.propose({ target: 'codex', action: 'install' })))?.status === 409);
