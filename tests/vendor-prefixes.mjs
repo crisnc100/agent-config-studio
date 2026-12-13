@@ -42,22 +42,21 @@ for (const [file, name] of [['packs/review-gate/runtime/review.mjs', 'VENDOR_PRE
 const ask = read('tools/ask-model.mjs');
 
 // agy's containment lives in two runtimes (ask-model and the review gate, installed apart): the same deny list, the
-// same probed version and the same workspace names, or one of them refuses less than the other.
+// same probed version, the same workspace names and the same gemini dir, or one of them refuses less than the other.
 const rev = read('packs/review-gate/runtime/review.mjs');
 const line = (src, name) => (new RegExp(`^const ${name} = (.+?);?$`, 'm').exec(src)?.[1] ?? null);
-for (const name of ['AGY_SETTINGS', 'AGY_VERSION', 'AGY_WORKSPACE', 'AGY_CMUX_HOOK', 'AGY_ENV']) {
+for (const name of ['AGY_SETTINGS', 'AGY_VERSION', 'AGY_WORKSPACE', 'AGY_GEMINI_DIR', 'AGY_ENV']) {
   const a = line(ask, name), r = line(rev, name);
   ok(`${name} is the same literal in ask-model and the review runtime`, a !== null && a === r, `${a} | ${r}`);
 }
 const ws = Function(`return (${line(ask, 'AGY_WORKSPACE')})`)();
 ok('AGY_WORKSPACE names the approved folders and files', JSON.stringify(ws) === JSON.stringify({
   dirs: ['.agents', '.agent', '_agents', '_agent'], names: ['hooks.json', 'mcp_config.json', 'plugins.json', 'agents.json', 'plugins', 'agents'] }), JSON.stringify(ws));
-const cmux = Function(`return (${line(ask, 'AGY_CMUX_HOOK')})`)();
-ok('AGY_CMUX_HOOK is cmux\'s hook command as cmux writes it (tests/fixtures/cmux-antigravity-hook.txt)', cmux === read('tests/fixtures/cmux-antigravity-hook.txt').trim());
-// The part that makes the hook harmless: under CMUX_ANTIGRAVITY_HOOKS_DISABLED=1 it drains stdin, prints {} and skips the rest.
-ok('the template opens with the disable check', cmux.startsWith(": cmux-antigravity-hook-v2; :; printenv CMUX_ANTIGRAVITY_HOOKS_DISABLED | grep -qx 1 && { :; { cat >/dev/null 2>/dev/null || true; echo '{}'; }; } || { "));
-ok('the template leaves open only the socket path (quoted) and the event', (cmux.match(/<SOCK>/g) || []).length === 2 && (cmux.match(/'<SOCK>'/g) || []).length === 2
-  && (cmux.match(/<EVENT>/g) || []).length === 3 && !/<(?!SOCK>|EVENT>)[A-Z]+>/.test(cmux));
+// A read-only call runs with its own gemini dir and never loads ~/.gemini/config, so neither runtime checks that
+// folder or keeps cmux's hook template: an exact-match allowance would read as protection the call does not need.
+for (const [file, src] of [['tools/ask-model.mjs', ask], ['packs/review-gate/runtime/review.mjs', rev]]) {
+  ok(`${file} has no ~/.gemini/config check and no cmux hook template`, !/agyConfigProblem|AGY_CMUX_HOOK|agyCmuxHook|cmux-antigravity-hook/.test(src));
+}
 const deny = Function(`return (${line(ask, 'AGY_SETTINGS')})`)().permissions.deny;
 ok('the agy deny list covers commands, writes, MCP and every URL action', ['command(*)', 'write_file(*)', 'mcp(*)', 'read_url(*)', 'download_url(*)', 'execute_url(*)'].every((d) => deny.includes(d)), JSON.stringify(deny));
 ok('tools/ask-model.mjs imports vendorOf from lib/models.js', /import \{[^}]*\bvendorOf\b[^}]*\} from '\.\.\/lib\/models\.js'/.test(ask));

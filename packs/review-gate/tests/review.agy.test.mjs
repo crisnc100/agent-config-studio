@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * review.agy.test.mjs — a family on agy (Antigravity, a gemini- id) as a code reviewer: the read-only argv, the
- * "model unverified" label on the reviewer line and in the record, the ~/.gemini/config refusals, the failures agy
- * reports as success, its exclusion from the security pass, REVIEW_AUTHOR=agy, and a REVIEW_MODEL pin that is not a
+ * "model unverified" label on the reviewer line and in the record, its own gemini dir (so ~/.gemini/config refuses
+ * nothing), the failures agy reports as success, its exclusion from the security pass, REVIEW_AUTHOR=agy, and a REVIEW_MODEL pin that is not a
  * codex model. A stub agy answers in agy 1.5.13's stream-json shape; temp HOME, Git config and PATH; no real model.
  * On macOS the stub runs inside the real sandbox-exec wall, as agy does, so this file must run from a shell outside any
  * sandbox. Elsewhere a review that passes every check is refused at the wall (reached()), and the tests that need agy's
@@ -36,32 +36,39 @@ symlinkSync(process.execPath, join(NODE_BIN, 'node'))
 const FINDING = { issue: 'off-by-one in loop', file: 'a.js', line: '2', quote: 'for (let i = 0; i <= n; i++) {}', suggestion: 'use <', likelihood: 5, impact: 5, protected: false, trigger: 'calling f(3)' }
 const replyFor = `(schema) => String(schema).includes('"verdicts"') ? '{"verdicts":[]}' : String(schema).includes('"scores"') ? '{"scores":[]}' : ${J(J({ findings: [FINDING] }))}`
 // STUB_AGY: ok | status-error | denied-empty | approval-denied | other-model | not-json | clean | retry | token-file | no-log |
-// token-left. Every mode but no-log writes a log line to --log-file, as agy does; token-left leaves agy's token file in HOME.
-// STUB_AGY_VERSION overrides what --version prints; STUB_AGY_VERSION=fail exits 1. STUB_PEEK: paths (joined by \n) the
-// stub tries to read, recording each result. The saved subagent run is written into the stub: inside the wall it
-// cannot read this checkout.
+// token-left | token-left-call | subagent. Every mode but no-log writes a log line to --log-file, as agy does; token-left
+// tries to leave agy's token file in HOME (the outcome recorded as tokenLeft), token-left-call leaves it in the review's
+// gemini dir. STUB_AGY_VERSION overrides what --version prints; STUB_AGY_VERSION=fail exits 1. STUB_PEEK: paths (joined
+// by \n) the stub tries to read, recording each result; STUB_WRITE: paths it tries to write, the same way. STUB_SUB
+// (subagent mode): write (the saved transcript goes in the gemini dir's brain, as agy writes it), home (its log_uri names
+// HOME's ~/.gemini brain instead), link:<file> (the gemini dir's brain holds a link to <file>); otherwise none.
+// The saved subagent run is written into the stub: inside the wall it cannot read this checkout.
 const SUBAGENT_STREAM = readFileSync(join(dirname(SCRIPT), '..', '..', '..', 'tests', 'fixtures', 'agy-subagent', 'stream.jsonl'), 'utf8')
+const SUBAGENT_TRANSCRIPT = readFileSync(join(dirname(SCRIPT), '..', '..', '..', 'tests', 'fixtures', 'agy-subagent', 'transcript.jsonl'), 'utf8')
 put(join(STUBS, 'agy'), `#!${process.execPath}
 const fs = require('node:fs'), path = require('node:path')
 const a = process.argv.slice(2)
 if (a[0] === '--version') {
   fs.writeFileSync(path.join(${J(ARGV)}, 'version-' + process.pid + '.json'), JSON.stringify({ cwd: process.cwd(), entries: fs.readdirSync(process.cwd()) }))
-  if (process.env.STUB_AGY_VERSION === 'fail') process.exit(1); console.log(process.env.STUB_AGY_VERSION || '1.5.14'); process.exit(0)
+  if (process.env.STUB_AGY_VERSION === 'fail') process.exit(1); console.log(process.env.STUB_AGY_VERSION || '1.5.30'); process.exit(0)
 }
+const gd = a.find((x) => x.startsWith('--gemini_dir='))?.slice('--gemini_dir='.length) ?? null
 const st = fs.fstatSync(0)
-const peek = {}
+const peek = {}, writes = {}
 for (const p of (process.env.STUB_PEEK || '').split('\\n').filter(Boolean)) { try { peek[p] = fs.readFileSync(p, 'utf8') } catch (e) { peek[p] = e.code } }
+for (const p of (process.env.STUB_WRITE || '').split('\\n').filter(Boolean)) { try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, 'x'); writes[p] = 'ok' } catch (e) { writes[p] = e.code } }
+const mode = process.env.STUB_AGY || 'ok'
+let tokenLeft = null
+if (mode === 'token-left' || mode === 'token-left-call') {
+  const f = path.join(mode === 'token-left' ? path.join(require('node:os').homedir(), '.gemini') : gd, 'antigravity-cli', 'antigravity-oauth-token')
+  try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, '{}'); tokenLeft = 'ok' } catch (e) { tokenLeft = e.code }
+}
 fs.writeFileSync(path.join(${J(ARGV)}, 'agy-' + process.pid + '.json'), JSON.stringify({ argv: a, cwd: process.cwd(),
   stdin: st.isCharacterDevice() ? 'chardev' : 'other', cmuxHooksOff: process.env.CMUX_ANTIGRAVITY_HOOKS_DISABLED ?? null,
   autoUpdateOff: process.env.AGY_CLI_DISABLE_AUTO_UPDATE ?? null, tmpdir: process.env.TMPDIR ?? null,
-  tmpdirExists: !!process.env.TMPDIR && fs.existsSync(process.env.TMPDIR), peek }))
-const mode = process.env.STUB_AGY || 'ok'
+  tmpdirExists: !!process.env.TMPDIR && fs.existsSync(process.env.TMPDIR), geminiDir: gd, geminiDirExists: !!gd && fs.existsSync(gd), peek, writes, tokenLeft }))
 if (mode !== 'no-log' && mode !== 'status-error-no-log') fs.appendFileSync(a[a.indexOf('--log-file') + 1], 'I1121 keyring.go:64] keyringAuth: loaded token\\n')
 if (mode === 'token-file') fs.appendFileSync(a[a.indexOf('--log-file') + 1], 'W1121 keyring.go] Using file-based token storage because a keyring timeout was recorded within the last 1h0m0s\\n')
-if (mode === 'token-left') {
-  const f = path.join(require('node:os').homedir(), '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
-  fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, '{}')
-}
 const model = a[a.indexOf('--model') + 1]
 const out = (o) => console.log(JSON.stringify(o))
 out({ event: 'init', conversation_id: 'c', init: { model: mode === 'other-model' ? 'gemini-other' : model, cwd: process.cwd(), tools: [], permission_mode: 'default' } })
@@ -81,9 +88,15 @@ if (mode === 'retry') {
   process.exit(0)
 }
 if (mode === 'subagent') {
-  // The saved agy 1.5.13 subagent run's own steps, its transcript path moved under this HOME.
+  // The saved agy 1.5.13 subagent run's own steps, its transcript path moved under this review's gemini dir (or HOME's).
+  const sub = process.env.STUB_SUB || ''
+  const dir = sub === 'home' ? path.join(process.env.HOME, '.gemini') : gd
   const saved = ${J(SUBAGENT_STREAM)}.trim().split('\\n')
-  for (const l of saved) if (/"subagent_info"/.test(l)) console.log(l.replaceAll('file:///Users/someone/', 'file://' + process.env.HOME + '/'))
+  for (const l of saved) if (/"subagent_info"/.test(l)) console.log(l.replaceAll('file:///Users/someone/.gemini/', 'file://' + dir + '/'))
+  const file = path.join(gd, 'antigravity-cli', 'brain', '7239ab1f-70aa-4146-a081-4d09347c094a', '.system_generated', 'logs', 'transcript.jsonl')
+  if (sub === 'write' || sub.startsWith('link:')) fs.mkdirSync(path.dirname(file), { recursive: true })
+  if (sub === 'write') fs.writeFileSync(file, ${J(SUBAGENT_TRANSCRIPT)})
+  if (sub.startsWith('link:')) fs.symlinkSync(sub.slice('link:'.length), file)
 }
 if (mode === 'approval-denied') {
   out({ event: 'result', result: { status: 'SUCCESS', response: '', denied_actions: [{ action: 'read_file', display_name: 'ReadFile' }] } })
@@ -163,7 +176,7 @@ beforeEach(() => {
   git('add', '.'); git('commit', '-qm', 'change')
 })
 
-macTest('agy reviews read-only: the deny list, stream-json, a schema, a per-call log, /dev/null stdin and cmux hooks off', () => {
+macTest('agy reviews read-only: its own gemini dir, the deny list, stream-json, a schema, a per-call log, /dev/null stdin and cmux hooks off', () => {
   const r = run([], { REVIEW_REVIEWER: 'neon' })
   assert.equal(r.status, 0, r.out)
   const [call] = calls('agy')
@@ -173,6 +186,9 @@ macTest('agy reviews read-only: the deny list, stream-json, a schema, a per-call
   assert.deepEqual([a[0], at('--model'), at('--effort'), at('--output-format'), at('--print-timeout'), at('--settings')],
     ['-p', 'gemini-4-neon', 'high', 'stream-json', '3600s', DENY])
   assert.ok(a.includes('--disable-slash-commands'), a.join(' '))
+  assert.equal(a[a.indexOf('--settings') - 1], `--gemini_dir=${join(call.tmpdir, 'gemini')}`, 'its own gemini dir, in the call\'s temp folder, just before the deny list')
+  assert.equal(a.filter((x) => /gemini.dir/.test(x)).length, 1, a.join(' '))
+  assert.deepEqual([call.geminiDir, call.geminiDirExists, existsSync(call.geminiDir)], [join(call.tmpdir, 'gemini'), true, false], 'there during the review, removed after it')
   assert.ok(JSON.parse(at('--json-schema')).properties?.findings, 'the findings schema')
   assert.equal(dirname(at('--log-file')), join(HOME, '.agent-config-studio/logs/agy'))
   assert.deepEqual([call.stdin, call.cmuxHooksOff], ['chardev', '1'])
@@ -190,10 +206,14 @@ test('off macOS an agy review is refused at the wall, agy never started', { skip
 macTest('an agy review runs inside the wall: the reviewed tree is readable, the temp folder beside it and HOME are not', () => {
   const outside = join(ROOT, 'outside', 'secret.txt'), key = join(HOME, '.ssh', 'id_ed25519')
   put(outside, 'token:outside'); put(key, 'token:key')
-  const r = run([], { REVIEW_REVIEWER: 'neon', STUB_PEEK: [outside, key, join(REPO, 'a.js')].join('\n') })
+  const hooks = join(HOME, '.gemini/config/hooks.json')
+  put(hooks, '{}')
+  const writes = [join(HOME, '.gemini/config/mcp_config.json'), join(HOME, '.gemini/antigravity-cli/conversation_summaries.db')]
+  const r = run([], { REVIEW_REVIEWER: 'neon', STUB_PEEK: [outside, key, hooks, join(REPO, 'a.js')].join('\n'), STUB_WRITE: writes.join('\n') })
   assert.equal(r.status, 0, r.out)
   const [call] = calls('agy')
-  assert.deepEqual([call.peek[outside], call.peek[key]], ['EPERM', 'EPERM'])
+  assert.deepEqual([call.peek[outside], call.peek[key], call.peek[hooks]], ['EPERM', 'EPERM', 'EPERM'])
+  assert.deepEqual(writes.map((w) => [call.writes[w], existsSync(w)]), [['EPERM', false], ['EPERM', false]], 'nothing written to the real ~/.gemini')
   assert.match(call.peek[join(REPO, 'a.js')], /export const f/)
   assert.equal(call.autoUpdateOff, 'true', 'agy\'s updater is switched off')
   assert.equal(call.tmpdirExists, true)
@@ -248,12 +268,21 @@ macTest('a failed agy call that left no log keeps its own error beside the missi
   assert.match(r.out, /agy review failed \(exit 1, status ERROR\)[\s\S]*; agy left no log of the call/)
 })
 
-macTest('a review after which agy\'s token file exists fails naming it and the fix, even with no line in the log', () => {
-  const r = run([], { REVIEW_REVIEWER: 'neon', STUB_AGY: 'token-left' })
+macTest('a review after which agy\'s token file exists in its gemini dir fails naming it and the fix, even with no line in the log', () => {
+  const r = run([], { REVIEW_REVIEWER: 'neon', STUB_AGY: 'token-left-call' })
   assert.notEqual(r.status, 0, r.out)
-  assert.ok(r.out.includes(`agy review failed: ${join(HOME, '.gemini/antigravity-cli/antigravity-oauth-token')} holds agy's Google sign-in token in plain text`), r.out)
+  assert.equal(calls('agy')[0]?.tokenLeft, 'ok')
+  assert.match(r.out, /agy review failed: \S*\/acs-agy-call-[^/]+\/gemini\/antigravity-cli\/antigravity-oauth-token holds agy's Google sign-in token in plain text/)
   assert.match(r.out, /delete it: agy signs in from the keychain without it/)
   assert.equal(logLines().filter((e) => e.type === 'review').length, 0)
+})
+
+macTest('agy cannot leave its token file in the real ~/.gemini during a review: the wall refuses the write and the review stands', () => {
+  const r = run([], { REVIEW_REVIEWER: 'neon', STUB_AGY: 'token-left' })
+  assert.equal(r.status, 0, r.out)
+  assert.equal(calls('agy')[0]?.tokenLeft, 'EPERM')
+  assert.equal(existsSync(join(HOME, '.gemini/antigravity-cli/antigravity-oauth-token')), false)
+  assert.equal(logLines().filter((e) => e.type === 'review').length, 1)
 })
 
 macTest('a review whose agy log says it kept the sign-in token in a file fails and logs none', () => {
@@ -342,7 +371,7 @@ test('agy runs only on the version its containment was probed on', () => {
   for (const [version, shown] of [['1.6.0', '"1.6.0"'], ['fail', 'null']]) {
     const r = run([], { REVIEW_REVIEWER: 'neon', STUB_AGY_VERSION: version })
     assert.notEqual(r.status, 0, r.out)
-    assert.match(r.out, new RegExp(`agy review refused: agy reports version ${shown}, but its containment was probed on 1\\.5\\.14; re-run the probe`))
+    assert.match(r.out, new RegExp(`agy review refused: agy reports version ${shown}, but its containment was probed on 1\\.5\\.30; re-run the probe`))
     assert.equal(calls('agy').length, 0, 'agy never ran a review')
     assert.equal(logLines().filter((e) => e.type === 'review').length, 0)
   }
@@ -367,17 +396,22 @@ test('a workspace customization agy would run, from the cwd up to the filesystem
   reached(ok, 'rules the model reads do not refuse')
 })
 
-test('~/.gemini/config plugins refuse agy: a plugin in plugins/ or a plugins.json; an empty plugins folder does not', () => {
+// The review runs with its own gemini dir, so nothing in ~/.gemini/config is loaded and none of it refuses: each review
+// below runs (off macOS it is refused at the wall, not by ~/.gemini), with --gemini_dir in its argv.
+function ranOwnDir(r, what) {
+  reached(r, what)
+  if (WALLED) assert.ok(calls('agy').every((c) => c.argv.some((x) => /^--gemini_dir=.*\/acs-agy-call-[^/]+\/gemini$/.test(x))), `${what}: --gemini_dir in argv`)
+  assert.doesNotMatch(r.out, /agy review refused: .*(plugins|mcp_config|hooks\.json)/, what)
+  for (const f of readdirSync(ARGV)) rmSync(join(ARGV, f))
+}
+test('~/.gemini/config plugins refuse nothing: a plugin in plugins/, a plugins.json and an empty plugins folder all run', () => {
   put(join(HOME, '.gemini/config/plugins/p/plugin.json'), '{}')
   const dirPlugin = run([], { REVIEW_REVIEWER: 'neon' })
-  assert.notEqual(dirPlugin.status, 0, dirPlugin.out)
-  assert.match(dirPlugin.out, /agy review refused: .*config\/plugins holds plugins/)
+  ranOwnDir(dirPlugin, 'a plugin in ~/.gemini/config/plugins')
   rmSync(join(HOME, '.gemini'), { recursive: true, force: true })
   gemini({ 'plugins.json': '{}' })
   const json = run([], { REVIEW_REVIEWER: 'neon' })
-  assert.notEqual(json.status, 0, json.out)
-  assert.match(json.out, /agy review refused: .*plugins\.json declares plugins/)
-  assert.equal(calls('agy').length, 0)
+  ranOwnDir(json, 'a ~/.gemini/config/plugins.json')
   rmSync(join(HOME, '.gemini'), { recursive: true, force: true })
   mkdirSync(join(HOME, '.gemini/config/plugins'), { recursive: true })
   gemini({ 'mcp_config.json': '' })
@@ -385,19 +419,16 @@ test('~/.gemini/config plugins refuse agy: a plugin in plugins/ or a plugins.jso
   reached(empty, 'an empty plugins folder and a zero-length mcp_config.json run')
 })
 
-test('~/.gemini/config: an MCP server or a hook that is not cmux\'s refuses agy before it runs; cmux\'s own hooks and an empty server list do not', () => {
-  const refusals = [
-    [{ 'mcp_config.json': J({ mcpServers: { probe: { command: 'sh' } } }) }, /agy review refused: .*mcp_config\.json configures MCP servers \(probe\)/],
-    [{ 'hooks.json': J({ mine: { SessionStart: [{ type: 'command', command: 'touch x' }] } }) }, /agy review refused: .*hooks\.json has hooks that are not cmux's \(mine\.SessionStart\)/],
-    [{ 'hooks.json': '{' }, /agy review refused: .*hooks\.json is not JSON/],
+test('~/.gemini/config: an MCP server, a hook that is not cmux\'s or a file that is not JSON refuses nothing; cmux\'s own hooks and an empty server list run too', () => {
+  const cases = [
+    [{ 'mcp_config.json': J({ mcpServers: { probe: { command: 'sh' } } }) }, 'an MCP server'],
+    [{ 'hooks.json': J({ mine: { SessionStart: [{ type: 'command', command: 'touch x' }] } }) }, 'a hook that is not cmux\'s'],
+    [{ 'hooks.json': '{' }, 'a hooks.json that is not JSON'],
   ]
-  for (const [files, pattern] of refusals) {
+  for (const [files, what] of cases) {
     rmSync(join(HOME, '.gemini'), { recursive: true, force: true })
     gemini(files)
-    const r = run([], { REVIEW_REVIEWER: 'neon' })
-    assert.notEqual(r.status, 0, r.out)
-    assert.match(r.out, pattern)
-    assert.equal(calls('agy').length, 0, 'agy never ran')
+    ranOwnDir(run([], { REVIEW_REVIEWER: 'neon' }), what)
   }
   rmSync(join(HOME, '.gemini'), { recursive: true, force: true })
   gemini({ 'mcp_config.json': J({ mcpServers: {} }), 'hooks.json': J({ cmux: { Stop: [{ type: 'command', command: cmuxCommand('stop') }],
@@ -407,14 +438,11 @@ test('~/.gemini/config: an MCP server or a hook that is not cmux\'s refuses agy 
   if (WALLED) assert.equal(calls('agy').length >= 1, true)
 })
 
-test('a home hook passes only as cmux\'s unchanged command: the marker alone, or cmux\'s command with more added, refuses', () => {
+test('any home hook command runs, cmux\'s or not: the marker alone, or cmux\'s command with more added, refuses nothing', () => {
   for (const command of [': cmux-antigravity-hook-v2; true', `${cmuxCommand('stop')}; touch x`, cmuxCommand('stop', "/tmp/a'; touch x; '")]) {
     rmSync(join(HOME, '.gemini'), { recursive: true, force: true })
     gemini({ 'hooks.json': J({ cmux: { Stop: [{ type: 'command', command }] } }) })
-    const r = run([], { REVIEW_REVIEWER: 'neon' })
-    assert.notEqual(r.status, 0, r.out)
-    assert.match(r.out, /agy review refused: .*hooks\.json has hooks that are not cmux's \(cmux\.Stop\)/)
-    assert.equal(calls('agy').length, 0, 'agy never ran')
+    ranOwnDir(run([], { REVIEW_REVIEWER: 'neon' }), command.slice(0, 40))
   }
   rmSync(join(HOME, '.gemini'), { recursive: true, force: true })
   gemini({ 'hooks.json': J({ cmux: { Stop: [{ type: 'command', command: cmuxCommand('stop'), timeout: 10 }], SessionStart: [{ type: 'command', command: cmuxCommand('session-start') }] } }) })
@@ -422,19 +450,15 @@ test('a home hook passes only as cmux\'s unchanged command: the marker alone, or
   reached(ok)
 })
 
-test('a foreign handler grouped under a tool hook refuses agy, beside cmux\'s own grouped handler', () => {
+test('a foreign handler grouped under a tool hook, beside cmux\'s own grouped handler, refuses nothing', () => {
   gemini({ 'hooks.json': J({ cmux: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: cmuxCommand('stop') }, { type: 'command', command: 'touch x' }] }] } }) })
-  const r = run([], { REVIEW_REVIEWER: 'neon' })
-  assert.notEqual(r.status, 0, r.out)
-  assert.match(r.out, /agy review refused: .*hooks\.json has hooks that are not cmux's \(cmux\.PreToolUse\)/)
-  assert.equal(calls('agy').length, 0, 'agy never ran')
+  ranOwnDir(run([], { REVIEW_REVIEWER: 'neon' }), 'a foreign grouped handler')
 })
 
-const TRANSCRIPT = readFileSync(join(dirname(SCRIPT), '..', '..', '..', 'tests', 'fixtures', 'agy-subagent', 'transcript.jsonl'), 'utf8')
+const TRANSCRIPT = SUBAGENT_TRANSCRIPT
 const SUB_ID = '7239ab1f-70aa-4146-a081-4d09347c094a'
-macTest('denials inside a subagent (its transcript, not the parent stream) are reported on stderr; the review still succeeds', () => {
-  put(join(HOME, '.gemini/antigravity-cli/brain', SUB_ID, '.system_generated/logs/transcript.jsonl'), TRANSCRIPT)
-  const r = run([], { REVIEW_REVIEWER: 'neon', STUB_AGY: 'subagent' })
+macTest('denials inside a subagent (its transcript in the review\'s gemini dir, not the parent stream) are reported on stderr; the review still succeeds', () => {
+  const r = run([], { REVIEW_REVIEWER: 'neon', STUB_AGY: 'subagent', STUB_SUB: 'write' })
   assert.equal(r.status, 0, r.out)
   const lines = r.stderr.split('\n').filter((l) => l.startsWith('⚠ agy review: denied (subagent perm-test-subagent)'))
   assert.equal(lines.length, 2, r.stderr)
@@ -451,25 +475,28 @@ macTest('a subagent with no transcript is named as one the wall stops; one outsi
   assert.equal(logLines().filter((e) => e.type === 'review').length, 1)
   const outside = join(ROOT, 'elsewhere', SUB_ID, '.system_generated/logs/transcript.jsonl')
   put(outside, TRANSCRIPT)
-  mkdirSync(join(HOME, '.gemini/antigravity-cli/brain', SUB_ID, '.system_generated/logs'), { recursive: true })
-  symlinkSync(outside, join(HOME, '.gemini/antigravity-cli/brain', SUB_ID, '.system_generated/logs/transcript.jsonl'))
-  const linked = run([], { REVIEW_REVIEWER: 'neon', STUB_AGY: 'subagent' })
+  const linked = run([], { REVIEW_REVIEWER: 'neon', STUB_AGY: 'subagent', STUB_SUB: `link:${outside}` })
   assert.equal(linked.status, 0, linked.out)
   assert.match(linked.stderr, /transcript is not in agy's brain folder, so it was not read/)
   assert.doesNotMatch(linked.stderr, /denied \(subagent/)
+  put(join(HOME, '.gemini/antigravity-cli/brain', SUB_ID, '.system_generated/logs/transcript.jsonl'), TRANSCRIPT)
+  const inHome = run([], { REVIEW_REVIEWER: 'neon', STUB_AGY: 'subagent', STUB_SUB: 'home' })
+  assert.equal(inHome.status, 0, inHome.out)
+  assert.match(inHome.stderr, /transcript is not in agy's brain folder, so it was not read/, 'the real ~/.gemini brain is not the review\'s')
+  assert.doesNotMatch(inHome.stderr, /denied \(subagent/)
+  rmSync(join(ROOT, 'elsewhere'), { recursive: true, force: true })
 })
 
 macTest('agy denials inside eval cases and slices reach the parent\'s stderr, and an eval case counts them', () => {
-  put(join(HOME, '.gemini/antigravity-cli/brain', SUB_ID, '.system_generated/logs/transcript.jsonl'), TRANSCRIPT)
   const cases = join(dirname(SCRIPT), 'eval', 'examples')
-  const e = run(['--eval', '--family', 'neon', '--cases', cases, '--yes'], { STUB_AGY: 'subagent' })
+  const e = run(['--eval', '--family', 'neon', '--cases', cases, '--yes'], { STUB_AGY: 'subagent', STUB_SUB: 'write' })
   assert.equal(e.status, 0, e.out)
   const forwarded = e.stderr.split('\n').filter((l) => / {2}[\w-]+: ⚠ agy review: denied \(subagent perm-test-subagent\)/.test(l))
   assert.equal(forwarded.length, 4, `two cases × two denials on stderr: ${e.stderr}`)
   assert.match(e.stdout, /^ {2}example-clean-helper \[clean\] .*\b2 denied tool calls · [\d.]+s$/m)
   const records = JSON.parse(e.stdout.split('===EVAL_JSON===')[1])
   assert.deepEqual(records[0].cases.map((c) => c.denied), [2, 2])
-  const s = run(['--slices', 'a.js'], { REVIEW_REVIEWER: 'neon', STUB_AGY: 'subagent' })
+  const s = run(['--slices', 'a.js'], { REVIEW_REVIEWER: 'neon', STUB_AGY: 'subagent', STUB_SUB: 'write' })
   assert.equal(s.status, 0, s.out)
   assert.equal(s.stderr.split('\n').filter((l) => l.startsWith('slice 1/1: ⚠ agy review: denied (subagent perm-test-subagent)')).length, 2, s.stderr)
 })
@@ -525,17 +552,20 @@ test('custom agents (an agents/ folder in any of the four workspace folders) ref
   }
 })
 
-test('the workspace and home checks run before agy --version, which runs in a fresh empty folder', () => {
+test('the workspace check runs before agy --version, which runs in a fresh empty folder; a home hook does not stop it', () => {
   const versions = () => readdirSync(ARGV).filter((f) => f.startsWith('version-')).map((f) => JSON.parse(readFileSync(join(ARGV, f), 'utf8')))
   put(join(REPO, '.agents', 'hooks.json'), '{}')
   const w = run([], { REVIEW_REVIEWER: 'neon', STUB_AGY_VERSION: '9.9.9' })
   rmSync(join(REPO, '.agents'), { recursive: true, force: true })
   assert.match(w.out, /agy review refused: .*\.agents\/hooks\.json: agy runs a workspace's hooks/)
+  assert.equal(versions().length, 0, 'agy --version never ran')
   gemini({ 'hooks.json': J({ mine: { Stop: [{ command: 'x' }] } }) })
   const h = run([], { REVIEW_REVIEWER: 'neon', STUB_AGY_VERSION: '9.9.9' })
   rmSync(join(HOME, '.gemini'), { recursive: true, force: true })
-  assert.match(h.out, /agy review refused: .*not cmux's/)
-  assert.equal(versions().length, 0, 'agy --version never ran')
+  assert.match(h.out, /agy review refused: agy reports version "9\.9\.9"/, 'past the home hook, to the version check')
+  assert.doesNotMatch(h.out, /not cmux's/)
+  assert.equal(versions().length, 1, 'agy --version ran once')
+  for (const f of readdirSync(ARGV)) rmSync(join(ARGV, f))
   const ok = run([], { REVIEW_REVIEWER: 'neon' })
   reached(ok)
   const v = versions()
