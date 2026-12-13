@@ -45,6 +45,7 @@ Where each file lands:
 | Source | Destination |
 |---|---|
 | `packs/<id>/skills/claude/<skill>/…` | `~/.claude/skills/<skill>/…` |
+| `packs/<id>/skills/claude/<skill>/…` | `~/.gemini/config/skills/<skill>/…` for Antigravity |
 | `packs/<id>/skills/codex/<skill>/…` | `$CODEX_HOME/skills/<skill>/…` (default `~/.codex`) |
 | `packs/review-gate/runtime/…` | `~/.agent-config-studio/review-gate/…`, once, whichever harnesses use it |
 | `packs/review-gate/instructions/review-gate.md` | a marked block in `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.gemini/GEMINI.md` |

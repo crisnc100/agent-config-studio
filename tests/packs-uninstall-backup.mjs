@@ -15,6 +15,26 @@ const { ok, done } = tests();
 const backupOf = (sb, pack, dest) => Object.values(sb.state().packs[pack]?.parts || {}).map((p) => p.files[dest]?.before?.backup).find(Boolean);
 const rowOf = (preview, dest) => (preview || []).find((r) => r.path === dest);
 
+console.log('\nAntigravity skill uninstall');
+{
+  const sb = sandbox('agy-skill-uninstall', { clis: ['agy'], dirs: ['agy'] });
+  const skill = path.join(sb.home, '.gemini/config/skills/handoff/SKILL.md');
+  const original = 'My own Antigravity handoff skill.\n';
+  fs.mkdirSync(path.dirname(skill), { recursive: true });
+  fs.writeFileSync(skill, original, { mode: 0o600 });
+  const i = sb.packs(['install', 'handoff', '--harness', 'agy', '--yes']);
+  const backup = i.code === 0 ? backupOf(sb, 'handoff', skill) : null;
+  ok('install saves the previous bytes for the agy destination', !!backup && sb.read(backup) === original
+    && sb.read(skill) !== original, i.out);
+  const p = sb.json(['uninstall', 'handoff', '--dry-run']);
+  ok('uninstall previews restoring the recorded agy path', p.code === 0
+    && rowOf(p.data?.preview, skill)?.action === 'restore', p.out);
+  const u = sb.packs(['uninstall', 'handoff', '--yes']);
+  ok('uninstall restores the old agy skill and clears the pack record', u.code === 0
+    && sb.read(skill) === original && (fs.statSync(skill).mode & 0o777) === 0o600
+    && !sb.state().packs.handoff, u.out);
+}
+
 for (const how of ['missing', 'changed']) {
   console.log(`\nuninstall with a pre-install backup ${how}: a copied skill that existed before install`);
   const sb = sandbox(`unbak-put-${how}`, { clis: ['claude'] });

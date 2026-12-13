@@ -70,6 +70,32 @@ console.log('\nC7 update: untouched files are updated, edited ones kept, --repla
   ok('C8 …and the pack is no longer recorded', !sb.state().packs.advisor);
 }
 
+console.log('\nAntigravity skill update');
+{
+  const sb = box('agy-skill-update', { clis: ['agy'], dirs: ['agy'] });
+  const pkg = copyPackage(sb);
+  const rel = 'handoff/SKILL.md';
+  const skill = path.join(sb.home, '.gemini/config/skills', rel);
+  const source = path.join(pkg.dest, 'packs/handoff/skills/claude', rel);
+  fs.chmodSync(source, 0o750);
+  const i = pkg.run(['install', 'handoff', '--harness', 'agy', '--yes']);
+  ok('setup: installs the agy skill from the Claude variant', i.code === 0 && sb.read(skill) === sb.read(source), i.out);
+  ok('install preserves the source mode of the agy SKILL.md', (fs.statSync(skill).mode & 0o777) === 0o750);
+  fs.appendFileSync(source, '\nNew Antigravity skill content.\n');
+  const st = pkg.json(['status', '--no-trust-check']);
+  ok('status detects a changed Claude source for an installed agy skill', st.code === 0
+    && STATUS(st, 'handoff', 'handoff').statuses.includes('update available'), st.out);
+  const p = pkg.json(['update', 'handoff', '--dry-run']);
+  ok('update previews a replacement at the recorded agy path', p.code === 0
+    && p.data?.preview.some((r) => r.path === skill && r.action === 'replace'), p.out);
+  const u = pkg.run(['update', 'handoff', '--yes']);
+  ok('update writes the new Claude bytes to the agy destination', u.code === 0 && sb.read(skill) === sb.read(source), u.out);
+  ok('update preserves the source mode of the agy SKILL.md', (fs.statSync(skill).mode & 0o777) === 0o750);
+  const current = pkg.json(['status', '--no-trust-check']);
+  ok('status reports the updated agy copy as installed', current.code === 0
+    && STATUS(current, 'handoff', 'handoff').statuses.join() === 'installed', current.out);
+}
+
 console.log('\nC7 with the pack unchanged: a removed or edited file is reported, and --replace puts the pack\'s copy back');
 {
   const sb = box('c7same', { clis: ['claude'] });

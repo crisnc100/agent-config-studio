@@ -216,3 +216,16 @@ PR branches from main after the previous one merges.
   The allow set comes from an inventory of every ~/.codex path ACS reads or writes; sessions/,
   history.jsonl, session_index.jsonl, *.sqlite, log/ and shell_snapshots/ end up refused. That PR also
   takes PR 2's deferred x1-x4.
+- Skills (Cris, 2026-12-13): every harness gets every Claude skill, pack and personal. The pack skill wins
+  over a same-named skill in any harness (with a backup). One copy per name per harness. Editing a pack
+  skill syncs to every harness. Skills reach Codex and agy as copies, never skills.json links: the probe
+  (harness-probe, probe.md f) found agy keeps the copy whose path sorts first, so a ~/.claude/skills link
+  would beat the pack copy. The spread removes the ~/.claude/skills entry from agy's skills.json.
+- D1 superseded by the probe: agy reads ~/.gemini/AGENTS.md beside GEMINI.md, each with its own 24,000-byte
+  limit, so the spread puts the full agreement in AGENTS.md and the blocks in GEMINI.md. No cuts.
+- D7: the probe showed a separate agy settings folder signs in and runs (`--gemini_dir=X`, underscore), so
+  ACS's own agy calls can get their own guarded folder. The guard must always print allow or deny: an
+  empty stdout with exit 0 lets the command run.
+- cmux is a stopgap; Cris wants a non-terminal workspace long term. T3 Code can't replace it yet (no agy
+  rules or guard in T3, and threads can't run in an existing wnew worktree): see t3-verdict.md.
+- s1 (the `..` hardening in the ~/.gemini allow list) folds into the agy skills PR.

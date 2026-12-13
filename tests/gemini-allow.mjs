@@ -1,5 +1,5 @@
 /**
- * Inside ~/.gemini, isDenied() refuses everything but GEMINI.md, config/skills.json
+ * Inside ~/.gemini, isDenied() allows GEMINI.md, config/skills.json, config/skills/**
  * and the folders on the way to them, by any letter case, under a plain HOME, a
  * symlinked HOME and a ~/.gemini that is itself a link. Each layout runs in its
  * own child process, since lib/paths.js reads HOME once at load.
@@ -23,8 +23,9 @@ const put = (f, body = 'x\n') => { fs.mkdirSync(path.dirname(f), { recursive: tr
 
 const DENIED = ['oauth_creds.json', '.env', 'settings.json', 'mcp-oauth-tokens.json', 'google_accounts.json',
   'antigravity/x', 'config/config.json', 'config/hooks.json', 'config/rules/a.md', 'CONFIG/new.json',
-  'config/skills', 'config/skills/s/SKILL.md', 'GEMINI.md.bak', 'config/skills.json/x'];
-const ALLOWED = ['GEMINI.md', 'gemini.md', 'config/skills.json', 'CONFIG/SKILLS.JSON'];
+  'GEMINI.md.bak', 'config/skills.json/x', 'config/skills.json.bak', 'config/skillsX/a'];
+const ALLOWED = ['GEMINI.md', 'gemini.md', 'config/skills.json', 'CONFIG/SKILLS.JSON',
+  'config/skills', 'config/skills/s/SKILL.md'];
 const ANCESTORS = ['', 'config', 'CONFIG'];
 
 // Child: print isDenied for every path asked, and resolveSafe's verdict for each.
@@ -45,7 +46,7 @@ function judge(home, paths) {
   return JSON.parse(r.stdout);
 }
 const seed = (gem) => {
-  for (const f of ['GEMINI.md', 'oauth_creds.json', '.env', 'settings.json', 'antigravity/x', 'config/skills.json', 'config/config.json', 'config/hooks.json', 'config/rules/a.md']) put(path.join(gem, f));
+  for (const f of ['GEMINI.md', 'oauth_creds.json', '.env', 'settings.json', 'antigravity/x', 'config/skills.json', 'config/config.json', 'config/hooks.json', 'config/rules/a.md', 'config/skills/s/SKILL.md']) put(path.join(gem, f));
 };
 
 function table(label, home, bases) {
@@ -64,7 +65,9 @@ function table(label, home, bases) {
     const g = got[p];
     const shown = `${base === bases[0] ? '' : `[${base}] `}~/.gemini${rel ? `/${rel}` : ''}`;
     if (want === 'denied') ok(`${shown} is denied`, g.denied === true && g.safe === 403, JSON.stringify(g));
-    else ok(`${shown} is ${want}`, g.denied === false, JSON.stringify(g));
+    else if (rel === 'config/skills' || rel.startsWith('config/skills/')) {
+      ok(`${shown} is allowed and resolves as safe`, g.denied === false && g.safe === 'ok', JSON.stringify(g));
+    } else ok(`${shown} is ${want}`, g.denied === false, JSON.stringify(g));
   }
   return got;
 }
@@ -80,6 +83,13 @@ function table(label, home, bases) {
   const other = judge(home, [path.join(home, '.claude', 'CLAUDE.md'), path.join(home, '.geminix', 'a.md')]);
   ok('a path outside ~/.gemini is untouched by the allow list (~/.claude/CLAUDE.md)', other[path.join(home, '.claude', 'CLAUDE.md')].denied === false);
   ok('a sibling folder whose name starts with .gemini is not inside it', other[path.join(home, '.geminix', 'a.md')].denied === false);
+
+  const lexicalPaths = ['config/skills/../hooks.json', 'config/skills/../../oauth_creds.json'];
+  const lexical = judge(home, lexicalPaths.map((rel) => `${home}/.gemini/${rel}`));
+  for (const rel of lexicalPaths) {
+    const result = lexical[`${home}/.gemini/${rel}`];
+    ok(`~/.gemini/${rel} is denied as typed`, result.denied === true && result.safe === 403, JSON.stringify(result));
+  }
   fs.rmSync(home, { recursive: true, force: true });
 }
 
@@ -119,11 +129,11 @@ function table(label, home, bases) {
   fs.rmSync(home, { recursive: true, force: true });
 }
 
-// The registry never reads a denied file: a skill whose SKILL.md links into ~/.gemini/config/skills
+// The registry never reads a denied file: a skill whose SKILL.md links into ~/.gemini/config/rules
 // shows neither that file nor its description, even beside an allowed reference file.
 {
   const home = fs.realpathSync(tempDir('acs-gemini-allow-reg-'));
-  const denied = path.join(home, '.gemini', 'config', 'skills', 'foo', 'SKILL.md');
+  const denied = path.join(home, '.gemini', 'config', 'rules', 'foo', 'SKILL.md');
   put(denied, '---\nname: foo\ndescription: SECRET_DESC from a denied file\n---\n# foo\n');
   const skill = path.join(home, '.claude', 'skills', 'foo');
   put(path.join(skill, 'ref.md'), '# ref\n');
