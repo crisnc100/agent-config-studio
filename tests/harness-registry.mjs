@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { mock } from 'node:test';
 import { ROOT, sandbox, tests } from './fixtures/packs-sandbox.mjs';
 import { bootPage, routesFor, settle } from './fixtures/shell-page.mjs';
 
@@ -315,8 +316,18 @@ fs.readFileSync = (file, ...args) => {
     asMissingConfig.status === 403 && read(registry) === registryBefore && !fs.existsSync(home('.gemini', 'config')), JSON.stringify(asMissingConfig));
   fs.renameSync(parkedConfig, home('.gemini', 'config'));
   if (registryKept === null) fs.rmSync(registry); else write(registry, registryKept);
-  const agyBadPack = await request('/api/packs/plan', { action: 'install', pack: 'worktree', harnesses: ['agy'] });
-  ok('POST /api/packs/plan refuses agy for a pack with no agy part (400)', agyBadPack.status === 400 && /unknown harness "agy"/.test(agyBadPack.data?.error), JSON.stringify(agyBadPack));
+  const handoffManifest = path.join(ROOT, 'packs', 'handoff', 'pack.json');
+  const claudeOnlyPack = JSON.parse(read(handoffManifest));
+  claudeOnlyPack.parts[0].harnesses = ['claude'];
+  const readFileSync = fs.readFileSync;
+  const fixture = mock.method(fs, 'readFileSync', (file, ...args) => (
+    file === handoffManifest ? JSON.stringify(claudeOnlyPack) : readFileSync(file, ...args)
+  ));
+  try {
+    const agyBadPack = await request('/api/packs/plan', { action: 'install', pack: 'handoff', harnesses: ['agy'] });
+    ok('POST /api/packs/plan refuses agy for a pack that lists Claude alone (400)',
+      agyBadPack.status === 400 && /unknown harness "agy"/.test(agyBadPack.data?.error), JSON.stringify(agyBadPack));
+  } finally { fixture.mock.restore(); }
   const agyHandoff = await request('/api/packs/plan', { action: 'install', pack: 'handoff', harnesses: ['agy'] });
   ok('POST /api/packs/plan puts the agy handoff skill under ~/.gemini/config/skills', agyHandoff.status === 200
     && agyHandoff.data.preview.some((row) => row.path === '~/.gemini/config/skills/handoff/SKILL.md'), JSON.stringify(agyHandoff));

@@ -46,7 +46,7 @@ function judge(home, paths) {
   return JSON.parse(r.stdout);
 }
 const seed = (gem) => {
-  for (const f of ['GEMINI.md', 'oauth_creds.json', '.env', 'settings.json', 'antigravity/x', 'config/skills.json', 'config/config.json', 'config/hooks.json', 'config/rules/a.md']) put(path.join(gem, f));
+  for (const f of ['GEMINI.md', 'oauth_creds.json', '.env', 'settings.json', 'antigravity/x', 'config/skills.json', 'config/config.json', 'config/hooks.json', 'config/rules/a.md', 'config/skills/s/SKILL.md']) put(path.join(gem, f));
 };
 
 function table(label, home, bases) {
@@ -65,7 +65,9 @@ function table(label, home, bases) {
     const g = got[p];
     const shown = `${base === bases[0] ? '' : `[${base}] `}~/.gemini${rel ? `/${rel}` : ''}`;
     if (want === 'denied') ok(`${shown} is denied`, g.denied === true && g.safe === 403, JSON.stringify(g));
-    else ok(`${shown} is ${want}`, g.denied === false, JSON.stringify(g));
+    else if (rel === 'config/skills' || rel.startsWith('config/skills/')) {
+      ok(`${shown} is allowed and resolves as safe`, g.denied === false && g.safe === 'ok', JSON.stringify(g));
+    } else ok(`${shown} is ${want}`, g.denied === false, JSON.stringify(g));
   }
   return got;
 }
@@ -81,6 +83,13 @@ function table(label, home, bases) {
   const other = judge(home, [path.join(home, '.claude', 'CLAUDE.md'), path.join(home, '.geminix', 'a.md')]);
   ok('a path outside ~/.gemini is untouched by the allow list (~/.claude/CLAUDE.md)', other[path.join(home, '.claude', 'CLAUDE.md')].denied === false);
   ok('a sibling folder whose name starts with .gemini is not inside it', other[path.join(home, '.geminix', 'a.md')].denied === false);
+
+  const lexicalPaths = ['config/skills/../hooks.json', 'config/skills/../../oauth_creds.json'];
+  const lexical = judge(home, lexicalPaths.map((rel) => `${home}/.gemini/${rel}`));
+  for (const rel of lexicalPaths) {
+    const result = lexical[`${home}/.gemini/${rel}`];
+    ok(`~/.gemini/${rel} is denied as typed`, result.denied === true && result.safe === 403, JSON.stringify(result));
+  }
   fs.rmSync(home, { recursive: true, force: true });
 }
 
