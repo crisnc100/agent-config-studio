@@ -210,3 +210,9 @@ PR branches from main after the previous one merges.
   picks the option with that as a hard requirement.
 - PR 3 adds one probe item: does agy load ~/.gemini/AGENTS.md beside GEMINI.md (T3 links both)? If it does,
   the agreement can sit in its own file under its own 24,000-byte limit and D1's cuts may be unneeded.
+- PR 2 became the ~/.gemini allow list plus the x1 and x2 fixes (advisor consult: advisor-brief.md); agy
+  skills move to the next PR, which must add config/skills/** to the allow list.
+- Allow list for ~/.codex: yes, its own PR after PR 2 (Cris, 2026-12-13). ~/.cursor keeps the deny list.
+  The allow set comes from an inventory of every ~/.codex path ACS reads or writes; sessions/,
+  history.jsonl, session_index.jsonl, *.sqlite, log/ and shell_snapshots/ end up refused. That PR also
+  takes PR 2's deferred x1-x4.
