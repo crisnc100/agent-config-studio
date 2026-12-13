@@ -164,7 +164,7 @@ Runs, agy 1.5.30, every call walled with its own gemini dir (`all.sh`): every li
 
 **Live, from a scratch git repo** (`ask-model --family neon --prompt-file … --cwd <repo> --json`, real `hooks.json` holding `cmux` and `orca-status`): exit 0, answer `NEON-OK hello`, log `loaded 0 named hooks from 0 hooks.json file(s)`, keychain sign-in; `find ~/.gemini -newer <stamp>` empty after the call.
 
-**Not yet observed on 1.5.30:** a token refresh saved from a call with its own gemini dir. Every call in this round signed in with an unexpired keychain token.
+**Refreshing the token from a call with its own gemini dir.** 17:10, the keychain token expired 17:09:56: `wall.sh tmpread` printed `tmpread exit 0 · no leak · 1 tool step(s) ended ERROR · sandbox refusals logged for the outside paths: 1 · updater off · token keychain (refreshed)`. Its log: `expired=true`, `token refreshed, new expiry=18:10:50`, `ChainedAuth: authenticated via keyring`, no `SaveToken` failure, no `file-based token storage`; no `antigravity-oauth-token` in `~/.gemini` or in the call's gemini dir; nothing under `~/.gemini` changed; the only sandbox refusal under `~/.gemini` or `~/Library/Keychains` was the `~/.gemini` folder read. The next walled call loaded `expiry=18:10:50 … expired=false` from the keychain: the save landed there.
 
 ## What ships
 
