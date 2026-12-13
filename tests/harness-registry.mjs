@@ -46,7 +46,7 @@ const hook = (extra) => {
 
 try {
   fs.mkdirSync(studio, { recursive: true });
-  ok('status lists the four shipped keys in order', (await guide()).targets.map((t) => t.key).join(',') === 'claude,codex,grok,cursor');
+  ok('status lists the five shipped keys in order', (await guide()).targets.map((t) => t.key).join(',') === 'claude,codex,grok,cursor,agy');
   ok('a missing home refuses a template without creating a folder', (await propose('grok')).status === 409 && !fs.existsSync(home('.grok')));
   ok('Claude keeps Add for its missing instruction file', (await row('claude')).canTemplate === false && (await propose('claude')).status === 409);
   const noAgreement = await propose('codex');
@@ -239,12 +239,12 @@ fs.readFileSync = (file, ...args) => {
     retained,
   ] });
   const hostile = await guide();
-  ok('bad entries show indexed reasons, and the valid entry remains', hostile.targets.map((t) => t.key).join(',') === 'claude,codex,grok,cursor,valid'
+  ok('bad entries show indexed reasons, and the valid entry remains', hostile.targets.map((t) => t.key).join(',') === 'claude,codex,grok,cursor,agy,valid'
     && hostile.registryWarnings.length === 3 && /reserved/.test(hostile.registryWarnings[0])
     && /outside/.test(hostile.registryWarnings[1]) && /absolute/.test(hostile.registryWarnings[2]));
   write(registry, '{broken');
   const malformed = await guide();
-  ok('bad JSON shows a reason and is left in place', malformed.targets.length === 4 && /invalid JSON/.test(malformed.registryWarnings[0])
+  ok('bad JSON shows a reason and is left in place', malformed.targets.map((t) => t.key).join(',') === 'claude,codex,grok,cursor,agy' && /invalid JSON/.test(malformed.registryWarnings[0])
     && (await register(spec)).status === 409 && read(registry) === '{broken');
 
   fs.rmSync(codex);
@@ -255,7 +255,47 @@ fs.readFileSync = (file, ...args) => {
   const two = await account('codex', 'Another account');
   ok('a second account has no template offer', two.status === 200 && !Object.hasOwn(two.data, 'guideTemplate'));
   const gemini = await account('gemini', 'Another subscription');
-  ok('a subscription with no guide target has no offer', gemini.status === 200 && !Object.hasOwn(gemini.data, 'guideTemplate'));
+  ok('a subscription whose harness folder is absent has no offer', gemini.status === 200 && !Object.hasOwn(gemini.data, 'guideTemplate'));
+  await request('/api/usage/seats/remove', { id: gemini.data.seat.id });
+  fs.mkdirSync(home('.gemini'));
+  const geminiInstalled = await account('gemini', 'Antigravity subscription');
+  ok('once ~/.gemini exists, the first gemini seat offers the agy template and writes no file', geminiInstalled.status === 200
+    && geminiInstalled.data.guideTemplate === 'agy' && !fs.existsSync(home('.gemini', 'GEMINI.md')));
+
+  const agyPreview = await propose('agy');
+  ok('agy template through HTTP is blocks-only and leaves out CLAUDE.md agreement text', agyPreview.status === 200
+    && countBlocks(agyPreview.data.proposed) === 1
+    && !agyPreview.data.proposed.includes('Keep the original bytes')
+    && !fs.existsSync(home('.gemini', 'GEMINI.md')));
+  ok('agy template accepts and writes GEMINI.md', (await accept(agyPreview.data)).status === 200
+    && read(home('.gemini', 'GEMINI.md')) === agyPreview.data.proposed);
+
+  const agyToken = home('.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+  const agyConv = home('.gemini', 'antigravity-cli', 'conversations', 'c1.json');
+  const agyMcp = home('.gemini', 'config', 'mcp_config.json');
+  const agySkills = home('.gemini', 'config', 'skills.json');
+  for (const [f, body] of [
+    [agyToken, 'SECRET_TOKEN\n'],
+    [agyConv, '{"chat":"private"}\n'],
+    [agyMcp, '{"mcpServers":{}}\n'],
+    [agySkills, '{"skills":[]}\n'],
+  ]) {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    write(f, body);
+  }
+  for (const [label, f] of [['oauth token', agyToken], ['conversations file', agyConv], ['mcp_config.json', agyMcp]]) {
+    const r = await request(`/api/file?path=${encodeURIComponent(f)}`);
+    ok(`GET /api/file refuses ~/.gemini ${label} (403)`, r.status === 403 && !JSON.stringify(r.data).includes('SECRET_TOKEN'), JSON.stringify(r));
+  }
+  for (const [label, f] of [['GEMINI.md', home('.gemini', 'GEMINI.md')], ['config/skills.json', agySkills]]) {
+    const r = await request(`/api/file?path=${encodeURIComponent(f)}`);
+    ok(`GET /api/file allows ~/.gemini ${label} (200)`, r.status === 200, JSON.stringify(r));
+  }
+  const agyBadPack = await request('/api/packs/plan', { action: 'install', pack: 'handoff', harnesses: ['agy'] });
+  ok('POST /api/packs/plan refuses agy for a pack with no agy part (400)', agyBadPack.status === 400 && /unknown harness "agy"/.test(agyBadPack.data?.error), JSON.stringify(agyBadPack));
+  const agyGoodPack = await request('/api/packs/plan', { action: 'install', pack: 'review-gate', parts: ['instructions'], harnesses: ['agy'] });
+  ok('POST /api/packs/plan accepts agy for review-gate instructions', agyGoodPack.status === 200
+    && agyGoodPack.data.preview.some((row) => row.path === '~/.gemini/GEMINI.md'), JSON.stringify(agyGoodPack.data));
 } catch (e) {
   ok('the harness registry checks completed', false, e.stack);
 } finally {

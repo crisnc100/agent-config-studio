@@ -103,7 +103,8 @@
       "anyOf": [
         "claude",
         "codex",
-        "grok"
+        "grok",
+        "agy"
       ]
     },
     "packs": []
@@ -159,7 +160,8 @@
       "kind": "instructions",
       "harnesses": [
         "claude",
-        "codex"
+        "codex",
+        "agy"
       ],
       "files": [
         "packs/review-gate/instructions/review-gate.md"
@@ -169,7 +171,8 @@
         "does": "Your agents read these rules in every session, so they run reviews the same way in every project without you repeating them.",
         "changes": [
           "~/.claude/CLAUDE.md: one marked block added (the rest of the file is untouched)",
-          "~/.codex/AGENTS.md: one marked block added (the rest of the file is untouched)"
+          "~/.codex/AGENTS.md: one marked block added (the rest of the file is untouched)",
+          "~/.gemini/GEMINI.md: one marked block added (the rest of the file is untouched)"
         ],
         "undo": "Uninstalling removes only the marked block; everything else in those files, including ACS's own model-guide block, stays as it was."
       }

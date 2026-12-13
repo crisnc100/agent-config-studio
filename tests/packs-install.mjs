@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { snapshotRealHomes, assertRealHomesUnchanged } from './real-home.mjs';
 import { PACKS, ROOT, changed, reviewRepo, sandbox, tests, track, tree } from './fixtures/packs-sandbox.mjs';
+import { renderBlock } from '../lib/packs-files.js';
 
 const realBefore = snapshotRealHomes();
 const { ok, done } = tests();
@@ -382,6 +383,144 @@ console.log('\nC16 two installs at once leave a valid state.json');
   fs.writeFileSync(path.join(sb.home, '.agent-config-studio/packs/state.json.lock'), '999999\n');
   const r = sb.packs(['install', 'handoff', '--yes']);
   ok('C16 a crashed writer\'s lock is taken over', r.code === 0 && sb.state().packs.handoff, r.out);
+}
+
+console.log('\nreview-gate instructions for agy (~/.gemini/GEMINI.md)');
+{
+  const sb = box('agy-inst', { clis: ['agy'], dirs: ['agy'] });
+  const geminiMd = path.join(sb.home, '.gemini', 'GEMINI.md');
+  const rulesDir = path.join(sb.home, '.gemini', 'config', 'rules');
+  const r = sb.packs(['install', 'review-gate', '--part', 'instructions', '--harness', 'agy', '--yes']);
+  const text = sb.read(geminiMd) || '';
+  ok('agy satisfies review-gate CLI requirement and installs the instructions block into ~/.gemini/GEMINI.md',
+    r.code === 0 && text.includes('<!-- acs-pack:review-gate/instructions begin -->') && text.includes('<!-- acs-pack:review-gate/instructions end -->'), r.out);
+  ok('…and writes nothing under ~/.gemini/config/rules/', !fs.existsSync(rulesDir));
+  const st = sb.json(['status', 'review-gate', '--no-trust-check']);
+  const part = st.data?.packs?.[0]?.parts?.find((p) => p.id === 'instructions');
+  ok('status reports review-gate/instructions installed for agy', part?.statuses?.join() === 'installed' && part?.harnesses?.join() === 'agy', JSON.stringify(part));
+  const un = sb.packs(['uninstall', 'review-gate', '--yes']);
+  ok('uninstalling removes the created GEMINI.md cleanly', un.code === 0 && !fs.existsSync(geminiMd), un.out);
+
+  // Other harnesses' installs are unchanged when agy is not present.
+  const other = box('no-agy-inst', { clis: ['claude', 'codex'] });
+  const ro = other.packs(['install', 'review-gate', '--part', 'instructions', '--yes']);
+  ok('without agy, review-gate instructions writes CLAUDE.md and AGENTS.md only (no ~/.gemini)',
+    ro.code === 0 && fs.existsSync(path.join(other.home, '.claude', 'CLAUDE.md'))
+      && fs.existsSync(path.join(other.env.CODEX_HOME, 'AGENTS.md'))
+      && !fs.existsSync(path.join(other.home, '.gemini')), ro.out);
+}
+
+console.log('\nreview-gate instructions: harness limitBytes (agy 24,000-byte limit)');
+{
+  const body = fs.readFileSync(path.join(ROOT, 'packs', 'review-gate', 'instructions', 'review-gate.md'), 'utf8');
+  const addedBytes = 1 + Buffer.byteLength(renderBlock('review-gate/instructions', body), 'utf8');
+  const exactPrefix = `${'x'.repeat(24_000 - addedBytes - 1)}\n`;
+  const overPrefix = `${'x'.repeat(24_000 - addedBytes)}\n`;
+  // 'é' is 2 UTF-8 bytes and 1 JS code unit: string length stays 24,000 while UTF-8 byte length is 24,001.
+  const utf8OverPrefix = `é${'x'.repeat(24_000 - addedBytes - 2)}\n`;
+
+  const sb = box('agy-limit', { clis: ['claude', 'agy'], dirs: ['claude', 'agy'] });
+  const geminiMd = path.join(sb.home, '.gemini', 'GEMINI.md');
+  const claudeMd = path.join(sb.home, '.claude', 'CLAUDE.md');
+  fs.writeFileSync(claudeMd, '# Claude\n');
+  fs.writeFileSync(geminiMd, overPrefix);
+
+  const before = tree(sb.home);
+  const dry = sb.json(['install', 'review-gate', '--part', 'instructions', '--dry-run']);
+  ok('agy install over 24,000 bytes (24,001) is refused in the plan, naming both numbers',
+    dry.code === 1 && dry.data?.refusals?.some((r) => r.includes('~/.gemini/GEMINI.md') && r.includes('24001') && r.includes('24000')), dry.out);
+  const res = sb.packs(['install', 'review-gate', '--part', 'instructions', '--yes']);
+  ok('…and install --yes refuses before writing anything (CLAUDE.md, GEMINI.md and state unchanged)',
+    res.code === 1 && res.out.includes('24001') && res.out.includes('24000') && changed(before, tree(sb.home)).length === 0, `${res.out}\n${changed(before, tree(sb.home)).join(' ')}`);
+
+  // The Packs card's planView sees the same refusal.
+  const cardScript = path.join(sb.root, 'card-plan.mjs');
+  fs.writeFileSync(cardScript, `
+    const R = await import(${JSON.stringify(path.join(ROOT, 'lib/packs-routes.js'))});
+    const P = await import(${JSON.stringify(path.join(ROOT, 'lib/packs.js'))});
+    const m = P.machine();
+    const view = R.planView(R.buildPlan({ action: 'install', pack: 'review-gate', opts: { parts: ['instructions'], harnesses: ['agy'] } }, m), m);
+    console.log(JSON.stringify(view.refusals));
+  `);
+  const card = sb.run(process.execPath, [cardScript]);
+  ok('Packs card planView shows the same size-limit refusal',
+    card.code === 0 && card.stdout.includes('~/.gemini/GEMINI.md') && card.stdout.includes('24001') && card.stdout.includes('24000'), card.out);
+
+  // Multi-byte UTF-8 counts UTF-8 bytes, not JS string length.
+  fs.writeFileSync(geminiMd, utf8OverPrefix);
+  const utf8Dry = sb.json(['install', 'review-gate', '--part', 'instructions', '--harness', 'agy', '--dry-run']);
+  ok('limitBytes checks UTF-8 byte length (multi-byte character at 24,001 bytes refused)',
+    utf8Dry.code === 1 && utf8Dry.data?.refusals?.some((r) => r.includes('24001') && r.includes('24000')), utf8Dry.out);
+
+  // Exact 24,000-byte boundary is accepted.
+  fs.writeFileSync(geminiMd, exactPrefix);
+  const okAtLimit = sb.packs(['install', 'review-gate', '--part', 'instructions', '--harness', 'agy', '--yes']);
+  ok('agy accepts an install of exactly 24,000 bytes',
+    okAtLimit.code === 0 && fs.statSync(geminiMd).size === 24_000 && sb.read(geminiMd).startsWith(exactPrefix), okAtLimit.out);
+
+  // Uninstall removing the block is never refused for size, even when the remaining file is over 24,000 bytes.
+  const extra = `\n${'z'.repeat(25_000)}\n`;
+  fs.appendFileSync(geminiMd, extra);
+  const un = sb.packs(['uninstall', 'review-gate', '--yes']);
+  const afterUn = sb.read(geminiMd) || '';
+  ok('uninstall removes the block even when GEMINI.md is over 24,000 bytes, keeping user content intact',
+    un.code === 0 && !afterUn.includes('<!-- acs-pack:review-gate/instructions') && afterUn === `${exactPrefix}${extra}` && fs.statSync(geminiMd).size > 24_000, un.out);
+
+  // Harnesses without limitBytes behave as before (files over 24,000 bytes succeed).
+  const big = box('no-limit', { clis: ['claude', 'codex'] });
+  const bigClaude = path.join(big.home, '.claude', 'CLAUDE.md');
+  const bigCodex = path.join(big.env.CODEX_HOME, 'AGENTS.md');
+  const pad = `${'y'.repeat(25_000)}\n`;
+  fs.writeFileSync(bigClaude, pad);
+  fs.writeFileSync(bigCodex, pad);
+  const bigRes = big.packs(['install', 'review-gate', '--part', 'instructions', '--yes']);
+  ok('harnesses without limitBytes still accept files over 24,000 bytes',
+    bigRes.code === 0 && fs.statSync(bigClaude).size > 25_000 && fs.statSync(bigCodex).size > 25_000
+      && big.read(bigClaude).includes('<!-- acs-pack:review-gate/instructions begin -->')
+      && big.read(bigCodex).includes('<!-- acs-pack:review-gate/instructions begin -->'), bigRes.out);
+
+  // Linked instruction file: ~/.gemini/GEMINI.md -> ~/.codex/AGENTS.md applies agy's limit when installing for codex.
+  const linked = box('agy-link-limit', { clis: ['codex', 'agy'], dirs: ['codex', 'agy'] });
+  const linkedCodex = path.join(linked.env.CODEX_HOME, 'AGENTS.md');
+  const linkedGemini = path.join(linked.home, '.gemini', 'GEMINI.md');
+  fs.writeFileSync(linkedCodex, overPrefix);
+  fs.symlinkSync(linkedCodex, linkedGemini);
+  const linkedBefore = tree(linked.home);
+  const linkedDry = linked.json(['install', 'review-gate', '--part', 'instructions', '--harness', 'codex', '--dry-run']);
+  ok('when GEMINI.md links to AGENTS.md, installing for codex over 24,000 bytes is refused in the plan, naming both numbers',
+    linkedDry.code === 1 && linkedDry.data?.refusals?.some((r) => r.includes('24001') && r.includes('24000')), linkedDry.out);
+  const linkedYes = linked.packs(['install', 'review-gate', '--part', 'instructions', '--harness', 'codex', '--yes']);
+  ok('…and install --yes for codex refuses before writing anything',
+    linkedYes.code === 1 && linkedYes.out.includes('24001') && linkedYes.out.includes('24000')
+      && changed(linkedBefore, tree(linked.home)).length === 0, `${linkedYes.out}\n${changed(linkedBefore, tree(linked.home)).join(' ')}`);
+
+  // Packs card planView sees the same linked refusal when only codex is selected.
+  const linkedCardScript = path.join(linked.root, 'card-linked.mjs');
+  fs.writeFileSync(linkedCardScript, `
+    const R = await import(${JSON.stringify(path.join(ROOT, 'lib/packs-routes.js'))});
+    const P = await import(${JSON.stringify(path.join(ROOT, 'lib/packs.js'))});
+    const m = P.machine();
+    const view = R.planView(R.buildPlan({ action: 'install', pack: 'review-gate', opts: { parts: ['instructions'], harnesses: ['codex'] } }, m), m);
+    console.log(JSON.stringify(view.refusals));
+  `);
+  const linkedCard = linked.run(process.execPath, [linkedCardScript]);
+  ok('Packs card planView shows the linked size-limit refusal when selecting codex',
+    linkedCard.code === 0 && linkedCard.stdout.includes('24001') && linkedCard.stdout.includes('24000'), linkedCard.out);
+
+  // Reverse direction: AGENTS.md -> GEMINI.md over 24,000 bytes also refuses codex install.
+  fs.rmSync(linkedGemini);
+  fs.rmSync(linkedCodex);
+  fs.writeFileSync(linkedGemini, overPrefix);
+  fs.symlinkSync(linkedGemini, linkedCodex);
+  const revDry = linked.json(['install', 'review-gate', '--part', 'instructions', '--harness', 'codex', '--dry-run']);
+  ok('when AGENTS.md links to GEMINI.md, installing for codex over 24,000 bytes is refused, naming both numbers',
+    revDry.code === 1 && revDry.data?.refusals?.some((r) => r.includes('24001') && r.includes('24000')), revDry.out);
+
+  // Exact 24,000 bytes through the linked codex target succeeds.
+  fs.writeFileSync(linkedGemini, exactPrefix);
+  const linkedOk = linked.packs(['install', 'review-gate', '--part', 'instructions', '--harness', 'codex', '--yes']);
+  ok('when linked to GEMINI.md, installing for codex at exactly 24,000 bytes succeeds',
+    linkedOk.code === 0 && fs.statSync(linkedGemini).size === 24_000, linkedOk.out);
 }
 
 for (const b of boxes) b.cleanup();

@@ -36,7 +36,7 @@
  *    os.tmpdir()), and within it only the slug folder and an EMPTY memory/ —
  *    what Claude Code creates for every session's cwd. A file under that
  *    memory/ fails, and so does any other new slug or new context file.
- *  - ENTRY NAMES ONLY for the live agent homes ~/.claude, ~/.codex, ~/.grok and
+ *  - ENTRY NAMES ONLY for the live agent homes ~/.claude, ~/.codex, ~/.grok, ~/.gemini and
  *    the top two levels of every project folder (plus a hash of the loose
  *    files at their top). Running agents write inside those all
  *    the time (a codex sqlite WAL moved in 3 of 5 idle 3-second windows, a
@@ -105,7 +105,7 @@ const PROJECT_ROOTS = (() => {
 })();
 /** The per-project config files the registry lists and the editor writes. */
 const PROJECT_CONFIG_NAMES = new Set(['.mcp.json', '.worktrees.conf']);
-const LIVE_HOMES = ['.claude', '.codex', '.grok'].map((r) => path.join(HOME, r));
+const LIVE_HOMES = ['.claude', '.codex', '.grok', '.gemini'].map((r) => path.join(HOME, r));
 const CATALOG_DIR = path.join(HOME, '.claude', 'cache', 'model-catalog');
 const MEMORY_PROJECTS = path.join(HOME, '.claude', 'projects');
 // lib/context-map.js's walk, written out again for the same reason as
@@ -117,6 +117,7 @@ const EXACT = [
   path.join(HOME, '.codex', 'config.toml'),
   path.join(HOME, '.codex', 'AGENTS.md'),
   path.join(HOME, '.grok', 'AGENTS.md'),
+  path.join(HOME, '.gemini', 'GEMINI.md'),
   // The one human-owned file ACS appends to (lib/usage/shell.js install/uninstall).
   path.join(HOME, '.zshenv'),
   // The other: `acs install-worktree` appends its source stanza here. Read
@@ -418,8 +419,8 @@ const CONTENT_LABEL = (n) => `${n} entries (files by sha256, directories by pres
   'tree and the loose files atop every project folder, every ~/.claude/projects slug directory and its memory/ tree, every CLAUDE.md / AGENTS.md / ' +
   `.cursor rule, .mcp.json and .worktrees.conf (links followed) under ${PROJECT_ROOTS.map(tilde).join(', ')}, ` +
   'plus the files ACS edits (~/.claude settings, CLAUDE.md, *-config.json; ~/.codex ' +
-  'config.toml, AGENTS.md; ~/.grok AGENTS.md; ~/.zshenv; ~/.zshrc, through a link) and the CLI catalogs, are byte-identical (sha256)';
-const NAMES_LABEL = `~/.claude, ~/.codex, ~/.grok, and ~/.codex-seats, ${PROJECT_ROOTS.map(tilde).join(', ')} two levels deep: ` +
+  'config.toml, AGENTS.md; ~/.grok AGENTS.md; ~/.gemini GEMINI.md; ~/.zshenv; ~/.zshrc, through a link) and the CLI catalogs, are byte-identical (sha256)';
+const NAMES_LABEL = `~/.claude, ~/.codex, ~/.grok, ~/.gemini, and ~/.codex-seats, ${PROJECT_ROOTS.map(tilde).join(', ')} two levels deep: ` +
   'entry names unchanged (contents not compared)';
 
 /** For the suites: call snapshotRealHomes() BEFORE redirecting HOME, this at the very end. */

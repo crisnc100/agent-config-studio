@@ -71,6 +71,7 @@ const files = {
   claude: path.join(home, '.claude', 'CLAUDE.md'),
   codex: path.join(home, '.codex', 'AGENTS.md'),
   grok: path.join(home, '.grok', 'AGENTS.md'),
+  agy: path.join(home, '.gemini', 'GEMINI.md'),
 };
 fs.mkdirSync(path.dirname(files.claude), { recursive: true });
 fs.mkdirSync(path.dirname(files.codex), { recursive: true });
@@ -132,7 +133,7 @@ try {
   {
     const st = (await get('/api/model-guide')).body;
     const by = Object.fromEntries(st.targets.map((t) => [t.key, t]));
-    ok('GET lists the four targets with display paths', st.targets.map((t) => t.key).join() === 'claude,codex,grok,cursor' && by.claude.path === '~/.claude/CLAUDE.md' && by.codex.path === '~/.codex/AGENTS.md' && by.cursor.path === '~/.cursor/acs-note.md');
+    ok('GET lists the five targets with display paths', st.targets.map((t) => t.key).join() === 'claude,codex,grok,cursor,agy' && by.claude.path === '~/.claude/CLAUDE.md' && by.codex.path === '~/.codex/AGENTS.md' && by.cursor.path === '~/.cursor/acs-note.md' && by.agy.path === '~/.gemini/GEMINI.md');
     ok('…a missing harness home reads "not installed"', by.grok.status === 'not-installed' && by.grok.harnessInstalled === false && by.grok.installed === false);
     ok('…and a file without a block reads absent', by.claude.status === 'absent' && by.claude.exists === true && by.claude.installed === false);
     ok('…a symlinked target names where it goes', by.codex.linkedTo === '~/.agents/AGENTS.md');
@@ -168,8 +169,11 @@ try {
     const pg = (await post('/api/model-guide/propose', { target: 'grok', action: 'install' })).body;
     ok('…its proposal is a new file holding only the block', pg.newFile === true && pg.current === '' && pg.base === 'absent' && pg.proposed.startsWith('<!-- acs:model-guide v1 sep=0'));
     ok('…and accept creates it', (await post('/api/model-guide/accept', { id: pg.id })).status === 200 && fs.readFileSync(files.grok, 'utf8') === pg.proposed);
+    fs.mkdirSync(path.join(home, '.gemini'));
+    const pa = (await post('/api/model-guide/propose', { target: 'agy', action: 'install' })).body;
+    ok('agy: accept creates GEMINI.md with the block', (await post('/api/model-guide/accept', { id: pa.id })).status === 200 && fs.readFileSync(files.agy, 'utf8') === pa.proposed);
     const updated = (await get('/api/model-guide')).body.targets;
-    ok('all four guide statuses are now current', updated.length === 4 && updated.every((t) => t.status === 'current'));
+    ok('all five guide statuses are now current', updated.map((t) => t.key).join(',') === 'claude,codex,grok,cursor,agy' && updated.every((t) => t.status === 'current'));
 
     const pr = (await post('/api/model-guide/propose', { target: 'claude', action: 'remove' })).body;
     fs.appendFileSync(files.claude, 'an edit made in an editor\n');

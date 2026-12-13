@@ -23,10 +23,13 @@ process.env.HOME = home;
 
 const { guideText, loadRoles, rolesUserPath, GUIDE_MAX_BYTES } = await import('../lib/roles.js');
 const { loadRegistry } = await import('../lib/models.js');
+const harnesses = await import('../lib/harnesses.js');
 const guide = await import('../lib/model-guide.js');
 const { inspect, planEdit, renderBlock, ACTIONS, createModelGuide, GUIDE_LIMITS, _setAcceptHook } = guide;
 const history = await import('../lib/history.js');
 const { lineDiff } = await import('../lib/describe.js');
+const paths = await import('../lib/paths.js');
+const { buildRegistry, globalInstructionFiles } = await import('../lib/registry.js');
 const { GOLDEN, CASES, SOURCE_FILES, runCases } = await import('./fixtures/model-id-golden.mjs');
 
 let pass = 0, fail = 0;
@@ -42,10 +45,11 @@ const quiet = { recordBaseline: async () => null, record: async () => null };
 const CLAUDE = path.join(home, '.claude');
 const CODEX = path.join(home, '.codex');
 const GROK = path.join(home, '.grok');
-const files = { claude: path.join(CLAUDE, 'CLAUDE.md'), codex: path.join(CODEX, 'AGENTS.md'), grok: path.join(GROK, 'AGENTS.md') };
+const GEMINI = path.join(home, '.gemini');
+const files = { claude: path.join(CLAUDE, 'CLAUDE.md'), codex: path.join(CODEX, 'AGENTS.md'), grok: path.join(GROK, 'AGENTS.md'), agy: path.join(GEMINI, 'GEMINI.md') };
 const writeRolesFile = (doc) => { fs.mkdirSync(path.dirname(rolesUserPath(home)), { recursive: true }); fs.writeFileSync(rolesUserPath(home), JSON.stringify(doc)); };
 const clearRoles = () => fs.rmSync(rolesUserPath(home), { force: true });
-const reset = () => { for (const d of [CLAUDE, CODEX, GROK, path.join(home, '.agents')]) fs.rmSync(d, { recursive: true, force: true }); clearRoles(); };
+const reset = () => { for (const d of [CLAUDE, CODEX, GROK, GEMINI, path.join(home, '.agents')]) fs.rmSync(d, { recursive: true, force: true }); clearRoles(); };
 
 try {
   console.log('\nmodel guide: G1 — the renderer');
@@ -277,11 +281,11 @@ try {
   console.log('\nmodel guide: G3 — propose and accept, on this temp HOME');
   {
     reset();
-    fs.mkdirSync(CLAUDE); fs.mkdirSync(CODEX); fs.mkdirSync(GROK);
+    fs.mkdirSync(CLAUDE); fs.mkdirSync(CODEX); fs.mkdirSync(GROK); fs.mkdirSync(GEMINI);
     fs.writeFileSync(files.claude, '# Claude\n');
     fs.writeFileSync(files.codex, 'codex\r\nnotes');
     const g = createModelGuide({ hist: quiet });
-    for (const key of ['claude', 'codex', 'grok']) {
+    for (const key of ['claude', 'codex', 'grok', 'agy']) {
       const before = fs.existsSync(files[key]) ? fs.readFileSync(files[key]) : null;
       const p = g.propose({ target: key, action: 'install' });
       ok(`${key}: propose returns the full before and after`, p.current === (before ? before.toString() : '') && p.proposed.includes('<!-- acs:model-guide v1') && p.base === (before ? `sha256:${sha(before)}` : 'absent'));
@@ -431,7 +435,7 @@ try {
     const g = createModelGuide({ hist: quiet });
     const st = g.status().targets;
     const by = Object.fromEntries(st.map((t) => [t.key, t]));
-    ok('all four are listed', st.length === 4);
+    ok('all five are listed', st.map((t) => t.key).join(',') === 'claude,codex,grok,cursor,agy');
     ok('a folder in place of the file → error: directory', by.grok.status === 'error' && by.grok.reason === 'directory', JSON.stringify(by.grok));
     ok('over 1 MB → error: too large', by.claude.status === 'error' && by.claude.reason === 'too-large', JSON.stringify(by.claude));
     ok('R5 not UTF-8 → its own status, no proposals', by.codex.status === 'not-utf8' && (await rejects(() => g.propose({ target: 'codex', action: 'install' })))?.status === 409);
@@ -509,6 +513,175 @@ try {
     const gf = createModelGuide({ hist: failing });
     const r = await gf.accept({ id: gf.propose({ target: 'claude', action: 'remove' }).id });
     ok('a history failure is a warning, the write still lands', r.saved && r.warnings.some((w) => /not versioned first: baseline exploded/.test(w)) && /history is read-only/.test(r.historyError) && fs.readFileSync(files.claude, 'utf8') === '', JSON.stringify({ warnings: r.warnings, file: fs.readFileSync(files.claude, 'utf8').slice(0, 80) }));
+  }
+
+  console.log('\nmodel guide: agy (GEMINI.md), blocks-only template, 24,000-byte limit and ~/.gemini denials');
+  {
+    reset();
+    fs.mkdirSync(CLAUDE); fs.mkdirSync(CODEX); fs.mkdirSync(GEMINI);
+    writeRolesFile({ version: 1 });
+    const g = createModelGuide({ hist: quiet });
+
+    // Large CLAUDE.md (over agy's 24,000-byte limit): agy's template must hold only the block, never copy CLAUDE.md.
+    fs.writeFileSync(files.claude, `# Huge working agreement\n${'a'.repeat(25_000)}\n`);
+    const tpl = g.propose({ target: 'agy', action: 'template' });
+    ok('agy template holds the guide block only, never copies CLAUDE.md', tpl.proposed.startsWith('<!-- acs:model-guide v1 sep=0')
+      && tpl.proposed.trimEnd().endsWith('<!-- /acs:model-guide -->')
+      && !tpl.proposed.includes('Huge working agreement') && Buffer.byteLength(tpl.proposed) <= 24_000, tpl.proposed.slice(0, 160));
+    await g.accept({ id: tpl.id });
+    ok('agy template accept writes GEMINI.md', fs.readFileSync(files.agy, 'utf8') === tpl.proposed);
+
+    // Update and remove on GEMINI.md.
+    writeRolesFile({ version: 1, roles: { reviewer: { use: 'opus' } } });
+    const upd = g.propose({ target: 'agy', action: 'update' });
+    await g.accept({ id: upd.id });
+    ok('agy update refreshes GEMINI.md', g.status().targets.find((t) => t.key === 'agy').status === 'current' && fs.readFileSync(files.agy, 'utf8') === upd.proposed);
+    const rem = g.propose({ target: 'agy', action: 'remove' });
+    await g.accept({ id: rem.id });
+    ok('agy remove removes the block cleanly', fs.readFileSync(files.agy, 'utf8') === '');
+
+    // Exact 24,000-byte boundary: accepted at 24,000, refused at 24,001 with 413, reason too-large, naming both numbers.
+    writeRolesFile({ version: 1 });
+    const body = guideText(loadRoles({ home }));
+    const blockWithNewlines = `\n${renderBlock(body, 1)}\n`;
+    const exactPrefixLen = 24_000 - Buffer.byteLength(blockWithNewlines);
+    const exactPrefix = `${'x'.repeat(exactPrefixLen - 1)}\n`;
+    fs.writeFileSync(files.agy, exactPrefix);
+    const atLimit = g.propose({ target: 'agy', action: 'install' });
+    ok('agy accepts a proposal of exactly 24,000 bytes', Buffer.byteLength(atLimit.proposed) === 24_000, String(Buffer.byteLength(atLimit.proposed)));
+    await g.accept({ id: atLimit.id });
+    ok('…and writes all 24,000 bytes on accept', fs.statSync(files.agy).size === 24_000);
+
+    // Update that grows GEMINI.md past 24,000 bytes is refused.
+    writeRolesFile({ version: 1, roles: { reviewer: { use: 'opus', note: 'extra text that pushes GEMINI.md past the limit' } } });
+    const overUpdate = await rejects(() => g.propose({ target: 'agy', action: 'update' }));
+    ok('agy refuses an update over 24,000 bytes with 413, reason too-large, naming both numbers',
+      overUpdate?.status === 413 && overUpdate.payload?.reason === 'too-large'
+        && /24000/.test(overUpdate.message) && /\b24\d{3}\b/.test(overUpdate.message), overUpdate?.message);
+
+    // Install of 24,001 bytes is refused and writes nothing.
+    writeRolesFile({ version: 1 });
+    const overPrefix = `${'x'.repeat(exactPrefixLen)}\n`;
+    fs.writeFileSync(files.agy, overPrefix);
+    const overInstall = await rejects(() => g.propose({ target: 'agy', action: 'install' }));
+    ok('agy refuses an install of 24,001 bytes with 413, reason too-large, naming 24001 and 24000',
+      overInstall?.status === 413 && overInstall.payload?.reason === 'too-large'
+        && overInstall.message.includes('24001') && overInstall.message.includes('24000')
+        && fs.readFileSync(files.agy, 'utf8') === overPrefix, overInstall?.message);
+
+    // Harnesses without a limit behave as today (25,000 bytes accepted for codex).
+    fs.writeFileSync(files.codex, `${'y'.repeat(25_000)}\n`);
+    const codexBig = g.propose({ target: 'codex', action: 'install' });
+    ok('harnesses without limitBytes still accept files over 24,000 bytes', Buffer.byteLength(codexBig.proposed) > 25_000);
+
+    // Linked instruction files inherit the tightest limitBytes among harnesses resolving to the same real file.
+    fs.rmSync(files.agy);
+    fs.symlinkSync(files.codex, files.agy);
+    const linkedOver = await rejects(() => g.propose({ target: 'codex', action: 'install' }));
+    const linkedWant = Buffer.byteLength(codexBig.proposed);
+    ok('when GEMINI.md links to AGENTS.md, proposing on codex over 24,000 bytes is refused with 413 naming both numbers',
+      linkedOver?.status === 413 && linkedOver.payload?.reason === 'too-large'
+        && linkedOver.message.includes(String(linkedWant)) && linkedOver.message.includes('24000')
+        && fs.readFileSync(files.codex, 'utf8') === `${'y'.repeat(25_000)}\n`, linkedOver?.message);
+
+    // Exact 24,000-byte boundary through the linked codex target is accepted.
+    fs.writeFileSync(files.codex, exactPrefix);
+    const linkedExact = g.propose({ target: 'codex', action: 'install' });
+    ok('when GEMINI.md links to AGENTS.md, proposing exactly 24,000 bytes on codex is accepted',
+      Buffer.byteLength(linkedExact.proposed) === 24_000, String(Buffer.byteLength(linkedExact.proposed)));
+
+    // Reverse link direction: AGENTS.md -> GEMINI.md also enforces agy's limit when selecting codex.
+    fs.rmSync(files.agy);
+    fs.rmSync(files.codex);
+    fs.writeFileSync(files.agy, overPrefix);
+    fs.symlinkSync(files.agy, files.codex);
+    const revOver = await rejects(() => g.propose({ target: 'codex', action: 'install' }));
+    ok('when AGENTS.md links to GEMINI.md, proposing on codex over 24,000 bytes is refused with 413 naming both numbers',
+      revOver?.status === 413 && revOver.payload?.reason === 'too-large'
+        && revOver.message.includes('24001') && revOver.message.includes('24000'), revOver?.message);
+
+    // Both harnesses linking to a third shared file also enforce agy's limit.
+    const sharedDir = path.join(home, '.agents');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    const sharedFile = path.join(sharedDir, 'shared.md');
+    fs.writeFileSync(sharedFile, overPrefix);
+    fs.unlinkSync(files.codex); fs.unlinkSync(files.agy);
+    fs.symlinkSync(sharedFile, files.agy);
+    fs.symlinkSync(sharedFile, files.codex);
+    const sharedOver = await rejects(() => g.propose({ target: 'codex', action: 'install' }));
+    ok('when GEMINI.md and AGENTS.md both link to a shared file, proposing on codex over 24,000 bytes is refused',
+      sharedOver?.status === 413 && sharedOver.payload?.reason === 'too-large'
+        && sharedOver.message.includes('24001') && sharedOver.message.includes('24000'), sharedOver?.message);
+
+    // Link created between propose and accept is caught at accept before writing.
+    fs.unlinkSync(files.agy); fs.unlinkSync(files.codex);
+    fs.writeFileSync(files.codex, overPrefix);
+    const unlinkedProp = g.propose({ target: 'codex', action: 'install' });
+    fs.symlinkSync(files.codex, files.agy);
+    const acceptOver = await rejects(() => g.accept({ id: unlinkedProp.id }));
+    ok('if GEMINI.md is linked to AGENTS.md before accept, accept refuses with 413 and writes nothing',
+      acceptOver?.status === 413 && acceptOver.payload?.reason === 'too-large'
+        && acceptOver.message.includes('24001') && acceptOver.message.includes('24000')
+        && fs.readFileSync(files.codex, 'utf8') === overPrefix, acceptOver?.message);
+
+    // Smallest limit wins when multiple harnesses with limitBytes resolve to the same real file.
+    const tightest = typeof harnesses.limitHarnessFor === 'function'
+      ? harnesses.limitHarnessFor(files.codex, {
+        harnesses: {
+          wide: { key: 'wide', label: 'Wide', home: GEMINI, file: 'GEMINI.md', delivery: 'file', limitBytes: 24_000 },
+          tight: { key: 'tight', label: 'Tight', home: CODEX, file: 'AGENTS.md', delivery: 'file', limitBytes: 12_000 },
+        },
+      })
+      : null;
+    ok('limitHarnessFor picks the smallest limitBytes among matching harnesses',
+      tightest?.key === 'tight' && tightest.limitBytes === 12_000, JSON.stringify(tightest));
+
+    // Restore unlinked GEMINI.md for the remaining checks in this block.
+    fs.unlinkSync(files.agy);
+    fs.writeFileSync(files.agy, overPrefix);
+
+    // lib/registry.js lists ~/.gemini/GEMINI.md.
+    ok('globalInstructionFiles includes agy GEMINI.md', globalInstructionFiles().some((e) => e.harness === 'agy' && e.file === files.agy));
+    const memGroup = buildRegistry().groups.find((gr) => gr.id === 'memory');
+    ok('buildRegistry lists Global · Antigravity when GEMINI.md exists', memGroup.entries.some((e) => e.harness === 'agy' && e.primary === files.agy));
+
+    // ~/.gemini private files are denied; GEMINI.md and config/skills.json are allowed.
+    const token = path.join(GEMINI, 'antigravity-cli', 'antigravity-oauth-token');
+    const conv = path.join(GEMINI, 'antigravity-cli', 'conversations', 'c1.json');
+    const mcp = path.join(GEMINI, 'config', 'mcp_config.json');
+    const skillsJson = path.join(GEMINI, 'config', 'skills.json');
+    for (const [f, content] of [
+      [token, 'SECRET_AGY_TOKEN\n'],
+      [conv, '{"messages":["private"]}\n'],
+      [mcp, '{"mcpServers":{"s":{"env":{"KEY":"SECRET_MCP"}}}}\n'],
+      [skillsJson, '{"skills":[]}\n'],
+    ]) {
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, content);
+    }
+    for (const [label, p] of [['antigravity-oauth-token', token], ['conversations file', conv], ['mcp_config.json', mcp]]) {
+      const rErr = await rejects(() => paths.resolveSafe(p));
+      const wErr = await rejects(() => paths.assertWritable(p));
+      ok(`~/.gemini ${label} is denied by resolveSafe and assertWritable`, paths.isDenied(p) && rErr?.status === 403 && wErr?.status === 403, `${rErr?.message} | ${wErr?.message}`);
+    }
+    ok('token and mcp_config.json are stat-only credentials (hard links and moved inodes refused)',
+      paths.isCredential(token) && paths.isCredential(mcp)
+        && (await rejects(() => paths.openUserFile(token)))?.status === 403
+        && (await rejects(() => paths.openUserFile(mcp)))?.status === 403);
+    for (const [label, p] of [['GEMINI.md', files.agy], ['config/skills.json', skillsJson]]) {
+      ok(`~/.gemini ${label} is allowed (resolveSafe, assertWritable, openUserFile)`,
+        !paths.isDenied(p) && !paths.isCredential(p)
+          && paths.resolveSafe(p) === p && paths.assertWritable(p) === p && paths.openUserFile(p).buf.length > 0);
+    }
+  }
+
+  console.log('\nmodel guide: templateOffer');
+  {
+    reset();
+    fs.mkdirSync(CODEX); fs.mkdirSync(GEMINI);
+    const g = createModelGuide({ hist: quiet });
+    ok('templateOffer returns the key for mapped harnesses with missing files', g.templateOffer('codex') === 'codex' && g.templateOffer('agy') === 'agy');
+    ok('templateOffer returns null for a harness key with no guide target', ['unmapped', 'toString', '', null, undefined].every((k) => g.templateOffer(k) === null));
   }
 } finally {
   _setAcceptHook(null);

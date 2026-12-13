@@ -130,7 +130,8 @@ export function sandbox(label, { clis = ['claude'], modelId = true, dirs = clis,
     GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1', TMPDIR: root, SHELL: shell, LANG: 'C',
     PATH: [bin, path.join(home, '.local', 'bin'), nodeBin, '/usr/bin', '/bin'].join(':'),
   };
-  for (const d of dirs) fs.mkdirSync(d === 'claude' ? path.join(home, '.claude') : d === 'codex' ? env.CODEX_HOME : env.GROK_HOME, { recursive: true });
+  const homeFor = (d) => (d === 'claude' ? path.join(home, '.claude') : d === 'codex' ? env.CODEX_HOME : d === 'agy' ? path.join(home, '.gemini') : env.GROK_HOME);
+  for (const d of dirs) fs.mkdirSync(homeFor(d), { recursive: true });
   if (modelId) {
     const r = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'model-id.mjs'), '--install'], { env, encoding: 'utf8' });
     if (r.status !== 0) throw new Error(`model-id --install: ${r.stderr}`);

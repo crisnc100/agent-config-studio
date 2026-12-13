@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { snapshotRealHomes, assertRealHomesUnchanged } from './real-home.mjs';
 import { ROOT, changed, sandbox, tests, tree } from './fixtures/packs-sandbox.mjs';
+import { renderBlock } from '../lib/packs-files.js';
 
 const realBefore = snapshotRealHomes();
 const { ok, done } = tests();
@@ -314,6 +315,91 @@ console.log('\nmigration: a roles.json from before roles were chosen at install 
   fs.appendFileSync(path.join(stale.home, '.agent-config-studio', 'resolver', 'lib', 'roles.js'), '\n// an older copy\n');
   const s1 = stale.packs(['install', 'advisor', '--yes']);
   ok('an installed resolver older than this package: nothing is written out (it could not read version 2), and the note says what to run', s1.code === 0 && stale.read(ROLES_FILE(stale)) === staleText && /run acs install-model-id, then acs packs update/.test(s1.out), s1.out);
+}
+
+console.log('\nreview-gate instructions update: harness limitBytes (agy 24,000-byte limit)');
+{
+  const sb = box('agy-up-limit', { clis: ['claude', 'agy'], dirs: ['claude', 'agy'] });
+  const pkg = copyPackage(sb);
+  const geminiMd = path.join(sb.home, '.gemini', 'GEMINI.md');
+  const claudeMd = path.join(sb.home, '.claude', 'CLAUDE.md');
+  const bodyFile = path.join(pkg.dest, 'packs/review-gate/instructions/review-gate.md');
+  const body = fs.readFileSync(bodyFile, 'utf8');
+  const addedBytes = 1 + Buffer.byteLength(renderBlock('review-gate/instructions', body), 'utf8');
+  const exactPrefix = `${'x'.repeat(24_000 - addedBytes - 1)}\n`;
+  fs.writeFileSync(geminiMd, exactPrefix);
+  fs.writeFileSync(claudeMd, `${'y'.repeat(25_000)}\n`);
+
+  const ins = pkg.run(['install', 'review-gate', '--part', 'instructions', '--yes']);
+  ok('setup: installs instructions for claude (>25,000 bytes) and agy (exactly 24,000 bytes)',
+    ins.code === 0 && fs.statSync(geminiMd).size === 24_000 && fs.statSync(claudeMd).size > 25_000, ins.out);
+
+  const growth = '- A rule added in 1.1.0.\n';
+  fs.appendFileSync(bodyFile, growth);
+  pkg.bump('review-gate', '1.1.0');
+  const expectedSize = 24_000 + Buffer.byteLength(growth, 'utf8');
+
+  const before = tree(sb.home);
+  const dry = pkg.json(['update', 'review-gate', '--dry-run']);
+  ok('update that would push GEMINI.md over 24,000 bytes is refused in the plan, naming both numbers',
+    dry.code === 1 && dry.data?.refusals?.some((r) => r.includes('~/.gemini/GEMINI.md') && r.includes(String(expectedSize)) && r.includes('24000')), dry.out);
+  const u = pkg.run(['update', 'review-gate', '--yes']);
+  ok('…and update --yes writes nothing (GEMINI.md, CLAUDE.md and state unchanged)',
+    u.code === 1 && u.out.includes(String(expectedSize)) && u.out.includes('24000')
+      && changed(before, tree(sb.home)).length === 0 && sb.state().packs['review-gate'].version !== '1.1.0', `${u.out}\n${changed(before, tree(sb.home)).join(' ')}`);
+
+  // If the user edited the block in GEMINI.md, update without --replace keeps GEMINI.md untouched and updates CLAUDE.md (>24,000 bytes).
+  fs.writeFileSync(geminiMd, sb.read(geminiMd).replace('## Review gate', '## Review gate (edited)'));
+  const editedGemini = sb.read(geminiMd);
+  const kept = pkg.run(['update', 'review-gate', '--yes']);
+  ok('with GEMINI.md block edited, update without --replace keeps GEMINI.md and updates CLAUDE.md (no limitBytes)',
+    kept.code === 0 && sb.read(geminiMd) === editedGemini && sb.read(claudeMd).includes(growth.trim()), kept.out);
+
+  // update --replace tries to rewrite the block in GEMINI.md, which exceeds 24,000 bytes, so it refuses and writes nothing.
+  const rep = pkg.run(['update', 'review-gate', '--replace', '--yes']);
+  ok('update --replace on GEMINI.md over 24,000 bytes is refused and leaves GEMINI.md unchanged',
+    rep.code === 1 && rep.out.includes('24000') && sb.read(geminiMd) === editedGemini, rep.out);
+
+  // Once user trims enough content so the updated block fits within 24,000 bytes, update --replace succeeds.
+  fs.writeFileSync(geminiMd, editedGemini.slice(Buffer.byteLength(growth, 'utf8') + 10));
+  const okUp = pkg.run(['update', 'review-gate', '--replace', '--yes']);
+  ok('after trimming GEMINI.md under the limit, update --replace succeeds',
+    okUp.code === 0 && sb.read(geminiMd).includes(growth.trim()) && fs.statSync(geminiMd).size <= 24_000, okUp.out);
+
+  // Uninstall after growing GEMINI.md past 24,000 bytes is never refused.
+  fs.appendFileSync(geminiMd, `\n${'z'.repeat(5_000)}\n`);
+  const un = pkg.run(['uninstall', 'review-gate', '--yes']);
+  ok('uninstall removes the block even when GEMINI.md is over 24,000 bytes',
+    un.code === 0 && !sb.read(geminiMd).includes('<!-- acs-pack:review-gate/instructions') && fs.statSync(geminiMd).size > 24_000, un.out);
+
+  // Linked instruction file: review-gate installed for codex only, with ~/.gemini/GEMINI.md -> ~/.codex/AGENTS.md.
+  const lsb = box('agy-up-link-limit', { clis: ['codex', 'agy'], dirs: ['codex', 'agy'] });
+  const lpkg = copyPackage(lsb);
+  const lCodex = path.join(lsb.env.CODEX_HOME, 'AGENTS.md');
+  const lGemini = path.join(lsb.home, '.gemini', 'GEMINI.md');
+  const lBodyFile = path.join(lpkg.dest, 'packs/review-gate/instructions/review-gate.md');
+  fs.writeFileSync(lCodex, exactPrefix);
+  fs.symlinkSync(lCodex, lGemini);
+  const lIns = lpkg.run(['install', 'review-gate', '--part', 'instructions', '--harness', 'codex', '--yes']);
+  ok('linked update setup: installs instructions for codex at exactly 24,000 bytes while GEMINI.md links to AGENTS.md',
+    lIns.code === 0 && fs.statSync(lCodex).size === 24_000, lIns.out);
+
+  fs.appendFileSync(lBodyFile, growth);
+  lpkg.bump('review-gate', '1.1.0');
+  const lBefore = tree(lsb.home);
+  const lDry = lpkg.json(['update', 'review-gate', '--dry-run']);
+  ok('linked update that would push AGENTS.md/GEMINI.md over 24,000 bytes is refused in the plan, naming both numbers',
+    lDry.code === 1 && lDry.data?.refusals?.some((r) => r.includes(String(expectedSize)) && r.includes('24000')), lDry.out);
+  const lUp = lpkg.run(['update', 'review-gate', '--yes']);
+  ok('…and linked update --yes writes nothing',
+    lUp.code === 1 && lUp.out.includes(String(expectedSize)) && lUp.out.includes('24000')
+      && changed(lBefore, tree(lsb.home)).length === 0 && lsb.state().packs['review-gate'].version !== '1.1.0', `${lUp.out}\n${changed(lBefore, tree(lsb.home)).join(' ')}`);
+
+  // Trimming the shared file back under 24,000 bytes allows the update to succeed.
+  fs.writeFileSync(lCodex, lsb.read(lCodex).slice(Buffer.byteLength(growth, 'utf8') + 10));
+  const lOk = lpkg.run(['update', 'review-gate', '--yes']);
+  ok('after trimming the linked file under 24,000 bytes, codex update succeeds',
+    lOk.code === 0 && lsb.read(lCodex).includes(growth.trim()) && fs.statSync(lCodex).size <= 24_000, lOk.out);
 }
 
 for (const b of boxes) b.cleanup();
