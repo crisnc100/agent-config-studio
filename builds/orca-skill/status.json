@@ -1,0 +1,13 @@
+{
+  "f1": {"status": "fixed"},
+  "f2": {"status": "fixed"},
+  "f3": {"status": "fixed"},
+  "f4": {"status": "deferred", "reason": "Chat mail by session id and terminal mail by handle are fixed; the remaining step (getting a terminal agent's handle, which agent show does not return) is x1, deferred.", "fix": "Match agent show's paneKey to a terminal list --json row and use its handle."},
+  "f5": {"status": "fixed"},
+  "s1": {"status": "fixed"},
+  "x1": {"status": "deferred", "reason": "Only Orca terminal-kind agents are affected; every session we run or move is an Orca chat or a cmux session, neither of which needs a terminal handle. One-fix-round policy.", "fix": "Match agent show's places[].paneKey to tabId/leafId in orca terminal list --json, use that handle, stop on no or several matches; add terminal list to the test signatures."},
+  "x2": {"status": "deferred", "reason": "Thread handoffs outside a repo are rare for moved sessions; the skill already sends thread handoffs the plain prompt. One-fix-round policy.", "fix": "Ask for worktree and branch only when the old session runs inside a git work tree; otherwise report the handoff path alone."},
+  "x3": {"status": "deferred", "reason": "Test-strength gap only: the skill's current launch options are correct as written (checked against 1.4.309 --help). One-fix-round policy.", "fix": "Validate the separately documented launch options and enforce --effort requires --model."},
+  "x4": {"status": "deferred", "reason": "Test-strength gap only: the guard text is present in the skill today. One-fix-round policy.", "fix": "Assert the existing-registration guard is present (indexOf >= 0) before comparing positions."},
+  "x5": {"status": "deferred", "reason": "Test-strength gap only: every free-text template is single-quoted today. One-fix-round policy.", "fix": "Require single-quoted free text in each template, not only the absence of double quotes."}
+}
