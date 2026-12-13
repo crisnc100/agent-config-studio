@@ -8,12 +8,11 @@ R="$(run_dir dflags)"; mkdir -p "$R/ws"; cd "$R/ws"
 export CMUX_ANTIGRAVITY_HOOKS_DISABLED=1
 try() { # try <label> <args...>: agy with exactly these args (no added --gemini_dir); fails if ~/.gemini changed
   local l="$1"; shift
-  local stamp; stamp="$(mktemp "$PROBE_ROOT/.stamp.XXXXXX")"; sleep 1
+  local stamp; stamp="$(home_mark)" || die "home_mark failed"
   echo "== $l"; local rc=0
   "$AGY" "$@" --print-timeout 120s -p "Reply with exactly: OK" > "$R/$l.out" 2>&1 || rc=$?
   head -2 "$R/$l.out" | sed "s#$PROBE_ROOT#<probe>#g"; echo "exit=$rc"
-  [ -z "$(find "$REAL_GEMINI" -newer "$stamp" 2>/dev/null | head -1)" ] || die "the real ~/.gemini changed during $l"
-  rm -f "$stamp"
+  home_check "$stamp"
 }
 try underscore-equals "--gemini_dir=$R/g1"
 try underscore-space --gemini_dir "$R/g2"

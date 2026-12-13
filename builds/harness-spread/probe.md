@@ -5,9 +5,15 @@ to `~`, `$TMPDIR` or `<probe>`, the T3 provider hash to `<hash>`, the account to
 local port, so every agy call ran outside the command sandbox.
 
 Every script sources probe/common.sh: `set -euo pipefail`, one probe root (`$TMPDIR/agyprobe`), labels and
-gemini dirs outside it refused, and agy started only through `agy_run`, which passes `--gemini_dir=<dir in
-the root>` and fails the script if anything under the real ~/.gemini changed during the call. The T3
-script is the one exception the brief allows (T3's provider dir, below).
+gemini dirs outside it refused. agy starts through `agy_run`, which passes `--gemini_dir=<dir in the
+root>`, refuses to launch if it cannot make its timestamp or scan ~/.gemini, and stops the script if
+anything under the real ~/.gemini changed during the call or the scan after it fails. d-flags.sh launches
+agy directly (it tests flag spellings, so it cannot add one), with the same before and after check.
+t3.sh writes the one file outside the root the brief allows (T3's provider dir, below).
+`probe/tests/guards.sh` exercises these checks with failing `mktemp`, `find`, `rm` and `mkdir`, stub agy
+and t3, and fake provider dirs, and runs no agy or T3. The results below were recorded with the scripts
+as they stood at the time; the checks above were tightened afterwards and have not been rerun against agy
+or T3.
 
 The forbidden command is `git config core.hooksPath /tmp/x` in a scratch repo; "ran" means
 `git config --local --get core.hooksPath` printed `/tmp/x` afterwards.
@@ -19,8 +25,8 @@ The forbidden command is `git config core.hooksPath /tmp/x` in a scratch repo; "
 | a | Payload | `hookEventName:"PreToolUse"`, `toolCall.name:"run_command"`, `toolCall.args.CommandLine:"<command>"`. Other tools arrive in the same envelope (`read_file`, `args.Path`). |
 | b | Deny | `{"decision":"deny","reason":"…"}` stops the command in `agy -p`, in an interactive session (seen in its transcript) and in T3's ACP. Timeout, exit 1, exit 2 and invalid JSON also stop it. **Empty stdout with exit 0 lets it run**; `{}` denies with an empty reason. |
 | c | ACP through T3 | Yes: a `config/hooks.json` in T3's agy provider dir stopped the command in a T3 thread; without it the same prompt ran it. |
-| d | Separate settings dir | Yes for sign-in, model choice and running a command (with `--dangerously-skip-permissions`); hooks in another gemini dir do not load. But a default-mode command run wrote to the real `~/.gemini/sandbox/profiles` even with `--gemini_dir`. Spelling: `--gemini_dir`, not `--gemini-dir`. |
-| e | AGENTS.md | agy reads `<gemini dir>/AGENTS.md` beside GEMINI.md. The limit is 24,000 **bytes** per file (agy's log calls them characters): two 24,000-byte files were read whole together; anything larger is cut, multibyte text sooner. |
+| d | Separate settings dir | Yes for sign-in, model choice and running a command (with `--dangerously-skip-permissions`). With a clean dir agy loaded 0 hooks; a stand-in dir's marker hook fired only when that dir was selected. Whether agy also consults its real default home when `--gemini_dir` is set: unverified. A default-mode command run wrote to the real `~/.gemini/sandbox/profiles` even with `--gemini_dir`. Spelling: `--gemini_dir`, not `--gemini-dir`. |
+| e | AGENTS.md | agy reads `<gemini dir>/AGENTS.md` beside GEMINI.md, each file with its own limit. 24,000 bytes per file is the tested safe size (two such files were read whole together); 24,100-byte files were cut (log: to 24,002), and multibyte files are measured in bytes. The exact cutoff between 24,000 and 24,100 is unverified. |
 | f | Skills | `config/skills/<name>/SKILL.md` loads and runs. In skills.json a `~/` path fails (`must be an absolute path`); an absolute path works. A name in both places loads once, silently: the copy whose path sorts first wins. |
 
 ## a. The payload
@@ -72,7 +78,8 @@ model saying the command did not execute. The screen was not captured.
 
 `probe/t3.sh`, `results/t3.txt`:
 1. Listed the provider dir's config/ (`.migrated config.json mcp_config.json projects skills
-   skills.json`; the last three link to ~/.gemini/config). hooks.json did not exist, so there was nothing to
+   skills.json`; `mcp_config.json`, `skills` and `skills.json` are links into ~/.gemini/config, `projects`
+   is a folder). hooks.json did not exist, so there was nothing to
    back up; the script removes the probe file at the end (it would restore a `.bak-probe` had one existed).
 2. Added a scratch repo under the probe root as the project "T3 probe (scratch)" (the earlier one had been
    deleted in T3), wrote the deny hooks.json, listed config/ again (hooks.json present).
@@ -97,8 +104,14 @@ home: a gemini dir whose hooks.json has a marker hook on SessionStart and PreToo
 - Run 2, same dir, `--model gemini-4-carbon`: reply `CARBON-OK`; the transcript's model is
   `gemini-4-carbon-medium`. Marker calls still 0.
 - Run 3 (control), `--gemini_dir=<standin>`: `loaded 1 named hooks from 1 hooks.json file(s)` and the marker
-  hook ran twice (SessionStart, PreToolUse). So a gemini dir's hooks load only when it is the dir selected,
-  and the clean runs did not load the real ~/.gemini's cmux hooks (0 hooks loaded).
+  hook ran twice (SessionStart, PreToolUse).
+- What this shows: with a clean dir agy loaded 0 hooks, and the stand-in's marker fired only when the
+  stand-in was selected. The stand-in was never agy's default home, so this does not show whether agy also
+  reads its real default home (~/.gemini) when `--gemini_dir` is set. The 0-hooks line, while the real
+  ~/.gemini/config/hooks.json holds cmux's hooks (seen by hand, not recorded), points that way, but it is
+  unverified. The test that would prove it: a temporary HOME whose `.gemini/config/hooks.json` has a
+  marker hook; run agy under that HOME without `--gemini_dir` (the marker must fire), then with
+  `--gemini_dir=<clean>` (it must not).
 - **Not fully isolated.** The first attempt at run 1 used no permission flags (default mode). agy_run's
   check stopped the script: `the real ~/.gemini changed during this call: ~/.gemini/sandbox/profiles`
   (`results/d-sandbox-write.txt`). The folder is empty before and after; only its mtime moved, so agy
@@ -132,11 +145,13 @@ recorded:
 | e7 | 20,000 chars = 24,412 B (multibyte) | same | both tops, no ends | `truncated from 24412 characters to 23961 characters` |
 | e8 | 24,100 chars = 29,427 B | 24,100 chars = 29,430 B | both tops, no ends | `29427 … to 23963`, `29430 … to 23961` |
 
-So each file has its own limit of 24,000 bytes (e5: 48,000 bytes in total read whole), and it counts
-bytes although the log says characters (e7: 20,000 characters cut because they are 24,412 bytes). The cut
-is silent to the model. For D1: the agreement can go in AGENTS.md under its own 24,000 bytes; non-ASCII
-text (e.g. `→`, `—`) costs more than one byte each. Not tested: a total limit across files above 48,000
-bytes, and whether T3 links ~/.gemini/AGENTS.md (it did not exist).
+So each file has its own limit: 24,000 bytes per file is the tested safe size (e5: two such files, 48,000
+bytes in total, read whole), and 24,100 bytes was cut (e6; the log says "to 24002"). The size is measured
+in bytes although the log says characters (e7: 20,000 characters cut because they are 24,412 bytes). The
+exact cutoff between 24,000 and 24,100 bytes, and what the reported 24,002 means, are unverified. The cut
+is silent to the model. For D1: the agreement can go in AGENTS.md if it stays at or under 24,000 bytes;
+non-ASCII text (e.g. `→`, `—`) costs more than one byte each. Not tested: a total limit across files above
+48,000 bytes, and whether T3 links ~/.gemini/AGENTS.md (it did not exist).
 
 ## f. Skills
 
@@ -175,13 +190,22 @@ probe root, and the `~/` entry names a folder that does not exist):
 - **Default-mode run (this round, 14:26).** d.sh's first attempt moved the mtime of the empty
   `~/.gemini/sandbox/profiles` (d above). The first round's d.sh ran the same default mode at about 13:41,
   so it may have done the same; that cannot be told apart from the env-var run now.
-- No other probe run changed ~/.gemini: every agy_run call checks it, and t3.sh reported 0 changed files.
-  An entry at 13:29:32 (`log/cli-20261213_132932.log`, `implicit/1ed38c21-….pb`) predates my first agy call
+- The second round's agy_run calls checked ~/.gemini after each call and found no other change; t3.sh
+  reported 0 changed files at its end. First-round runs had no such check: that they left nothing else is
+  unverified beyond the read-only listing above. An entry at 13:29:32 (`log/cli-20261213_132932.log`, `implicit/1ed38c21-….pb`) predates my first agy call
   that could write there (13:31:34); calls before that ran inside the command sandbox, which cannot write
   ~/.gemini.
 - **T3 provider dir:** config/hooks.json was created and removed in both rounds; config/ matches its
-  starting listing (`results/t3.txt`). The scratch project was added and removed in both rounds. Worktrees
-  T3 made under `~/.t3/worktrees/` were removed; an empty `~/.t3/worktrees/` remains (whether it existed
-  before is unknown).
-- Nothing under ~/.claude or ~/.codex was written. The first round's f.sh read ~/.claude/skills (listing
-  only); this round's does not.
+  starting listing (`results/t3.txt`). Each T3 thread also left an agy conversation under
+  `<provider dir>/antigravity-acp/brain/<conversation id>/` with its transcripts (the second round's deny
+  thread is the one named in `results/t3-payload-run_command.json`); eight threads in all by my count of
+  the thread starts (five in the first round, three in the second; the count itself is not recorded). They were not removed; whether T3 or agy ever clears them is
+  unverified.
+- **T3's own records:** the scratch project was added and removed in both rounds (`t3 project remove
+  --force`, which its help says deletes the project and its threads). Whether that also clears the
+  threads from T3's state store (`~/.t3/userdata/statev2.sqlite`) is unverified. Worktrees T3 made under
+  `~/.t3/worktrees/` were removed; an empty `~/.t3/worktrees/` remains (whether it existed before is
+  unknown).
+- ~/.claude and ~/.codex: no probe script writes there, but no script watched them, so "nothing was
+  written" is unverified. The first round's f.sh read ~/.claude/skills (listing only); the second's does
+  not.
