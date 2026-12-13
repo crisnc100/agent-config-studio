@@ -913,30 +913,27 @@ skill.
   exits 64 and names the id.
 - Agy runs read-only through a deny list passed for that call only (no
   commands, file writes, MCP tools, or URL reads, downloads or runs); web
-  search cannot be denied, so it stays on. Agy itself runs workspace hooks,
-  MCP servers and plugins whatever the deny list says, so the call stops
-  first (exit 4, naming what it found) when any of these holds, checked in
-  this order:
+  search cannot be denied, so it stays on. Each call gets a gemini dir of its
+  own inside its temp folder (`--gemini_dir`), so agy loads nothing from
+  `~/.gemini/config` (hooks, MCP servers, plugins, rules or skills) and keeps
+  the call's conversation state there, removed with the folder. Agy still
+  runs workspace hooks, MCP servers and plugins whatever the deny list says,
+  so the call stops first (exit 4, naming what it found) when either of these
+  holds, checked in this order:
   - any folder from the working folder up to `/` has a `.agents`, `.agent`,
     `_agents` or `_agent` folder holding `hooks.json`, `mcp_config.json`,
     `plugins.json`, `agents.json`, `plugins` or `agents` (custom agents,
     which can name hooks of their own);
-  - `~/.gemini/config/plugins/` holds anything, or `plugins.json` exists
-    there;
-  - `~/.gemini/config/mcp_config.json` holds anything beyond an empty server
-    list, or cannot be read as JSON;
-  - `~/.gemini/config/hooks.json` has a hook whose command is not exactly
-    one of cmux's;
   - `agy --version`, run in an empty temporary folder, is not the version
     its containment was checked on.
   Agy then runs only on macOS, inside a `sandbox-exec` sandbox that lets it
   read the git work tree holding `--cwd` (or `--cwd` itself), its own temp
-  folder and log, and the few agy settings files it needs to start and sign
-  in (your login keychain's file, its lock file and the copy a save writes
-  among them), and nothing else under your home or temp folders. It may not
-  write agy's conversation summaries, which it cannot read there and would
-  otherwise empty. It exits 4 without running agy off macOS, inside another
-  sandbox (run it from a plain terminal), when that folder is your home or
+  folder (its gemini dir included) and log, and your login keychain's file,
+  its lock file and the copy a save writes, which it needs to sign in, and
+  nothing else under your home or temp folders. It can neither read nor write
+  anything under the real `~/.gemini`. It exits 4 without running agy off
+  macOS, inside another sandbox (run it from a plain terminal), when that
+  folder is your home or
   holds it, when git names a work tree that does not hold `--cwd` (a
   repository's own config can), or when a check made before each call
   shows the sandbox not holding. It also exits 4 while
@@ -945,7 +942,7 @@ skill.
   the keychain, and leaves it. Delete it; agy signs in from the keychain
   without it. A call exits 4 too when agy left no readable log of it, when
   that log says agy kept its sign-in token in a file, or when the token file
-  is there afterwards.
+  is there afterwards, in `~/.gemini` or in the call's own gemini dir.
   `--role security` (or its `--second`) that resolves to an agy family
   exits 4 without running it, since agy's web search stays on.
   A tool call agy refused is printed on stderr and does not fail the call.
