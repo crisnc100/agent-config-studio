@@ -245,6 +245,7 @@ tests/package.mjs                                     ci:package ci:stranger-mac
 tests/bunx.mjs                                        ci:package ci-only
 
 tests/packs-flag.mjs                                  ci:offline
+tests/packs-orca.mjs                                  ci:offline
 tests/packs-pr.mjs                                    ci:offline
 tests/packs-review-settings.mjs                       ci:offline
 tests/roles-security.mjs                              ci:offline
