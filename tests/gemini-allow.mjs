@@ -119,6 +119,25 @@ function table(label, home, bases) {
   fs.rmSync(home, { recursive: true, force: true });
 }
 
+// The registry never reads a denied file: a skill whose SKILL.md links into ~/.gemini/config/skills
+// shows neither that file nor its description, even beside an allowed reference file.
+{
+  const home = fs.realpathSync(tempDir('acs-gemini-allow-reg-'));
+  const denied = path.join(home, '.gemini', 'config', 'skills', 'foo', 'SKILL.md');
+  put(denied, '---\nname: foo\ndescription: SECRET_DESC from a denied file\n---\n# foo\n');
+  const skill = path.join(home, '.claude', 'skills', 'foo');
+  put(path.join(skill, 'ref.md'), '# ref\n');
+  fs.symlinkSync(denied, path.join(skill, 'SKILL.md'));
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e',
+    'const R = await import(process.argv[1]); console.log(JSON.stringify(R.buildRegistry()));', path.join(ROOT, 'lib', 'registry.js')],
+  { env: { ...process.env, HOME: home, ACS_SUITE: 'offline', CODEX_HOME: '' }, encoding: 'utf8' });
+  console.log('\nregistry and a skill linked into ~/.gemini');
+  const entry = r.status === 0 ? JSON.parse(r.stdout).groups.flatMap((g) => g.entries).find((e) => e.label === 'foo') : null;
+  ok('the skill is listed by its allowed reference file only', entry && entry.files.length === 1 && entry.files[0].name === 'ref.md', r.stderr || JSON.stringify(entry));
+  ok('…and no denied description reaches the registry', r.status === 0 && !r.stdout.includes('SECRET_DESC'), r.stderr);
+  fs.rmSync(home, { recursive: true, force: true });
+}
+
 assertRealHomesUnchanged(realBefore, ok);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

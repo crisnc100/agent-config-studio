@@ -432,6 +432,23 @@ async function refused(name, paths, { status = 400, re = null, headers } = {}) {
   page.done();
 }
 
+// ~/.gemini/config linked to a folder in an edit root: judged under the ~/.gemini rules, never entered.
+{
+  const target = path.join(work, 'scratch', 'gemini-config');
+  put(path.join(target, 'config.json'), '{"x":1}\n');
+  const link = path.join(home, '.gemini', 'config');
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  fs.symlinkSync(target, link);
+  await refused('a batch naming a linked ~/.gemini/config holding config.json is refused', [link]);
+  await refused('…and by its ~ spelling', ['~/.gemini/config']);
+  fs.rmSync(path.join(target, 'config.json'));
+  put(path.join(target, 'skills.json'), '{}\n');
+  await refused('a batch naming a linked ~/.gemini/config holding only skills.json is refused too', [link]);
+  ok('…the link and its target stay', fs.lstatSync(link).isSymbolicLink() && fs.existsSync(path.join(target, 'skills.json')));
+  fs.unlinkSync(link);
+  fs.rmSync(target, { recursive: true });
+}
+
 await new Promise((r) => server.close(r));
 fs.rmSync(home, { recursive: true, force: true });
 assertRealHomesUnchanged(realBefore, ok);

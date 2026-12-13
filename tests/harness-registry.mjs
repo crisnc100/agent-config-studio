@@ -305,6 +305,15 @@ fs.readFileSync = (file, ...args) => {
   ok('a custom CLI with home ~/.gemini and file settings.json cannot be registered',
     geminiCli.status === 403 && read(registry) === registryBefore
       && !JSON.stringify(geminiCli.data).includes('SECRET_SETTINGS'), JSON.stringify(geminiCli));
+  const asConfig = await register({ label: 'Gemini config folder', home: home('.gemini'), file: 'config' });
+  ok('a custom CLI whose instruction file is the ~/.gemini/config folder cannot be registered',
+    asConfig.status === 403 && read(registry) === registryBefore, JSON.stringify(asConfig));
+  const parkedConfig = home('parked-gemini-config');
+  fs.renameSync(home('.gemini', 'config'), parkedConfig);
+  const asMissingConfig = await register({ label: 'Gemini config name', home: home('.gemini'), file: 'config' });
+  ok('…nor ~/.gemini/config while that folder does not exist',
+    asMissingConfig.status === 403 && read(registry) === registryBefore && !fs.existsSync(home('.gemini', 'config')), JSON.stringify(asMissingConfig));
+  fs.renameSync(parkedConfig, home('.gemini', 'config'));
   if (registryKept === null) fs.rmSync(registry); else write(registry, registryKept);
   const agyBadPack = await request('/api/packs/plan', { action: 'install', pack: 'handoff', harnesses: ['agy'] });
   ok('POST /api/packs/plan refuses agy for a pack with no agy part (400)', agyBadPack.status === 400 && /unknown harness "agy"/.test(agyBadPack.data?.error), JSON.stringify(agyBadPack));
