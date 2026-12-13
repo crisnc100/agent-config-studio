@@ -478,6 +478,49 @@ console.log('\nreview-gate instructions: harness limitBytes (agy 24,000-byte lim
     bigRes.code === 0 && fs.statSync(bigClaude).size > 25_000 && fs.statSync(bigCodex).size > 25_000
       && big.read(bigClaude).includes('<!-- acs-pack:review-gate/instructions begin -->')
       && big.read(bigCodex).includes('<!-- acs-pack:review-gate/instructions begin -->'), bigRes.out);
+
+  // Linked instruction file: ~/.gemini/GEMINI.md -> ~/.codex/AGENTS.md applies agy's limit when installing for codex.
+  const linked = box('agy-link-limit', { clis: ['codex', 'agy'], dirs: ['codex', 'agy'] });
+  const linkedCodex = path.join(linked.env.CODEX_HOME, 'AGENTS.md');
+  const linkedGemini = path.join(linked.home, '.gemini', 'GEMINI.md');
+  fs.writeFileSync(linkedCodex, overPrefix);
+  fs.symlinkSync(linkedCodex, linkedGemini);
+  const linkedBefore = tree(linked.home);
+  const linkedDry = linked.json(['install', 'review-gate', '--part', 'instructions', '--harness', 'codex', '--dry-run']);
+  ok('when GEMINI.md links to AGENTS.md, installing for codex over 24,000 bytes is refused in the plan, naming both numbers',
+    linkedDry.code === 1 && linkedDry.data?.refusals?.some((r) => r.includes('24001') && r.includes('24000')), linkedDry.out);
+  const linkedYes = linked.packs(['install', 'review-gate', '--part', 'instructions', '--harness', 'codex', '--yes']);
+  ok('…and install --yes for codex refuses before writing anything',
+    linkedYes.code === 1 && linkedYes.out.includes('24001') && linkedYes.out.includes('24000')
+      && changed(linkedBefore, tree(linked.home)).length === 0, `${linkedYes.out}\n${changed(linkedBefore, tree(linked.home)).join(' ')}`);
+
+  // Packs card planView sees the same linked refusal when only codex is selected.
+  const linkedCardScript = path.join(linked.root, 'card-linked.mjs');
+  fs.writeFileSync(linkedCardScript, `
+    const R = await import(${JSON.stringify(path.join(ROOT, 'lib/packs-routes.js'))});
+    const P = await import(${JSON.stringify(path.join(ROOT, 'lib/packs.js'))});
+    const m = P.machine();
+    const view = R.planView(R.buildPlan({ action: 'install', pack: 'review-gate', opts: { parts: ['instructions'], harnesses: ['codex'] } }, m), m);
+    console.log(JSON.stringify(view.refusals));
+  `);
+  const linkedCard = linked.run(process.execPath, [linkedCardScript]);
+  ok('Packs card planView shows the linked size-limit refusal when selecting codex',
+    linkedCard.code === 0 && linkedCard.stdout.includes('24001') && linkedCard.stdout.includes('24000'), linkedCard.out);
+
+  // Reverse direction: AGENTS.md -> GEMINI.md over 24,000 bytes also refuses codex install.
+  fs.rmSync(linkedGemini);
+  fs.rmSync(linkedCodex);
+  fs.writeFileSync(linkedGemini, overPrefix);
+  fs.symlinkSync(linkedGemini, linkedCodex);
+  const revDry = linked.json(['install', 'review-gate', '--part', 'instructions', '--harness', 'codex', '--dry-run']);
+  ok('when AGENTS.md links to GEMINI.md, installing for codex over 24,000 bytes is refused, naming both numbers',
+    revDry.code === 1 && revDry.data?.refusals?.some((r) => r.includes('24001') && r.includes('24000')), revDry.out);
+
+  // Exact 24,000 bytes through the linked codex target succeeds.
+  fs.writeFileSync(linkedGemini, exactPrefix);
+  const linkedOk = linked.packs(['install', 'review-gate', '--part', 'instructions', '--harness', 'codex', '--yes']);
+  ok('when linked to GEMINI.md, installing for codex at exactly 24,000 bytes succeeds',
+    linkedOk.code === 0 && fs.statSync(linkedGemini).size === 24_000, linkedOk.out);
 }
 
 for (const b of boxes) b.cleanup();

@@ -23,6 +23,7 @@ process.env.HOME = home;
 
 const { guideText, loadRoles, rolesUserPath, GUIDE_MAX_BYTES } = await import('../lib/roles.js');
 const { loadRegistry } = await import('../lib/models.js');
+const harnesses = await import('../lib/harnesses.js');
 const guide = await import('../lib/model-guide.js');
 const { inspect, planEdit, renderBlock, ACTIONS, createModelGuide, GUIDE_LIMITS, _setAcceptHook } = guide;
 const history = await import('../lib/history.js');
@@ -572,6 +573,72 @@ try {
     fs.writeFileSync(files.codex, `${'y'.repeat(25_000)}\n`);
     const codexBig = g.propose({ target: 'codex', action: 'install' });
     ok('harnesses without limitBytes still accept files over 24,000 bytes', Buffer.byteLength(codexBig.proposed) > 25_000);
+
+    // Linked instruction files inherit the tightest limitBytes among harnesses resolving to the same real file.
+    fs.rmSync(files.agy);
+    fs.symlinkSync(files.codex, files.agy);
+    const linkedOver = await rejects(() => g.propose({ target: 'codex', action: 'install' }));
+    const linkedWant = Buffer.byteLength(codexBig.proposed);
+    ok('when GEMINI.md links to AGENTS.md, proposing on codex over 24,000 bytes is refused with 413 naming both numbers',
+      linkedOver?.status === 413 && linkedOver.payload?.reason === 'too-large'
+        && linkedOver.message.includes(String(linkedWant)) && linkedOver.message.includes('24000')
+        && fs.readFileSync(files.codex, 'utf8') === `${'y'.repeat(25_000)}\n`, linkedOver?.message);
+
+    // Exact 24,000-byte boundary through the linked codex target is accepted.
+    fs.writeFileSync(files.codex, exactPrefix);
+    const linkedExact = g.propose({ target: 'codex', action: 'install' });
+    ok('when GEMINI.md links to AGENTS.md, proposing exactly 24,000 bytes on codex is accepted',
+      Buffer.byteLength(linkedExact.proposed) === 24_000, String(Buffer.byteLength(linkedExact.proposed)));
+
+    // Reverse link direction: AGENTS.md -> GEMINI.md also enforces agy's limit when selecting codex.
+    fs.rmSync(files.agy);
+    fs.rmSync(files.codex);
+    fs.writeFileSync(files.agy, overPrefix);
+    fs.symlinkSync(files.agy, files.codex);
+    const revOver = await rejects(() => g.propose({ target: 'codex', action: 'install' }));
+    ok('when AGENTS.md links to GEMINI.md, proposing on codex over 24,000 bytes is refused with 413 naming both numbers',
+      revOver?.status === 413 && revOver.payload?.reason === 'too-large'
+        && revOver.message.includes('24001') && revOver.message.includes('24000'), revOver?.message);
+
+    // Both harnesses linking to a third shared file also enforce agy's limit.
+    const sharedDir = path.join(home, '.agents');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    const sharedFile = path.join(sharedDir, 'shared.md');
+    fs.writeFileSync(sharedFile, overPrefix);
+    fs.unlinkSync(files.codex); fs.unlinkSync(files.agy);
+    fs.symlinkSync(sharedFile, files.agy);
+    fs.symlinkSync(sharedFile, files.codex);
+    const sharedOver = await rejects(() => g.propose({ target: 'codex', action: 'install' }));
+    ok('when GEMINI.md and AGENTS.md both link to a shared file, proposing on codex over 24,000 bytes is refused',
+      sharedOver?.status === 413 && sharedOver.payload?.reason === 'too-large'
+        && sharedOver.message.includes('24001') && sharedOver.message.includes('24000'), sharedOver?.message);
+
+    // Link created between propose and accept is caught at accept before writing.
+    fs.unlinkSync(files.agy); fs.unlinkSync(files.codex);
+    fs.writeFileSync(files.codex, overPrefix);
+    const unlinkedProp = g.propose({ target: 'codex', action: 'install' });
+    fs.symlinkSync(files.codex, files.agy);
+    const acceptOver = await rejects(() => g.accept({ id: unlinkedProp.id }));
+    ok('if GEMINI.md is linked to AGENTS.md before accept, accept refuses with 413 and writes nothing',
+      acceptOver?.status === 413 && acceptOver.payload?.reason === 'too-large'
+        && acceptOver.message.includes('24001') && acceptOver.message.includes('24000')
+        && fs.readFileSync(files.codex, 'utf8') === overPrefix, acceptOver?.message);
+
+    // Smallest limit wins when multiple harnesses with limitBytes resolve to the same real file.
+    const tightest = typeof harnesses.limitHarnessFor === 'function'
+      ? harnesses.limitHarnessFor(files.codex, {
+        harnesses: {
+          wide: { key: 'wide', label: 'Wide', home: GEMINI, file: 'GEMINI.md', delivery: 'file', limitBytes: 24_000 },
+          tight: { key: 'tight', label: 'Tight', home: CODEX, file: 'AGENTS.md', delivery: 'file', limitBytes: 12_000 },
+        },
+      })
+      : null;
+    ok('limitHarnessFor picks the smallest limitBytes among matching harnesses',
+      tightest?.key === 'tight' && tightest.limitBytes === 12_000, JSON.stringify(tightest));
+
+    // Restore unlinked GEMINI.md for the remaining checks in this block.
+    fs.unlinkSync(files.agy);
+    fs.writeFileSync(files.agy, overPrefix);
 
     // lib/registry.js lists ~/.gemini/GEMINI.md.
     ok('globalInstructionFiles includes agy GEMINI.md', globalInstructionFiles().some((e) => e.harness === 'agy' && e.file === files.agy));

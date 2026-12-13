@@ -371,6 +371,35 @@ console.log('\nreview-gate instructions update: harness limitBytes (agy 24,000-b
   const un = pkg.run(['uninstall', 'review-gate', '--yes']);
   ok('uninstall removes the block even when GEMINI.md is over 24,000 bytes',
     un.code === 0 && !sb.read(geminiMd).includes('<!-- acs-pack:review-gate/instructions') && fs.statSync(geminiMd).size > 24_000, un.out);
+
+  // Linked instruction file: review-gate installed for codex only, with ~/.gemini/GEMINI.md -> ~/.codex/AGENTS.md.
+  const lsb = box('agy-up-link-limit', { clis: ['codex', 'agy'], dirs: ['codex', 'agy'] });
+  const lpkg = copyPackage(lsb);
+  const lCodex = path.join(lsb.env.CODEX_HOME, 'AGENTS.md');
+  const lGemini = path.join(lsb.home, '.gemini', 'GEMINI.md');
+  const lBodyFile = path.join(lpkg.dest, 'packs/review-gate/instructions/review-gate.md');
+  fs.writeFileSync(lCodex, exactPrefix);
+  fs.symlinkSync(lCodex, lGemini);
+  const lIns = lpkg.run(['install', 'review-gate', '--part', 'instructions', '--harness', 'codex', '--yes']);
+  ok('linked update setup: installs instructions for codex at exactly 24,000 bytes while GEMINI.md links to AGENTS.md',
+    lIns.code === 0 && fs.statSync(lCodex).size === 24_000, lIns.out);
+
+  fs.appendFileSync(lBodyFile, growth);
+  lpkg.bump('review-gate', '1.1.0');
+  const lBefore = tree(lsb.home);
+  const lDry = lpkg.json(['update', 'review-gate', '--dry-run']);
+  ok('linked update that would push AGENTS.md/GEMINI.md over 24,000 bytes is refused in the plan, naming both numbers',
+    lDry.code === 1 && lDry.data?.refusals?.some((r) => r.includes(String(expectedSize)) && r.includes('24000')), lDry.out);
+  const lUp = lpkg.run(['update', 'review-gate', '--yes']);
+  ok('…and linked update --yes writes nothing',
+    lUp.code === 1 && lUp.out.includes(String(expectedSize)) && lUp.out.includes('24000')
+      && changed(lBefore, tree(lsb.home)).length === 0 && lsb.state().packs['review-gate'].version !== '1.1.0', `${lUp.out}\n${changed(lBefore, tree(lsb.home)).join(' ')}`);
+
+  // Trimming the shared file back under 24,000 bytes allows the update to succeed.
+  fs.writeFileSync(lCodex, lsb.read(lCodex).slice(Buffer.byteLength(growth, 'utf8') + 10));
+  const lOk = lpkg.run(['update', 'review-gate', '--yes']);
+  ok('after trimming the linked file under 24,000 bytes, codex update succeeds',
+    lOk.code === 0 && lsb.read(lCodex).includes(growth.trim()) && fs.statSync(lCodex).size <= 24_000, lOk.out);
 }
 
 for (const b of boxes) b.cleanup();
