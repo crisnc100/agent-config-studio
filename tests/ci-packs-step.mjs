@@ -1,5 +1,5 @@
 /**
- * The offline job's "does this change touch packs/" step, taken from ci.yml
+ * The packs job's "does this change touch packs/" step, taken from ci.yml
  * itself and run the way GitHub runs a `run:` block with no `shell:` key
  * (`bash -e`), in scratch git repos. Every case must exit 0, since a failed
  * step turns the required check red, and must write `run=`: false only when
