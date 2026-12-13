@@ -315,8 +315,11 @@ fs.readFileSync = (file, ...args) => {
     asMissingConfig.status === 403 && read(registry) === registryBefore && !fs.existsSync(home('.gemini', 'config')), JSON.stringify(asMissingConfig));
   fs.renameSync(parkedConfig, home('.gemini', 'config'));
   if (registryKept === null) fs.rmSync(registry); else write(registry, registryKept);
-  const agyBadPack = await request('/api/packs/plan', { action: 'install', pack: 'handoff', harnesses: ['agy'] });
+  const agyBadPack = await request('/api/packs/plan', { action: 'install', pack: 'worktree', harnesses: ['agy'] });
   ok('POST /api/packs/plan refuses agy for a pack with no agy part (400)', agyBadPack.status === 400 && /unknown harness "agy"/.test(agyBadPack.data?.error), JSON.stringify(agyBadPack));
+  const agyHandoff = await request('/api/packs/plan', { action: 'install', pack: 'handoff', harnesses: ['agy'] });
+  ok('POST /api/packs/plan puts the agy handoff skill under ~/.gemini/config/skills', agyHandoff.status === 200
+    && agyHandoff.data.preview.some((row) => row.path === '~/.gemini/config/skills/handoff/SKILL.md'), JSON.stringify(agyHandoff));
   const agyGoodPack = await request('/api/packs/plan', { action: 'install', pack: 'review-gate', parts: ['instructions'], harnesses: ['agy'] });
   ok('POST /api/packs/plan accepts agy for review-gate instructions', agyGoodPack.status === 200
     && agyGoodPack.data.preview.some((row) => row.path === '~/.gemini/GEMINI.md'), JSON.stringify(agyGoodPack.data));

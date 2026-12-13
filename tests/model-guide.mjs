@@ -522,12 +522,16 @@ try {
     writeRolesFile({ version: 1 });
     const g = createModelGuide({ hist: quiet });
 
-    // Large CLAUDE.md (over agy's 24,000-byte limit): agy's template must hold only the block, never copy CLAUDE.md.
+    const agyNote = '## In Antigravity\n\nRead this file as your global instructions. Use project instructions for repository-specific commands and checks. When a skill names the Agent or Task tool or another Claude-only tool, use your own subagents or tools and say which step you adapted.\n';
+    // The Claude agreement exceeds agy's limit even before a guide block is added.
     fs.writeFileSync(files.claude, `# Huge working agreement\n${'a'.repeat(25_000)}\n`);
     const tpl = g.propose({ target: 'agy', action: 'template' });
-    ok('agy template holds the guide block only, never copies CLAUDE.md', tpl.proposed.startsWith('<!-- acs:model-guide v1 sep=0')
+    const agyGuide = inspect(tpl.proposed, guideText(loadRoles({ home })));
+    ok('agy template holds the exact adapt note and one guide block without copying CLAUDE.md', tpl.proposed.startsWith(`${agyNote}\n<!-- acs:model-guide v1 sep=1`)
       && tpl.proposed.trimEnd().endsWith('<!-- /acs:model-guide -->')
-      && !tpl.proposed.includes('Huge working agreement') && Buffer.byteLength(tpl.proposed) <= 24_000, tpl.proposed.slice(0, 160));
+      && agyGuide.status === 'current'
+      && !tpl.proposed.includes('Huge working agreement') && !tpl.proposed.includes('a'.repeat(25_000))
+      && Buffer.byteLength(tpl.proposed) <= 24_000, tpl.proposed.slice(0, 300));
     await g.accept({ id: tpl.id });
     ok('agy template accept writes GEMINI.md', fs.readFileSync(files.agy, 'utf8') === tpl.proposed);
 
@@ -538,7 +542,8 @@ try {
     ok('agy update refreshes GEMINI.md', g.status().targets.find((t) => t.key === 'agy').status === 'current' && fs.readFileSync(files.agy, 'utf8') === upd.proposed);
     const rem = g.propose({ target: 'agy', action: 'remove' });
     await g.accept({ id: rem.id });
-    ok('agy remove removes the block cleanly', fs.readFileSync(files.agy, 'utf8') === '');
+    const withoutGuide = fs.readFileSync(files.agy, 'utf8');
+    ok('agy remove leaves the exact adapt note and no guide marker', withoutGuide === agyNote && !withoutGuide.includes('acs:model-guide'));
 
     // Exact 24,000-byte boundary: accepted at 24,000, refused at 24,001 with 413, reason too-large, naming both numbers.
     writeRolesFile({ version: 1 });

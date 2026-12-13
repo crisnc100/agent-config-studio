@@ -1,5 +1,5 @@
 /**
- * Inside ~/.gemini, isDenied() refuses everything but GEMINI.md, config/skills.json
+ * Inside ~/.gemini, isDenied() allows GEMINI.md, config/skills.json, config/skills/**
  * and the folders on the way to them, by any letter case, under a plain HOME, a
  * symlinked HOME and a ~/.gemini that is itself a link. Each layout runs in its
  * own child process, since lib/paths.js reads HOME once at load.
@@ -23,8 +23,9 @@ const put = (f, body = 'x\n') => { fs.mkdirSync(path.dirname(f), { recursive: tr
 
 const DENIED = ['oauth_creds.json', '.env', 'settings.json', 'mcp-oauth-tokens.json', 'google_accounts.json',
   'antigravity/x', 'config/config.json', 'config/hooks.json', 'config/rules/a.md', 'CONFIG/new.json',
-  'config/skills', 'config/skills/s/SKILL.md', 'GEMINI.md.bak', 'config/skills.json/x'];
-const ALLOWED = ['GEMINI.md', 'gemini.md', 'config/skills.json', 'CONFIG/SKILLS.JSON'];
+  'GEMINI.md.bak', 'config/skills.json/x', 'config/skills.json.bak', 'config/skillsX/a'];
+const ALLOWED = ['GEMINI.md', 'gemini.md', 'config/skills.json', 'CONFIG/SKILLS.JSON',
+  'config/skills', 'config/skills/s/SKILL.md'];
 const ANCESTORS = ['', 'config', 'CONFIG'];
 
 // Child: print isDenied for every path asked, and resolveSafe's verdict for each.
@@ -119,11 +120,11 @@ function table(label, home, bases) {
   fs.rmSync(home, { recursive: true, force: true });
 }
 
-// The registry never reads a denied file: a skill whose SKILL.md links into ~/.gemini/config/skills
+// The registry never reads a denied file: a skill whose SKILL.md links into ~/.gemini/config/rules
 // shows neither that file nor its description, even beside an allowed reference file.
 {
   const home = fs.realpathSync(tempDir('acs-gemini-allow-reg-'));
-  const denied = path.join(home, '.gemini', 'config', 'skills', 'foo', 'SKILL.md');
+  const denied = path.join(home, '.gemini', 'config', 'rules', 'foo', 'SKILL.md');
   put(denied, '---\nname: foo\ndescription: SECRET_DESC from a denied file\n---\n# foo\n');
   const skill = path.join(home, '.claude', 'skills', 'foo');
   put(path.join(skill, 'ref.md'), '# ref\n');
