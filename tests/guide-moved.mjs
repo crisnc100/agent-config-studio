@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { section } from './fixtures/readme.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE_COMMIT = 'b451a70';
@@ -85,21 +86,107 @@ const oldIntro = oldReadme.slice(0, oldReadme.indexOf('\nWhat it reads, writes a
 ok('README.md keeps the title, license/npx line, opening paragraph and "With it you can" list from b451a70 verbatim',
   newReadme.startsWith(oldIntro + '\n'), firstDiff(newReadme.slice(0, oldIntro.length + 1), oldIntro + '\n'));
 
-const ghPrefix = 'https://github.com/crisnc100/agent-config-studio/blob/main/';
-const readmeGhLinks = [...newReadme.matchAll(/\[[^\]]+\]\((https:\/\/github\.com\/crisnc100\/agent-config-studio\/blob\/main\/[^)]+)\)/g)]
-  .map((m) => m[1].slice(ghPrefix.length));
-const brokenReadmeLinks = [];
-for (const target of readmeGhLinks) {
-  const [relPath, anchor] = target.split('#');
-  const abs = path.join(ROOT, relPath);
-  if (!fs.existsSync(abs)) { brokenReadmeLinks.push(`${target} (missing file)`); continue; }
-  if (anchor) {
-    const targetSlugs = headingSlugs(fs.readFileSync(abs, 'utf8'));
-    if (!targetSlugs.has(anchor)) brokenReadmeLinks.push(`${target} (missing anchor)`);
+const GH_PREFIX = 'https://github.com/crisnc100/agent-config-studio/blob/main/';
+const ALLOWED_EXTERNAL_URLS = new Set([
+  'https://github.com/user-attachments/assets/5af592f0-0129-40a2-9e77-7dbcd76f2706',
+  'http://localhost:8787',
+]);
+
+function extractLinks(md) {
+  const noCode = md.replace(/^```[\s\S]*?^```$/gm, '');
+  const links = [];
+  const mdLinkRe = /\[[^\]]+\]\(([^)]*)\)/g;
+  for (const m of noCode.matchAll(mdLinkRe)) {
+    links.push(m[1].trim().split(/\s+/)[0] || '');
   }
+  const rest = noCode.replace(mdLinkRe, ' ').replace(/`[^`]+`/g, ' ');
+  for (const m of rest.matchAll(/^[ \t]*\[[^\]]+\]:[ \t]*(\S+)/gm)) {
+    links.push(m[1].replace(/^<|>$/g, ''));
+  }
+  const withoutRefs = rest.replace(/^[ \t]*\[[^\]]+\]:[ \t]*\S+/gm, ' ');
+  for (const m of withoutRefs.matchAll(/<(https?:\/\/[^>]+)>/g)) {
+    links.push(m[1]);
+  }
+  const withoutAngles = withoutRefs.replace(/<https?:\/\/[^>]+>/g, ' ');
+  for (const m of withoutAngles.matchAll(/\bhttps?:\/\/[^\s<>()]+/g)) {
+    links.push(m[0].replace(/[.,;:!?]+$/, ''));
+  }
+  return links;
 }
-ok(`every GitHub guide/doc link in README.md (${readmeGhLinks.length}) resolves to an existing file and heading`,
-  readmeGhLinks.length >= 8 && brokenReadmeLinks.length === 0, brokenReadmeLinks.join(', '));
+
+function checkFileTarget(abs, anchor, hasAnchor, label) {
+  const relFromRoot = path.relative(ROOT, abs);
+  if (relFromRoot.startsWith('..') || path.isAbsolute(relFromRoot) || !fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+    return `${label} (missing file)`;
+  }
+  if (hasAnchor) {
+    if (!anchor) return `${label} (empty anchor)`;
+    const targetSlugs = headingSlugs(fs.readFileSync(abs, 'utf8'));
+    if (!targetSlugs.has(anchor)) return `${label} (missing anchor)`;
+  }
+  return null;
+}
+
+function checkReadmeLinks(md) {
+  const errors = [];
+  const allLinks = extractLinks(md);
+  const selfSlugs = headingSlugs(md);
+  let ghCount = 0;
+
+  for (const url of allLinks) {
+    if (!url) {
+      errors.push('(empty link)');
+    } else if (url.startsWith(GH_PREFIX)) {
+      ghCount++;
+      const target = url.slice(GH_PREFIX.length);
+      const hashIdx = target.indexOf('#');
+      const relPath = hashIdx === -1 ? target : target.slice(0, hashIdx);
+      const anchor = hashIdx === -1 ? '' : target.slice(hashIdx + 1);
+      if (!relPath) { errors.push(`${url} (missing path)`); continue; }
+      const err = checkFileTarget(path.resolve(ROOT, relPath), anchor, hashIdx !== -1, target);
+      if (err) errors.push(err);
+    } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) || url.startsWith('//')) {
+      if (!ALLOWED_EXTERNAL_URLS.has(url)) errors.push(`${url} (unlisted external URL)`);
+    } else {
+      const hashIdx = url.indexOf('#');
+      const relPath = hashIdx === -1 ? url : url.slice(0, hashIdx);
+      const anchor = hashIdx === -1 ? '' : url.slice(hashIdx + 1);
+      if (!relPath) {
+        if (!anchor || !selfSlugs.has(anchor)) errors.push(`${url} (missing anchor)`);
+      } else {
+        const err = checkFileTarget(path.resolve(ROOT, relPath), anchor, hashIdx !== -1, url);
+        if (err) errors.push(err);
+      }
+    }
+  }
+
+  // npm renders README.md without docs/, so every "Learn more" link must keep the full GitHub URL.
+  const learnMore = section('Learn more', md);
+  const learnMoreLinks = extractLinks(learnMore);
+  if (learnMoreLinks.length < 8) {
+    errors.push(`Learn more has only ${learnMoreLinks.length} links (expected at least 8)`);
+  }
+  for (const url of learnMoreLinks) {
+    if (!url.startsWith(GH_PREFIX)) errors.push(`Learn more link must use full GitHub URL: ${url}`);
+  }
+
+  return { allLinks, ghCount, learnMoreLinks, errors };
+}
+
+const readmeCheck = checkReadmeLinks(newReadme);
+ok(`every link in README.md (${readmeCheck.allLinks.length} total, ${readmeCheck.ghCount} GitHub in Learn more) resolves and Learn more uses full GitHub URLs`,
+  readmeCheck.ghCount >= 8 && readmeCheck.learnMoreLinks.length >= 8 && readmeCheck.errors.length === 0,
+  readmeCheck.errors.join(', '));
+
+const troubleshootingGh = `${GH_PREFIX}docs/guide.md#troubleshooting`;
+ok('README link audit rejects a relative or broken link in Learn more',
+  checkReadmeLinks(newReadme.replace(troubleshootingGh, 'docs/guide.md#missing')).errors.length > 0 &&
+  checkReadmeLinks(newReadme.replace(troubleshootingGh, 'docs/guide.md#troubleshooting')).errors.length > 0);
+ok('README link audit checks relative links, anchors, and external URLs outside Learn more',
+  checkReadmeLinks(newReadme.replace('[LICENSE](LICENSE)', '[LICENSE](NO-SUCH-FILE)')).errors.length > 0 &&
+  checkReadmeLinks(newReadme.replace('[LICENSE](LICENSE)', '[LICENSE](docs/guide.md#missing)')).errors.length > 0 &&
+  checkReadmeLinks(newReadme.replace('[LICENSE](LICENSE)', '[Other](https://example.com)')).errors.length > 0 &&
+  checkReadmeLinks(newReadme.replace('[LICENSE](LICENSE)', '[Guide](docs/guide.md#troubleshooting)')).errors.length === 0);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

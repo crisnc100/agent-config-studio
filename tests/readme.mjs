@@ -37,20 +37,97 @@ console.log('\nreadme: commands');
 const table = readCommands();
 const started = section('Get started', text);
 const readmeNeed = section('What you need', readmeText);
+const CLI_LABELS = new Map([
+  ['Claude Code', 'claude'],
+  ['Codex', 'codex'],
+  ['Grok', 'grok'],
+]);
+const splitTableRow = (line) => {
+  const trimmed = line.trim();
+  const inner = trimmed.slice(1, trimmed.endsWith('|') ? -1 : undefined);
+  return inner.split(/(?<!\\)\|/).map((c) => c.trim());
+};
+const uncodeCell = (cell) => {
+  const m = cell.match(/^`([^`]+)`$/);
+  return m ? m[1].replace(/\\\|/g, '|') : null;
+};
+function checkCliTable(sec, cmdTable) {
+  const lines = sec.split('\n');
+  const errors = [];
+  const byCli = new Map();
+  let tableCount = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    const sep = (lines[i + 1] || '').trim();
+    if (!(line.startsWith('|') && line.endsWith('|') && /^\|(?:\s*:?-{3,}:?\s*\|)+$/.test(sep))) continue;
+    tableCount++;
+    const header = splitTableRow(line);
+    if (header.length !== 3 || header[0] !== 'CLI' || header[1] !== 'Install' || header[2] !== 'Sign in') {
+      errors.push(`unexpected header: ${JSON.stringify(header)}`);
+    }
+    i += 2;
+    for (; i < lines.length; i++) {
+      const rowLine = lines[i].trim();
+      if (!rowLine.startsWith('|')) { i--; break; }
+      if (!rowLine.endsWith('|')) { errors.push(`malformed row: ${rowLine}`); continue; }
+      const cells = splitTableRow(rowLine);
+      if (cells.length !== 3) {
+        errors.push(`row has ${cells.length} cells: ${cells.join(' | ')}`);
+        continue;
+      }
+      const [label, installCell, signinCell] = cells;
+      const cli = CLI_LABELS.get(label);
+      if (!cli) { errors.push(`unknown CLI row: ${label}`); continue; }
+      if (byCli.has(cli)) { errors.push(`duplicate CLI row: ${label}`); continue; }
+      const install = uncodeCell(installCell);
+      const signin = uncodeCell(signinCell);
+      byCli.set(cli, { label, install, signin, installCell, signinCell });
+      const wantInstall = cmdTable[`install.${cli}`]?.command;
+      const wantSignin = cmdTable[`signin.${cli}`]?.command;
+      if (!wantInstall || install !== wantInstall) {
+        errors.push(`${label} install: got ${JSON.stringify(install)}, want ${JSON.stringify(wantInstall)}`);
+      }
+      if (!wantSignin || signin !== wantSignin) {
+        errors.push(`${label} sign-in: got ${JSON.stringify(signin)}, want ${JSON.stringify(wantSignin)}`);
+      }
+    }
+  }
+
+  if (tableCount !== 1) errors.push(`expected 1 CLI table, found ${tableCount}`);
+  for (const [label, cli] of CLI_LABELS) {
+    if (!byCli.has(cli)) errors.push(`missing CLI row: ${label}`);
+  }
+  return { byCli, errors };
+}
+
+const guideCliTable = checkCliTable(started, table);
+const readmeCliTable = checkCliTable(readmeNeed, table);
 for (const cli of ['claude', 'codex', 'grok']) {
   for (const kind of ['install', 'signin']) {
     const want = table[`${kind}.${cli}`]?.command;
     // In a table cell a pipe is written \| — the same escape commands.md uses.
     const cell = want ? `\`${want.replace(/\|/g, '\\|')}\`` : '';
-    ok(`1 Get started (guide) shows commands.md's ${kind}.${cli} exactly`, !!want && started.includes(cell), want);
-    ok(`1 README What you need shows commands.md's ${kind}.${cli} exactly`, !!want && readmeNeed.includes(cell), want);
+    const cellKey = `${kind}Cell`;
+    const guideRow = guideCliTable.byCli.get(cli);
+    const readmeRow = readmeCliTable.byCli.get(cli);
+    ok(`1 Get started (guide) shows commands.md's ${kind}.${cli} in its row`,
+      !!want && guideRow?.[kind] === want && guideRow?.[cellKey] === cell, guideRow?.[kind] ?? 'missing row');
+    ok(`1 README What you need shows commands.md's ${kind}.${cli} in its row`,
+      !!want && readmeRow?.[kind] === want && readmeRow?.[cellKey] === cell, readmeRow?.[kind] ?? 'missing row');
   }
 }
-const cellCommands = [...started.matchAll(/^\s*\| [^|]+ \| `(.+?)` \| `(.+?)` \|$/gm)].flatMap((m) => [m[1], m[2]].map((c) => c.replace(/\\\|/g, '|')));
-const readmeCellCommands = [...readmeNeed.matchAll(/^\s*\| [^|]+ \| `(.+?)` \| `(.+?)` \|$/gm)].flatMap((m) => [m[1], m[2]].map((c) => c.replace(/\\\|/g, '|')));
-const known = new Set(Object.values(table).map((e) => e.command));
-ok('1 every command in the guide CLI table is a commands.md command', cellCommands.length === 6 && cellCommands.every((c) => known.has(c)), cellCommands.join(' | '));
-ok('1 every command in the README CLI table is a commands.md command', readmeCellCommands.length === 6 && readmeCellCommands.every((c) => known.has(c)), readmeCellCommands.join(' | '));
+ok('1 every row and column in the guide CLI table matches commands.md for its CLI',
+  guideCliTable.errors.length === 0, guideCliTable.errors.join(' | '));
+ok('1 every row and column in the README CLI table matches commands.md for its CLI',
+  readmeCliTable.errors.length === 0, readmeCliTable.errors.join(' | '));
+const swapSignin = (s) => s
+  .replace('`claude auth login`', '__SWAP__')
+  .replace('`codex login`', '`claude auth login`')
+  .replace('__SWAP__', '`codex login`');
+ok('1 the CLI table audit rejects swapping sign-in commands between rows (guide and README)',
+  checkCliTable(swapSignin(started), table).errors.length > 0 &&
+  checkCliTable(swapSignin(readmeNeed), table).errors.length > 0);
 ok('B10 Get started has command blocks for tests/stranger.mjs to run', getStartedCommands().length >= 6, getStartedCommands().join(' | '));
 const readmeStart = blocks(section('Start it', readmeText)).flatMap((b) => b.lines);
 ok('1 README Start it starts with `npx agent-config-studio`', readmeStart.length === 1 && readmeStart[0] === 'npx agent-config-studio', readmeStart.join(' | '));
@@ -108,14 +185,13 @@ ok('…and acs help lists what the README relies on', ['stop', 'install', 'unins
 // that subcommand's own usage text, model-id flags against its usage, the
 // worktree commands against wt.zsh, the vendor CLI commands against
 // commands.md or the probe record that ran their --help.
-const prose = text.replace(/^```[\s\S]*?^```$/gm, '');
-const readmeProse = readmeText.replace(/^```[\s\S]*?^```$/gm, '');
-// A pipe in a table cell is written \| (as in commands.md).
-const spans = [...new Set([...prose.matchAll(/`([^`]+)`/g)].map((m) => m[1].replace(/\s+/g, ' ').replace(/\\\|/g, '|').trim()))];
-const readmeSpans = [...new Set([...readmeProse.matchAll(/`([^`]+)`/g)].map((m) => m[1].replace(/\s+/g, ' ').replace(/\\\|/g, '|').trim()))];
-const CMD = /^(?:[A-Z_]+=\S+ )*(\.\/bin\/acs|acs-agent|acs|model-id|git|node|npm|curl|claude|codex|grok|gh|direnv|hash|wtinit|wnew|wls|wgo|wtrunk|wenv|wclean|wdev|wrm|wtreg)(?: |$)/;
-const commands = spans.filter((sp) => CMD.test(sp) && sp !== 'node:sqlite');
-const readmeCommands = readmeSpans.filter((sp) => CMD.test(sp) && sp !== 'node:sqlite');
+const CMD = /^(?:[A-Z_]+=\S+ )*(\.\/bin\/acs|acs-agent|acs|model-id|git|node|npm|npx|bunx|curl|claude|codex|grok|gh|direnv|hash|wtinit|wnew|wls|wgo|wtrunk|wenv|wclean|wdev|wrm|wtreg)(?: |$)/;
+function inlineCommands(md) {
+  const mdProse = md.replace(/^```[\s\S]*?^```$/gm, '');
+  // A pipe in a table cell is written \| (as in commands.md).
+  const mdSpans = [...new Set([...mdProse.matchAll(/`([^`]+)`/g)].map((m) => m[1].replace(/\s+/g, ' ').replace(/\\\|/g, '|').trim()))];
+  return mdSpans.filter((sp) => CMD.test(sp) && sp !== 'node:sqlite');
+}
 const usageOf = {
   roots: src('bin/roots.mjs'), usage: src('bin/usage.mjs'), 'install-worktree': src('bin/install-worktree.mjs'),
   install: src('bin/acs-link.mjs'), uninstall: src('bin/acs-link.mjs'), packs: src('bin/packs.mjs'),
@@ -130,26 +206,36 @@ const knownVendor = new Map([
   ['git show <sha>:<path>', 'git itself'], ['node --version', 'node itself'], ['node', 'node itself'], ['hash -r', 'a shell builtin'],
   ['direnv allow', 'direnv itself, run by wt.zsh'],
 ]);
+function checkAcsArgs(sp, args) {
+  const unchecked = [];
+  const sub = args[0] && !args[0].startsWith('-') ? args[0] : null;
+  if (sub && !subs.has(sub)) return `${sp} (no such subcommand)`;
+  // A sub-subcommand (`acs roots add`) must be one its own usage names.
+  const verb = args[1];
+  if (sub && usageOf[sub] && verb && !/^[-<\[~/.$]/.test(verb) && !new RegExp(`(^|[\\s|(])${verb.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([\\s|)]|$)`, 'm').test(usageOf[sub])) {
+    return `${sp} (${sub} has no ${verb})`;
+  }
+  const flagsIn = sub ? (usageOf[sub] ?? help.stdout) : help.stdout;
+  for (const f of args.filter((w) => /^-{1,2}[a-z]/.test(w.replace(/^\[/, '')))) {
+    const flag = f.replace(/^\[|\]$/g, '');
+    if (!flagsIn.includes(flag)) unchecked.push(`${sp} (flag ${flag} not in its usage)`);
+  }
+  const env = sp.match(/^((?:[A-Z_]+=\S+ )+)/)?.[1].trim().split(' ').map((a) => a.split('=')[0]) || [];
+  for (const v of env) if (!help.stdout.includes(v)) unchecked.push(`${sp} (${v} not in acs help)`);
+  return unchecked.length ? unchecked.join(' | ') : null;
+}
 // Why a span fails the audit, or null. A function so a planted bad span can
 // prove the audit catches it (below).
 function spanProblem(sp) {
   const unchecked = [];
   const words = sp.replace(/^(?:[A-Z_]+=\S+ )+/, '').split(' ');
   if (words[0] === 'acs' || words[0] === './bin/acs') {
-    const sub = words[1] && !words[1].startsWith('-') ? words[1] : null;
-    if (sub && !subs.has(sub)) return `${sp} (no such subcommand)`;
-    // A sub-subcommand (`acs roots add`) must be one its own usage names.
-    const verb = words[2];
-    if (sub && usageOf[sub] && verb && !/^[-<\[~/.$]/.test(verb) && !new RegExp(`(^|[\\s|(])${verb.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([\\s|)]|$)`, 'm').test(usageOf[sub])) {
-      return `${sp} (${sub} has no ${verb})`;
+    return checkAcsArgs(sp, words.slice(1));
+  } else if (words[0] === 'npx' || words[0] === 'bunx') {
+    if (words[1] !== 'agent-config-studio' && words[1] !== 'agent-config-studio@latest') {
+      return `${sp} (unknown ${words[0]} package)`;
     }
-    const flagsIn = sub ? (usageOf[sub] ?? help.stdout) : help.stdout;
-    for (const f of words.filter((w) => /^-{1,2}[a-z]/.test(w.replace(/^\[/, '')))) {
-      const flag = f.replace(/^\[|\]$/g, '');
-      if (!flagsIn.includes(flag)) unchecked.push(`${sp} (flag ${flag} not in its usage)`);
-    }
-    const env = sp.match(/^((?:[A-Z_]+=\S+ )+)/)?.[1].trim().split(' ').map((a) => a.split('=')[0]) || [];
-    for (const v of env) if (!help.stdout.includes(v)) unchecked.push(`${sp} (${v} not in acs help)`);
+    return checkAcsArgs(sp, words.slice(2));
   } else if (words[0] === 'acs-agent') {
     if (agentProblem(words)) unchecked.push(sp);
   } else if (words[0] === 'model-id') {
@@ -163,27 +249,33 @@ function spanProblem(sp) {
   }
   return unchecked.length ? unchecked.join(' | ') : null;
 }
+function auditInlineCommands(md) {
+  const cmds = inlineCommands(md);
+  const bad = [];
+  for (const sp of cmds) {
+    if (executed.has(sp)) continue;
+    const why = spanProblem(sp);
+    if (why) bad.push(why);
+  }
+  return { cmds, bad };
+}
 ok('the worker command audit rejects unknown verbs and flags', spanProblem('acs-agent surely-invalid') !== null && spanProblem('acs-agent list --surely-invalid') !== null);
 ok('the model-id command audit recognizes picker usage and rejects an unknown trailing flag',
    spanProblem('model-id --pick builder --json --design') === null &&
    spanProblem('model-id --pick builder --json --surely-invalid') !== null);
 ok('the worker command audit accepts documented verbs and flags', spanProblem('acs-agent list --json') === null);
-const unchecked = [];
-for (const sp of commands) {
-  if (executed.has(sp)) continue;
-  const why = spanProblem(sp);
-  if (why) unchecked.push(why);
-}
-const readmeUnchecked = [];
-for (const sp of readmeCommands) {
-  if (executed.has(sp)) continue;
-  const why = spanProblem(sp);
-  if (why) readmeUnchecked.push(why);
-}
+const { cmds: commands, bad: unchecked } = auditInlineCommands(text);
+const { cmds: readmeCommands, bad: readmeUnchecked } = auditInlineCommands(readmeText);
 ok('1 the inline audit catches a bad sub-subcommand (planted `acs roots surely-invalid`)', spanProblem('acs roots surely-invalid') !== null);
 ok('1 …and passes real ones (`acs roots add`, `acs roots ls`)', spanProblem('acs roots add') === null && spanProblem('acs roots ls') === null);
+ok('1 the inline audit checks README `npx agent-config-studio` subcommands (catches `stoop`, passes bare and `stop`)',
+  auditInlineCommands(readmeText.replace('npx agent-config-studio stop', 'npx agent-config-studio stoop')).bad.some((e) => e.includes('npx agent-config-studio stoop')) &&
+  spanProblem('npx agent-config-studio') === null &&
+  spanProblem('npx agent-config-studio stop') === null &&
+  spanProblem('npx agent-config-studio stoop') !== null &&
+  spanProblem('npx other-pkg') !== null);
 ok(`1 every inline command in the guide (${commands.length}) is run by the stranger test or checked to exist`, commands.length > 40 && unchecked.length === 0, unchecked.join(' | '));
-ok(`1 every inline command in README.md (${readmeCommands.length}) is run by the stranger test or checked to exist`, readmeCommands.length >= 7 && readmeUnchecked.length === 0, readmeUnchecked.join(' | '));
+ok(`1 every inline command in README.md (${readmeCommands.length}) is run by the stranger test or checked to exist`, readmeCommands.length >= 9 && readmeUnchecked.length === 0, readmeUnchecked.join(' | '));
 ok('1 …the multi-line spans are read whole (`acs --no-open`, `acs help`, `wclean --json --no-fetch`)',
    ['acs --no-open', 'acs help', 'wclean --json --no-fetch'].every((c) => commands.includes(c)), commands.filter((c) => /no-open|^acs help|no-fetch/.test(c)).join(' | '));
 for (const s of ['install', 'uninstall', 'install-worktree']) {
