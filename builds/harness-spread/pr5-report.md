@@ -184,3 +184,10 @@ Repairs the f2 preflight names (f6 too):
 | 5 | gemini-allow: `resolveSafe()` for `config/hooks.json` | every layout in the table plus the plain-HOME line | applied |
 
 Filed, not fixed (per the brief): f4 (runtime retention check misses explicit `--gemini-hooks` paths), s1 (launcher's agy sniff wider than node's).
+
+## Fix 2
+
+- Commit ebfc10a (tests/single-delete.mjs only): the create-file and trash-restore cases now use `settings.json` as the off-allow-list file; added a case that creating `hooks.json` in a linked ~/.gemini/config returns 200. `settings.json` is refused only by the allow list (not in DENY_EXACT or DENY_SEGMENTS, lib/paths.js:62-79).
+- Before the change, `node tests/single-delete.mjs` crashed with ENOTEMPTY on the rename back to ~/.gemini/config, because the hooks.json create succeeded and left a file behind.
+- `node tests/single-delete.mjs`: exit 0, 47 passed, 0 failed.
+- `node tests/gemini-allow.mjs`: exit 0, 149 passed, 0 failed.
