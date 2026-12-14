@@ -136,11 +136,14 @@ await refused('POST /api/delete on ~/.gemini/config (with mcp_config.json)', gem
   fs.rmSync(path.join(target, 'config.json'));
   put(path.join(target, 'skills.json'), '{}\n');
   await refused('POST /api/delete on a linked ~/.gemini/config holding only skills.json', '~/.gemini/config');
-  const add = await call('/api/create-file', 'POST', { dir: geminiConfig, name: 'hooks.json' });
-  ok('POST /api/create-file of hooks.json in a linked ~/.gemini/config is refused (403)',
-    add.status === 403 && !fs.existsSync(path.join(target, 'hooks.json')), `${add.status} ${add.text.slice(0, 200)}`);
+  const add = await call('/api/create-file', 'POST', { dir: geminiConfig, name: 'settings.json' });
+  ok('POST /api/create-file of settings.json in a linked ~/.gemini/config is refused (403)',
+    add.status === 403 && !fs.existsSync(path.join(target, 'settings.json')), `${add.status} ${add.text.slice(0, 200)}`);
   const addTilde = await call('/api/create-file', 'POST', { dir: '~/.gemini/config', name: 'config.json' });
   ok('…and by its ~ spelling', addTilde.status === 403 && !fs.existsSync(path.join(target, 'config.json')), `${addTilde.status} ${addTilde.text.slice(0, 200)}`);
+  const hooks = await call('/api/create-file', 'POST', { dir: geminiConfig, name: 'hooks.json' });
+  ok('POST /api/create-file of hooks.json in a linked ~/.gemini/config is allowed (200)',
+    hooks.status === 200 && fs.existsSync(path.join(target, 'hooks.json')), `${hooks.status} ${hooks.text.slice(0, 200)}`);
   fs.unlinkSync(geminiConfig);
   fs.rmSync(target, { recursive: true });
   fs.renameSync(parkedConfig, geminiConfig);
@@ -154,11 +157,11 @@ await refused('POST /api/delete on ~/.gemini/config (with mcp_config.json)', gem
   const del = await call('/api/delete', 'POST', { path: geminiConfig });
   ok('POST /api/delete on ~/.gemini/config holding only skills.json succeeds', del.status === 200 && !fs.existsSync(geminiConfig), del.text);
   const payload = path.join(home, '.agent-config-studio', 'trash', del.json.id, 'data', 'config');
-  put(path.join(payload, 'hooks.json'), '{"hooks":{}}\n');
+  put(path.join(payload, 'settings.json'), '{"x":1}\n');
   const res = await call('/api/trash/restore', 'POST', { id: del.json.id });
-  ok('restoring it with a hooks.json inside is refused whole',
+  ok('restoring it with a settings.json inside is refused whole',
     res.status === 403 && !fs.existsSync(geminiConfig), `${res.status} ${res.text.slice(0, 200)}`);
-  ok('…and the trash entry keeps its payload', fs.existsSync(path.join(payload, 'hooks.json')) && fs.existsSync(path.join(payload, 'skills.json')));
+  ok('…and the trash entry keeps its payload', fs.existsSync(path.join(payload, 'settings.json')) && fs.existsSync(path.join(payload, 'skills.json')));
   fs.renameSync(parkedConfig, geminiConfig);
 }
 await refused('POST /api/delete on ~/.codex (holding auth.json)', codex);
