@@ -134,3 +134,53 @@ Branch `agy-guard-hook`, off main 327eb0c. Builder: Opus. Not pushed; no review,
 | `node tests/packs-agy-guard.mjs` | 0 | 45 passed, 0 failed |
 | `node tests/ask-model-agy.mjs` | 0 | 138 passed, 0 failed |
 | `node tests/ask-model-build.mjs` | 0 | pass 22, fail 0 |
+
+## Fix round 1 (review 2026-12-14-03-35-54-bf86ac)
+Commits:
+- 39f3482 PR 5 fix round 1: guard entry key order, preflight runtime files, shared-file uninstall (f1, f2, f3, f5, f6)
+- 8eb9402 Tests for PR 5 fix round 1 (new tests; gemini-allow's resolveSafe() check for `config/hooks.json` restored)
+
+Each new test was run against the code before the fix and failed there: packs-agy-guard 5 failed (reorder, four
+shared-file cases), packs-cursor-guard 1 failed (`--no-gemini`), the ask-model-build preflight test failed (exit 0, want 4).
+
+| Command | Exit | Result |
+|---|---|---|
+| `node packs/review-gate/tests/review.guard.test.mjs` | 0 | pass 163, fail 0 |
+| `node tests/packs-agy-guard.mjs` | 0 | 55 passed, 0 failed |
+| `node tests/packs-hooks.mjs` | 0 | 64 passed, 0 failed |
+| `node tests/packs-cursor-guard.mjs` | 0 | 55 passed, 0 failed |
+| `node tests/packs-uninstall-backup.mjs` | 0 | 26 passed, 0 failed |
+| `node tests/ask-model-build.mjs` | 0 | pass 23, fail 0 |
+| `node tests/ask-model-agy.mjs` | 0 | 138 passed, 0 failed |
+| `node tests/gemini-allow.mjs` | 0 | 149 passed, 0 failed |
+| `node tests/ask-model-allow-command.mjs` (extra: shares the fixture) | 0 | pass 10, fail 0 |
+
+Repairs the f2 preflight names (f6 too):
+- runtime import fails or a file is missing / not a regular file: `acs packs update review-gate --replace` when
+  `~/.agent-config-studio/packs/state.json` records review-gate, else `acs packs install review-gate --part agent-guard`.
+- launcher present but not executable: `chmod +x <launcher>`; agent-guard.mjs present but unreadable: `chmod u+r <file>`.
+  update --replace does not repair a mode-only change: `hashSnap` hashes bytes only (`lib/packs-files.js:52`) and
+  `updateFiles` skips a file whose hash matches the record (`lib/packs.js:809`).
+
+### Sibling list
+| # | Added or changed | Other paths to the same data or state | Mark |
+|---|---|---|---|
+| 1 | `agyGuardActive` uses `isDeepStrictEqual` | a. installer `addAgyGuard` (reinstall over a reordered entry) | applied, tested (byte-identical) |
+| | | b. installer `status` | applied, tested |
+| | | c. `lib/packs.js` `agyGuardPresent` (pack status, update `--replace`) | applied (same function); not separately tested with a reordered entry |
+| | | d. ask-model preflight | applied (same function); not separately tested with a reordered entry |
+| | | e. `cursorGuardActive` | not needed: compares named fields, key order never mattered |
+| 2 | ask-model preflight checks launcher and agent-guard.mjs | a. agy `--build` | applied, tested |
+| | | b. read-only agy calls | not needed: no hooks load (PR 4) |
+| | | c. installer `status` for agy (and Cursor) checks the entry only, not the launcher | not handled: outside this finding; the installer runs from that runtime, so a missing launcher shows as a missing installer first only when the whole runtime is gone |
+| | | d. pack status: reports missing runtime files (`lib/packs.js:1392`) but not a non-executable runtime launcher | not handled: a new status rule; proposal: a broken row with the `chmod +x` repair |
+| | | e. the guard removed or broken while a build runs | not handled: checked once before start (as before) |
+| 3 | uninstall keep rule: agy key keeps a shared file; Claude/Codex entries keep it for an agy uninstall | a. Claude settings linked to agy hooks.json, both orders | applied, tested |
+| | | b. Cursor hooks.json linked to agy hooks.json | applied (`hasCursorGuard` / agy-key terms); not tested |
+| | | c. Codex hooks.json linked to agy hooks.json | applied (`hasLegacyGuard` sees `^Bash$` entries); not tested |
+| | | d. `lib/packs.js` `guardHooksLeft` (keeps the runtime while a guard entry stays) | not checked for a shared file in this round |
+| 4 | Cursor status repair gains `--no-gemini` | a. agy repair (`agyRepairCommand`) already sets `ACS_PACKS_CURSOR_GUARD=0` | not needed |
+| | | b. pack-level repair `acs packs update review-gate --replace` | not needed: harnesses come from the record |
+| 5 | gemini-allow: `resolveSafe()` for `config/hooks.json` | every layout in the table plus the plain-HOME line | applied |
+
+Filed, not fixed (per the brief): f4 (runtime retention check misses explicit `--gemini-hooks` paths), s1 (launcher's agy sniff wider than node's).
