@@ -1,10 +1,35 @@
 {
-  "f1": {"status": "fixed"},
-  "f2": {"status": "fixed"},
-  "f3": {"status": "fixed"},
-  "x1": {"status": "deferred", "reason": "Needs a runtime with this PR's gemini-hooks.mjs beside an older agent-guard.mjs: gemini-hooks.mjs and the agy-aware agent-guard.mjs ship in the same pack update, so a partial update is the only trigger (likelihood 2). Follow-up: the preflight checks a version marker in agent-guard.mjs.", "fix": "Export a guard version from agent-guard.mjs (or gemini-hooks.mjs records the shipped hash) and refuse when it is older than agy support."},
-  "x2": {"status": "deferred", "reason": "Needs a shared Claude/agy file plus a pre-existing agy entry plus uninstalling both; LOW 10. Follow-up with f4 (shared-file retention)."},
-  "x3": {"status": "deferred", "reason": "Instructions-only review-gate installs then an agy build: the printed repair is update --replace, which plans nothing; LOW 6. Follow-up: base the repair on whether the agent-guard part is recorded, not the pack."},
-  "x4": {"status": "deferred", "reason": "Probed 2026-12-13 on agy 1.5.30 with a clean --gemini_dir: with NO hook, agy -p ran rm -rf, curl and git config, and agy -i ran rm -rf, all without approval; with the allow hook the same. So with default settings there is no approval prompt for the allow answer to skip; the operator's ~/.gemini/config/config.json holds only plugins (no permission rules). Unverified only for a user who adds ask-style permission rules. Follow-up: probe with such rules before PR 6 documents agy permissions."},
-  "x5": {"status": "deferred", "reason": "Fix-check security finding; deferred per the one-fix-round policy, listed in Deferred findings with its score for follow-up."}
+  "f1": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f2": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f3": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "x1": {
+    "status": "deferred",
+    "reason": "Needs a runtime with this PR's gemini-hooks.mjs beside an older agent-guard.mjs: gemini-hooks.mjs and the agy-aware agent-guard.mjs ship in the same pack update, so a partial update is the only trigger (likelihood 2). Follow-up: the preflight checks a version marker in agent-guard.mjs.",
+    "fix": "Export a guard version from agent-guard.mjs (or gemini-hooks.mjs records the shipped hash) and refuse when it is older than agy support."
+  },
+  "x2": {
+    "status": "deferred",
+    "reason": "Needs a shared Claude/agy file plus a pre-existing agy entry plus uninstalling both; LOW 10. Follow-up with f4 (shared-file retention)."
+  },
+  "x3": {
+    "status": "deferred",
+    "reason": "Instructions-only review-gate installs then an agy build: the printed repair is update --replace, which plans nothing; LOW 6. Follow-up: base the repair on whether the agent-guard part is recorded, not the pack."
+  },
+  "x4": {
+    "status": "deferred",
+    "reason": "Probed 2026-12-13 on agy 1.5.30 with a clean --gemini_dir: with NO hook, agy -p ran rm -rf, curl and git config, and agy -i ran rm -rf, all without approval; with the allow hook the same. So with default settings there is no approval prompt for the allow answer to skip; the operator's ~/.gemini/config/config.json holds only plugins (no permission rules). Unverified only for a user who adds ask-style permission rules. Follow-up: probe with such rules before PR 6 documents agy permissions."
+  },
+  "x5": {
+    "status": "deferred",
+    "reason": "Fix-check security finding; deferred per the one-fix-round policy, listed in Deferred findings with its score for follow-up."
+  }
 }
