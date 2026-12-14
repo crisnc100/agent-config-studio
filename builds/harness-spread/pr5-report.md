@@ -122,3 +122,15 @@ Branch `agy-guard-hook`, off main 327eb0c. Builder: Opus. Not pushed; no review,
 | 6 | GEMINI_ALLOW gains `config/hooks.json` | resolveSafe / isDenied consumers | applied, tested (siblings and children refused) |
 | 7 | pack.json: agy in the guard part, gemini-hooks.mjs in its files, a "changes" line | catalog, UI, runtime copy | applied; catalog, UI and server tests pass |
 | 8 | Docs | packs/README.md (coverage, T3 note), KNOWN-LIMITS.md (T3 row) | applied |
+
+## Follow-up round (orchestrator, 2026-12-13)
+- 53cf612 The guard launcher denies agy in agy's format when node cannot start (sibling row 1e).
+- f05ed56 agyRefusal counts a hook answer agy cannot parse as hook-failed (sibling row 5e).
+- The builder paused on a question about refreshing the live launcher; the orchestrator's answer: skip it. `acs packs update review-gate` would also replace the live pre-PR-4 review.mjs. The live runtime is refreshed from main after PR 5 merges. The follow-up checks were run by the orchestrator at f05ed56:
+
+| Command | Exit | Result |
+|---|---|---|
+| `node packs/review-gate/tests/review.guard.test.mjs` | 0 | pass 163, fail 0 |
+| `node tests/packs-agy-guard.mjs` | 0 | 45 passed, 0 failed |
+| `node tests/ask-model-agy.mjs` | 0 | 138 passed, 0 failed |
+| `node tests/ask-model-build.mjs` | 0 | pass 22, fail 0 |
