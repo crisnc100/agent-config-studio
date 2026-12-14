@@ -618,6 +618,7 @@ console.log('\nask-model agy: a pre-tool hook denial or failure is a refusal tha
     ['a hook timeout (m-timeout)', 'JSON hook "jsonhook__acs-review-gate_PreToolUse_0_0" failed: command failed: signal: killed', 'hook-failed', 'a pre-tool hook failed'],
     ['a hook exit 1 (m-exit1)', 'JSON hook "jsonhook__acs-review-gate_PreToolUse_0_0" failed: command failed: exit status 1, stderr: boom', 'hook-failed', 'a pre-tool hook failed'],
     ['a hook exit 2 (m-exit2)', 'JSON hook "jsonhook__acs-review-gate_PreToolUse_0_0" failed: command failed: exit status 2, stderr: review gate: x', 'hook-failed', 'a pre-tool hook failed'],
+    ['a hook answer that is not JSON (m-badjson)', 'failed to unmarshal result from hook jsonhook__acs-review-gate_PreToolUse_0_0 via protojson: this is not json {: proto: syntax error (line 1:1): invalid value this', 'hook-failed', 'a pre-tool hook failed'],
     ['a deny rule, as before', 'permission check failed: Matches user-configured deny rule', 'deny-rule', 'blocked by deny rule'],
     ['a permission error, as before', 'open /x: operation not permitted', 'permission-denied', 'permission denied'],
     ['a step that needed an approval, as before', 'this action requires approval', 'approval-required', 'needed an approval'],

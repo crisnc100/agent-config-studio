@@ -1984,7 +1984,7 @@ function agyRefusal(state, message) {
   const text = typeof message === 'string' ? message : '';
   // The hook texts come first: a guard's reason is free text and could carry any of the phrases below.
   return /tool call denied by pre-tool hook:/i.test(text) ? 'hook-denied'
-    : /JSON hook "[^"]*" failed:/i.test(text) ? 'hook-failed'
+    : /JSON hook "[^"]*" failed:|failed to unmarshal result from hook/i.test(text) ? 'hook-failed'
     : /deny rule/i.test(text) ? 'deny-rule'
     : (/ENOENT|no such file|not found/i.test(text) ? /(?<![\w./\\])(?:approval|consent)(?![\w-]*\.\w)/i : /approval|consent/i).test(text) ? 'approval-required'
       : /EACCES|EPERM|permission denied|operation not permitted/i.test(text) ? 'permission-denied'
