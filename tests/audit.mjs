@@ -729,6 +729,39 @@ try {
         proposal?.proposed === `${comment}codex exec -m "$(model-id sol || echo MODEL-ID-UNRESOLVED-sol)" x\n`, error?.message);
     }
   }
+
+  console.log('\naudit: managed blocks in skill files reached by project instruction aliases');
+  {
+    const skillDir = path.join(home, '.claude', 'skills', 'instruction-aliases');
+    const projectDir = path.join(proj, 'instruction-aliases');
+    put(path.join(skillDir, 'SKILL.md'), '# Instruction aliases\n');
+    fs.mkdirSync(projectDir, { recursive: true });
+    const cases = [
+      { name: 'guide', alias: 'CLAUDE.md', mark: undefined, source: 'Models → Model guide' },
+      { name: 'agreement', alias: 'AGENTS.md', mark: AGREEMENT_MARK, source: 'Models → Model guide → Agreement' },
+    ].map(({ name, alias, mark, source }) => {
+      const block = renderBlock('Build with claude-opus-5-5.', 1, '\n', mark);
+      const target = put(path.join(skillDir, `${name}.txt`), `Use claude-opus-5-5.\n${block}\n`);
+      fs.symlinkSync(target, path.join(projectDir, alias));
+      return { name, block, source };
+    });
+    const audit = A.createAudit({ home, hist: quiet });
+    const result = await audit.run();
+    for (const { name, block, source } of cases) {
+      const file = result.files.find((f) => f.display === `~/.claude/skills/instruction-aliases/${name}.txt`);
+      const managed = file?.findings.find((f) => f.line === 3);
+      const local = file?.findings.find((f) => f.line === 1);
+      ok(`a skill target inventoried before its project instruction alias protects the ${name}`,
+        file?.kind === 'skill' && file.aliases === 1 && managed?.fixable === false
+        && !Object.hasOwn(managed, 'replacement') && managed.message.includes(source));
+      const denied = managed && await rejects(() => audit.propose({ fileRef: file.ref, findingIds: [managed.id] }));
+      ok(`the ${name} finding in the aliased skill target cannot be proposed`,
+        denied?.status === 400 && /no automatic fix/.test(denied.message), denied?.message);
+      const outside = local?.fixable && audit.propose({ fileRef: file.ref, findingIds: [local.id] });
+      ok(`a local fix in the aliased skill target preserves the ${name} bytes`,
+        outside?.proposed === `Use opus.\n${block}\n`);
+    }
+  }
 } finally {
   for (const d of temps) fs.rmSync(d, { recursive: true, force: true });
   assertRealHomesUnchanged(realBefore, ok);
