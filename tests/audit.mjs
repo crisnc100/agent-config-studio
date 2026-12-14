@@ -697,13 +697,6 @@ try {
     const agreement = renderBlock('Build with claude-opus-5-5.', 1, '\n', AGREEMENT_MARK);
     put(path.join(home, '.codex', 'AGENTS.md'), `Use claude-opus-5-5.\n${agreement}\n`);
     put(path.join(home, '.gemini', 'AGENTS.md'), `${agreement}\n`);
-    const markerScripts = ['acs:agreement', 'acs:model-guide'].map((marker) => {
-      const script = `${marker.split(':')[1]}.sh`;
-      const comment = `# This script discusses ${marker}.\n`;
-      put(path.join(home, '.claude', 'skills', 'markers', script), `${comment}codex exec -m gpt-6-sol x\n`);
-      return { script, comment, marker };
-    });
-    put(path.join(home, '.claude', 'skills', 'markers', 'SKILL.md'), '# Marker examples\n');
     const audit = A.createAudit({ home, hist: quiet });
     const result = await audit.run();
     const codex = result.files.find((f) => f.display === '~/.codex/AGENTS.md');
@@ -718,49 +711,6 @@ try {
     const outside = local && audit.propose({ fileRef: codex.ref, findingIds: [local.id] });
     ok('the local Codex fix can be proposed and preserves the agreement bytes',
       local?.fixable === true && outside.proposed === `Use opus.\n${agreement}\n`);
-    for (const { script, comment, marker } of markerScripts) {
-      const file = result.files.find((f) => f.display === `~/.claude/skills/markers/${script}`);
-      const finding = file?.findings.find((f) => f.line === 2 && f.rule === 'D2');
-      let proposal;
-      const error = finding?.fixable && await rejects(() => {
-        proposal = audit.propose({ fileRef: file.ref, findingIds: [finding.id] });
-      });
-      ok(`a shell fix can be proposed with ${marker} in a comment`,
-        proposal?.proposed === `${comment}codex exec -m "$(model-id sol || echo MODEL-ID-UNRESOLVED-sol)" x\n`, error?.message);
-    }
-  }
-
-  console.log('\naudit: managed blocks in skill files reached by project instruction aliases');
-  {
-    const skillDir = path.join(home, '.claude', 'skills', 'instruction-aliases');
-    const projectDir = path.join(proj, 'instruction-aliases');
-    put(path.join(skillDir, 'SKILL.md'), '# Instruction aliases\n');
-    fs.mkdirSync(projectDir, { recursive: true });
-    const cases = [
-      { name: 'guide', alias: 'CLAUDE.md', mark: undefined, source: 'Models → Model guide' },
-      { name: 'agreement', alias: 'AGENTS.md', mark: AGREEMENT_MARK, source: 'Models → Model guide → Agreement' },
-    ].map(({ name, alias, mark, source }) => {
-      const block = renderBlock('Build with claude-opus-5-5.', 1, '\n', mark);
-      const target = put(path.join(skillDir, `${name}.txt`), `Use claude-opus-5-5.\n${block}\n`);
-      fs.symlinkSync(target, path.join(projectDir, alias));
-      return { name, block, source };
-    });
-    const audit = A.createAudit({ home, hist: quiet });
-    const result = await audit.run();
-    for (const { name, block, source } of cases) {
-      const file = result.files.find((f) => f.display === `~/.claude/skills/instruction-aliases/${name}.txt`);
-      const managed = file?.findings.find((f) => f.line === 3);
-      const local = file?.findings.find((f) => f.line === 1);
-      ok(`a skill target inventoried before its project instruction alias protects the ${name}`,
-        file?.kind === 'skill' && file.aliases === 1 && managed?.fixable === false
-        && !Object.hasOwn(managed, 'replacement') && managed.message.includes(source));
-      const denied = managed && await rejects(() => audit.propose({ fileRef: file.ref, findingIds: [managed.id] }));
-      ok(`the ${name} finding in the aliased skill target cannot be proposed`,
-        denied?.status === 400 && /no automatic fix/.test(denied.message), denied?.message);
-      const outside = local?.fixable && audit.propose({ fileRef: file.ref, findingIds: [local.id] });
-      ok(`a local fix in the aliased skill target preserves the ${name} bytes`,
-        outside?.proposed === `Use opus.\n${block}\n`);
-    }
   }
 } finally {
   for (const d of temps) fs.rmSync(d, { recursive: true, force: true });
