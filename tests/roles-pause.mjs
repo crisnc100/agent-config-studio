@@ -160,11 +160,11 @@ console.log('\npause: R10 — one sentence in the model guide, never a rewrite p
   ok('the guide is byte-identical whether or not anything is paused', a === b);
 }
 
-console.log('\npause: R11 — the README documents pausing');
+console.log('\npause: R11 — the guide documents pausing');
 {
-  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
-  const sec = readme.slice(readme.indexOf('### Pausing an account'), readme.indexOf('## Model registry'));
-  ok('a Pausing section under Subscription usage', readme.indexOf('## Subscription usage') < readme.indexOf('### Pausing an account') && sec.length > 200);
+  const guide = fs.readFileSync(path.join(ROOT, 'docs', 'guide.md'), 'utf8');
+  const sec = guide.slice(guide.indexOf('### Pausing an account'), guide.indexOf('## Model registry'));
+  ok('a Pausing section under Subscription usage', guide.indexOf('## Subscription usage') < guide.indexOf('### Pausing an account') && sec.length > 200);
   ok('…naming the file, the refusal, named families and the CLI',
     ['paused.json', 'roles.json` is never written', 'refuses with exit 2', 'never paused', 'acs install-model-id', 'acs pause', 'acs resume'].every((w) => sec.includes(w)), sec);
 }
