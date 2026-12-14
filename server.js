@@ -1442,6 +1442,23 @@ export function createApp(opts = {}) {
     requireStrict(req);
     return guide.reject({ id: (await objectBody(req)).id });
   },
+  'GET /api/agreement': async (req) => {
+    requireStrict(req);
+    return guide.agreement.status();
+  },
+  'POST /api/agreement/propose': async (req) => {
+    requireStrict(req);
+    const { target, action } = await objectBody(req);
+    return guide.agreement.propose({ target, action });
+  },
+  'POST /api/agreement/accept': async (req) => {
+    requireStrict(req);
+    return guide.agreement.accept({ id: (await objectBody(req)).id });
+  },
+  'POST /api/agreement/reject': async (req) => {
+    requireStrict(req);
+    return guide.agreement.reject({ id: (await objectBody(req)).id });
+  },
 
   /**
    * The audit of skills and instruction files (lib/audit.js). Strict
