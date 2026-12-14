@@ -697,6 +697,13 @@ try {
     const agreement = renderBlock('Build with claude-opus-5-5.', 1, '\n', AGREEMENT_MARK);
     put(path.join(home, '.codex', 'AGENTS.md'), `Use claude-opus-5-5.\n${agreement}\n`);
     put(path.join(home, '.gemini', 'AGENTS.md'), `${agreement}\n`);
+    const markerScripts = ['acs:agreement', 'acs:model-guide'].map((marker) => {
+      const script = `${marker.split(':')[1]}.sh`;
+      const comment = `# This script discusses ${marker}.\n`;
+      put(path.join(home, '.claude', 'skills', 'markers', script), `${comment}codex exec -m gpt-6-sol x\n`);
+      return { script, comment, marker };
+    });
+    put(path.join(home, '.claude', 'skills', 'markers', 'SKILL.md'), '# Marker examples\n');
     const audit = A.createAudit({ home, hist: quiet });
     const result = await audit.run();
     const codex = result.files.find((f) => f.display === '~/.codex/AGENTS.md');
@@ -711,6 +718,16 @@ try {
     const outside = local && audit.propose({ fileRef: codex.ref, findingIds: [local.id] });
     ok('the local Codex fix can be proposed and preserves the agreement bytes',
       local?.fixable === true && outside.proposed === `Use opus.\n${agreement}\n`);
+    for (const { script, comment, marker } of markerScripts) {
+      const file = result.files.find((f) => f.display === `~/.claude/skills/markers/${script}`);
+      const finding = file?.findings.find((f) => f.line === 2 && f.rule === 'D2');
+      let proposal;
+      const error = finding?.fixable && await rejects(() => {
+        proposal = audit.propose({ fileRef: file.ref, findingIds: [finding.id] });
+      });
+      ok(`a shell fix can be proposed with ${marker} in a comment`,
+        proposal?.proposed === `${comment}codex exec -m "$(model-id sol || echo MODEL-ID-UNRESOLVED-sol)" x\n`, error?.message);
+    }
   }
 } finally {
   for (const d of temps) fs.rmSync(d, { recursive: true, force: true });
