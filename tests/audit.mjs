@@ -25,6 +25,7 @@ const P = await import('../lib/proposals.js');
 const { lint } = await import('../lib/models.js');
 const history = await import('../lib/history.js');
 const { renderBlock } = await import('../lib/model-guide.js');
+const { AGREEMENT_MARK } = await import('../lib/spread.js');
 
 let pass = 0, fail = 0;
 const ok = (name, cond, detail = '') => {
@@ -136,6 +137,28 @@ try {
     const broken = `# x\n<!-- acs:model-guide v1 sep=1 sha256:${'0'.repeat(64)} -->\n${fence('codex -m gpt-6-sol x')}\n`;
     const b = A.analyze(broken, { ref: 'r0', name: 'CLAUDE.md', instruction: true, policy: policy() });
     ok('R2 broken markers → findings, no fixes anywhere in the file', b.length === 1 && !b[0].fix && /markers in this file are broken/.test(b[0].message), JSON.stringify(b));
+
+    const prose = 'Use claude-opus-5-5.';
+    const agreement = renderBlock(prose, 1, '\n', AGREEMENT_MARK);
+    const agreementPath = 'Models → Model guide → Agreement';
+    for (const ref of ['~/.codex/AGENTS.md', '~/.gemini/AGENTS.md']) {
+      const text = `${prose}\n${agreement}\n${prose}\n`;
+      const [before, managed, after] = scan(text, path.basename(ref), { ref, instruction: true });
+      ok(`${ref}: the agreement finding points to its source and has no fix`,
+        managed?.line === 3 && managed.rule === 'D1' && !Object.hasOwn(managed, 'fix') && !managed.guide && managed.message.includes(agreementPath));
+      const buf = Buffer.from(text);
+      const refused = await rejects(() => A.applyFixes(buf, text, [{ line: 3, fix: { start: 4, end: prose.length - 1, replacement: 'opus' } }]));
+      ok(`${ref}: applyFixes refuses a span inside the agreement`, refused?.status === 409 && refused.message.includes(agreementPath));
+      ok(`${ref}: fixes on either side preserve the agreement bytes`,
+        Boolean(before?.fix && after?.fix) && A.applyFixes(buf, text, [before, after]).toString() === `Use opus.\n${agreement}\nUse opus.\n`);
+    }
+    const brokenAgreement = `${prose}\n${agreement.split('\n')[0]}\n`;
+    const brokenFinding = scan(brokenAgreement, 'AGENTS.md')[0];
+    const refusedBroken = await rejects(() => A.applyFixes(Buffer.from(brokenAgreement), brokenAgreement,
+      [{ line: 1, fix: { start: 4, end: prose.length - 1, replacement: 'opus' } }]));
+    ok('R2 broken agreement markers suppress and refuse fixes throughout the file',
+      brokenFinding?.line === 1 && !Object.hasOwn(brokenFinding, 'fix') && brokenFinding.message.includes(agreementPath)
+      && refusedBroken?.status === 409 && refusedBroken.message.includes(agreementPath));
 
     // R7: stable ids.
     const text = `${fence('codex -m gpt-6-sol a', 'codex -m gpt-6-sol a', 'codex -m gpt-6-sol b gpt-6-sol')}\n`;
@@ -667,6 +690,27 @@ try {
     put(f, 'original bytes\n');
     P.writeInPlace(rec(), pre);
     ok('without faults the bytes land', fs.readFileSync(f, 'utf8') === 'the new, longer contents\n');
+  }
+
+  console.log('\naudit: managed agreement inventory and proposals');
+  {
+    const agreement = renderBlock('Build with claude-opus-5-5.', 1, '\n', AGREEMENT_MARK);
+    put(path.join(home, '.codex', 'AGENTS.md'), `Use claude-opus-5-5.\n${agreement}\n`);
+    put(path.join(home, '.gemini', 'AGENTS.md'), `${agreement}\n`);
+    const audit = A.createAudit({ home, hist: quiet });
+    const result = await audit.run();
+    const codex = result.files.find((f) => f.display === '~/.codex/AGENTS.md');
+    const local = codex?.findings.find((f) => f.line === 1);
+    const managed = codex?.findings.find((f) => f.line === 3);
+    ok('the audit shows the Codex agreement finding with source guidance and no fix',
+      managed?.fixable === false && !Object.hasOwn(managed, 'replacement') && managed.message.includes('Models → Model guide → Agreement'));
+    ok('the Antigravity global agreement file is outside the scan inventory',
+      !result.files.some((f) => f.display === '~/.gemini/AGENTS.md' || f.copies.some((copy) => copy.display === '~/.gemini/AGENTS.md')));
+    const denied = await rejects(() => audit.propose({ fileRef: codex.ref, findingIds: [managed.id] }));
+    ok('the Codex agreement finding cannot be proposed by ID', denied?.status === 400 && /no automatic fix/.test(denied.message));
+    const outside = local && audit.propose({ fileRef: codex.ref, findingIds: [local.id] });
+    ok('the local Codex fix can be proposed and preserves the agreement bytes',
+      local?.fixable === true && outside.proposed === `Use opus.\n${agreement}\n`);
   }
 } finally {
   for (const d of temps) fs.rmSync(d, { recursive: true, force: true });

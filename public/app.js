@@ -4613,6 +4613,7 @@ const M = {
   describe: { text: '', busy: false, error: null, proposal: null },
   // The model guide block per target (GET /api/model-guide), and any open proposal by target key.
   guide: null, guideError: null, guideProposals: Object.create(null), guideAdding: false,
+  agreement: null, agreementProposals: Object.create(null),
   // Targets whose update is under review at the top of Models (the banner's "Review and update").
   guideTop: new Set(),
 };
@@ -4662,9 +4663,12 @@ async function openModels() {
  * here, and a write can leave a guide out of date.
  */
 async function loadRoles() {
-  const [roles, guide, packs] = await Promise.allSettled([api('GET', '/api/models/roles'), api('GET', '/api/model-guide'), api('GET', '/api/packs')]);
+  const [roles, guide, packs, agreement] = await Promise.allSettled([
+    api('GET', '/api/models/roles'), api('GET', '/api/model-guide'), api('GET', '/api/packs'), api('GET', '/api/agreement'),
+  ]);
   if (roles.status === 'fulfilled') { M.roles = roles.value; M.rolesError = null; } else M.rolesError = roles.reason.message;
   setGuide(guide);
+  M.agreement = agreement.status === 'fulfilled' ? agreement.value : null;
   // The packs' workflows, for each role row's "Steps:" line; without them the line is simply left out.
   M.packs = packs.status === 'fulfilled' ? packs.value : null;
   if (S.view === 'models' && M.data) paintModels();
@@ -4680,8 +4684,9 @@ function setGuide(r) {
 }
 
 async function loadGuide() {
-  const [r] = await Promise.allSettled([api('GET', '/api/model-guide')]);
-  setGuide(r);
+  const [guide, agreement] = await Promise.allSettled([api('GET', '/api/model-guide'), api('GET', '/api/agreement')]);
+  setGuide(guide);
+  M.agreement = agreement.status === 'fulfilled' ? agreement.value : null;
   if (S.view === 'models' && M.data) paintModels();
 }
 
@@ -5833,7 +5838,7 @@ function proposalView(p) {
 const GUIDE_CHIPS = {
   absent: 'Not added', current: 'Up to date', stale: 'Out of date', edited: 'Edited by hand',
   malformed: 'Markers broken', 'not-installed': 'Not installed', 'roles-invalid': 'Roles invalid',
-  'not-utf8': 'Not UTF-8', error: 'Can’t use',
+  'source-invalid': 'Source unavailable', 'not-utf8': 'Not UTF-8', error: 'Can’t use',
 };
 const guideChip = (t) => (t.status === 'error' && t.reason === 'too-large' ? 'Too large' : GUIDE_CHIPS[t.status] || t.status);
 const guideByKey = (key) => M.guide?.targets.find((t) => t.key === key);
@@ -6013,13 +6018,65 @@ function guideRow(t) {
   // An update opened from the banner is shown at the top, not twice.
   if (M.guideProposals[t.key] && M.guideTop.has(t.key)) note('Its update is open at the top of the page.', 'guide-at-top');
   else if (M.guideProposals[t.key]) row.appendChild(guideProposalView(M.guideProposals[t.key]));
+  const agreement = M.agreement?.targets?.find((target) => target.key === t.key);
+  if (agreement) row.appendChild(agreementRow(agreement, t));
   return row;
 }
 
-function guideProposalView(p) {
+function agreementRow(t, guide) {
+  const section = el('div', 'guide-agreement');
+  const line = el('div', 'guide-line');
+  const label = {
+    'via-claude': "reads Claude's file — nothing to carry", source: 'Source file', unsupported: 'No agreement target',
+  }[t.status] || guideChip(t);
+  line.appendChild(el('span', 'guide-label', 'Agreement'));
+  if (t.path && t.path !== guide.path) line.appendChild(el('span', 'guide-path', t.path));
+  line.appendChild(el('span', `guide-chip ${t.status}`, label));
+
+  const acts = el('span', 'guide-actions');
+  const proposal = M.agreementProposals[t.key];
+  const sourceError = M.agreement.sourceError;
+  const button = (label, action) => {
+    const b = el('button', `btn ghost models-alert-btn agreement-${action}`, label);
+    b.disabled = !!proposal || (action !== 'remove' && !!sourceError);
+    b.onclick = async () => {
+      b.disabled = true;
+      try { M.agreementProposals[t.key] = await api('POST', '/api/agreement/propose', { target: t.key, action }); }
+      catch (e) {
+        notice('error', e.message, null, true);
+        if (e.status === 409) await loadGuide();
+        else b.disabled = false;
+        return;
+      }
+      paintModels();
+    };
+    acts.appendChild(b);
+  };
+  if (t.status === 'absent') button('Add agreement', 'install');
+  if (t.status === 'stale' || t.status === 'edited') button('Update agreement', 'update');
+  if (['current', 'stale', 'edited', 'source-invalid'].includes(t.status)) button('Remove agreement', 'remove');
+  line.appendChild(acts);
+  section.appendChild(line);
+  if (t.status === 'source' && sourceError) section.appendChild(el('div', 'scope-note guide-note guide-warn', sourceError));
+  if (t.status === 'malformed') section.appendChild(el('div', 'scope-note guide-note guide-warn', `Agreement markers are broken (${t.reason}, lines ${t.lines.join(', ')}).`));
+  if (t.message) section.appendChild(el('div', 'scope-note guide-note guide-warn', t.message));
+  if (proposal) section.appendChild(guideProposalView(proposal, true));
+  return section;
+}
+
+function guideProposalView(p, agreement = false) {
   const box = el('div', 'describe-proposal guide-proposal');
   box.dataset.target = p.target;
-  const verb = { template: 'Create', install: 'Add the model guide to', update: 'Update the model guide in', remove: 'Remove the model guide from' }[p.action];
+  const name = agreement ? 'agreement' : 'model guide';
+  const route = agreement ? '/api/agreement' : '/api/model-guide';
+  const verb = { template: 'Create', install: `Add the ${name} to`, update: `Update the ${name} in`, remove: `Remove the ${name} from` }[p.action];
+  const clearProposal = () => {
+    if (agreement) delete M.agreementProposals[p.target];
+    else {
+      delete M.guideProposals[p.target];
+      M.guideTop.delete(p.target);
+    }
+  };
   if (p.overwritesEdits) {
     const w = el('div', 'notice error guide-overwrites');
     w.setAttribute('role', 'alert');
@@ -6040,27 +6097,25 @@ function guideProposalView(p) {
   acc.onclick = async () => {
     acc.disabled = true;
     let r;
-    try { r = await api('POST', '/api/model-guide/accept', { id: p.id }); }
+    try { r = await api('POST', `${route}/accept`, { id: p.id }); }
     catch (e) {
-      delete M.guideProposals[p.target];
-      M.guideTop.delete(p.target);
+      clearProposal();
       notice('error', e.message, null, true);
       await loadGuide();
       return;
     }
-    delete M.guideProposals[p.target];
-    M.guideTop.delete(p.target);
+    clearProposal();
     for (const k of p.sharedWith || []) { delete M.guideProposals[k]; M.guideTop.delete(k); }
-    const done = { template: 'Created', install: 'Model guide added to', update: 'Model guide updated in', remove: 'Model guide removed from' }[p.action];
+    const subject = agreement ? 'Agreement' : 'Model guide';
+    const done = { template: 'Created', install: `${subject} added to`, update: `${subject} updated in`, remove: `${subject} removed from` }[p.action];
     if (r.warnings?.length) notice('error', `${done} ${p.path}, with a warning:`, r.warnings, true);
     else notice('ok', `${done} ${p.path}.`);
     await loadGuide();
   };
   const cancel = el('button', 'btn ghost guide-cancel', 'Cancel');
   cancel.onclick = async () => {
-    delete M.guideProposals[p.target];
-    M.guideTop.delete(p.target);
-    try { await api('POST', '/api/model-guide/reject', { id: p.id }); } catch {}
+    clearProposal();
+    try { await api('POST', `${route}/reject`, { id: p.id }); } catch {}
     paintModels();
   };
   bar.appendChild(acc);

@@ -132,6 +132,7 @@ tests/agy-builder-wall.mjs                            ci:offline ci:stranger-mac
 # The model guide block: renderer, markers, byte-exact edits (in-process), then through the server (temp HOME).
 tests/model-guide.mjs                                 ci:offline
 tests/model-guide-routes.mjs                          ci:offline
+tests/spread.mjs                                      ci:offline
 tests/harness-registry.mjs                            ci:offline
 # The audit: rules, fixes, the class policy and the writer under faults (in-process), then through the server (temp HOME).
 tests/audit.mjs                                       ci:offline
@@ -161,7 +162,7 @@ tests/models-agy.mjs                                  ci:offline
 tests/models-families.mjs                             ci:offline
 tests/memory.mjs                                      ci:offline
 tests/context-map.mjs                                 ci:offline
-# Inside ~/.gemini only GEMINI.md, config/skills.json and config/skills/** open, by every spelling of the folder.
+# The ~/.gemini allow list, by every spelling of the folder.
 tests/gemini-allow.mjs                                ci:offline
 # Multi-select delete: the batch route (temp HOME), and Memory's trash-fact over several ids.
 tests/single-delete.mjs                               ci:offline

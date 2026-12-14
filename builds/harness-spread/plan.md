@@ -229,3 +229,4 @@ PR branches from main after the previous one merges.
 - cmux is a stopgap; Cris wants a non-terminal workspace long term. T3 Code can't replace it yet (no agy
   rules or guard in T3, and threads can't run in an existing wnew worktree): see t3-verdict.md.
 - s1 (the `..` hardening in the ~/.gemini allow list) folds into the agy skills PR.
+- PR 6 (advisor Fable + Cris, 2026-12-14): agy's agreement goes in ~/.gemini/AGENTS.md, the blocks stay in GEMINI.md (T3 links both; limits rechecked on agy 1.5.30). No omit lists, no swap table; one fixed lead-in sentence inside the block. Refuse a source with a broken managed block or a stray marker line. Codex has no size cap on the global file (probe 2026-12-14), so D2's trim is cleanup, not a blocker. The CLAUDE.md builders line was rewritten harness-neutral by hand (2026-12-14). Brief: pr6-brief.md.
