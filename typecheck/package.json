@@ -1,0 +1,13 @@
+{
+  "name": "agent-config-studio-typecheck",
+  "private": true,
+  "type": "module",
+  "description": "Pinned TypeScript for checking the JSDoc types in ../tsconfig.json; never shipped or needed to run the app.",
+  "scripts": {
+    "typecheck": "tsc -p ../tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "typescript": "5.9.3"
+  }
+}
