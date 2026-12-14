@@ -91,3 +91,58 @@ Stage this handoff file explicitly with `git add -f builds/harness-spread/pr6-co
 | `node tests/harness-registry.mjs` | 0 | `71 passed, 0 failed` |
 | `node tests/run.mjs offline --jobs 4` | 1 | `first failing file in list order: tests/roots-live.mjs (exit 1)` with the same `EMFILE` error. The runner skipped the other 154 files. |
 | `git diff --check` | 0 | No whitespace errors. |
+
+## Fix round 1
+
+Apply these commits on `agreement-spread` at `23efa16`, which includes the fix brief after `a9c6fdb`.
+
+### 1. Code
+
+```text
+Protect agreement blocks in audit fixes and narrow stray marker detection
+```
+
+- `lib/audit.js`
+- `lib/spread.js`
+
+### 2. Tests only
+
+```text
+Cover agreement audit guards and full marker names
+
+Add assertions for managed findings, direct edit refusal, nearby fixes,
+malformed markers and the Codex proposal path. Cover ordinary words
+containing acs: and refusal of full agreement and guide marker names.
+```
+
+- `tests/audit.mjs`
+- `tests/spread.mjs`
+
+### 3. Handoff
+
+```text
+Record PR 6 fix round 1 checks and commit handoff
+```
+
+- `builds/harness-spread/pr6-commits.md`
+
+### Entry points and consumers
+
+| Check, guard, rule or output | Paths and consumers | Coverage |
+| --- | --- | --- |
+| Agreement range and broken-marker detection | `analyze` checks instruction files and Markdown from the existing global, project, linked worktree and skill inventory. `applyFixes` also checks the input directly. Both use `inspect` with the agreement mark, including for intact blocks with a changed body hash. | Applied. Malformed agreement markers disable fixes throughout the file, matching the guide's fail-closed policy. The agreement range check is not needed in the non-Markdown analyzer path, which follows the existing guide rule. `~/.gemini/AGENTS.md` stays outside the global inventory and is covered through direct analysis and span application. |
+| Finding guidance and removal of the fix | `analyze` adds the Agreement destination and strips `fix` before `createAudit.scan` publishes `fixable` and `replacement` and calculates counts. `createAudit.propose` re-runs `analyze` on current bytes and rejects the submitted agreement finding ID. The guide's D5 trigger and `guide` flag still use the guide range. | Applied. Existing class, sync and invalid-policy refusals still govern their respective paths. No new finding flag is needed because the audit response already carries the message and fixability. |
+| Span refusal and bytes around the agreement | `applyFixes` checks the managed range before building byte spans. `createAudit.propose` calls it for the reviewed diff. `createAudit.accept` passes those reviewed bytes to `store.commit`, which rechecks identity and base bytes before writing. | Applied at proposal and direct span application. A second range check on Accept is not needed because the proposal already contains checked bytes and a changed base fails the stale check. Generic file saves, History restore and managed agreement writes are outside audit fixes. |
+| Full-name stray marker refusal | `spreadAgreement` still strips matched guide and pack blocks and rejects mismatched framing. Retained lines use substring checks for the same agreement and guide names that `inspect` uses and for the existing `acs-pack:` rule. `currentAgreement` sends the result to agreement status and proposal rendering. | Applied. The pack parser still matches whole framing lines. Changes are not needed in destination parsing, guide templates or Accept, which already consumes the proposed bytes. |
+| Deferred findings | f3 concerns UI proposal staleness. s1 concerns the spread regex. | Not handled. Both remain filed outside this round. |
+
+### Checks
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `node tests/spread.mjs` | 0 | `30 passed, 0 failed` |
+| `node tests/audit.mjs` | 0 | `213 passed, 0 failed` |
+| `node tests/audit-routes.mjs` | 1 | `Error: EMFILE: too many open files, watch` during server startup on Node 23 and 22. The approval mechanism rejected the outside-sandbox retry. The audit suite covered the new scan and proposal behavior in process. |
+| `node tests/audit-worktrees.mjs` | 0 | `48 passed, 0 failed` |
+| `node tests/model-guide.mjs` | 0 | `237 passed, 0 failed` |
+| `git diff --check` | 0 | No whitespace errors. |
