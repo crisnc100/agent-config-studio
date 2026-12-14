@@ -1,5 +1,5 @@
 /**
- * Verifies that docs/guide.md moved bae00dd:README.md from "## Get started"
+ * Verifies that docs/guide.md moved b451a70:README.md from "## Get started"
  * to the end word for word, allowing only its opening pointer line back to
  * README.md and the listed relative-link rewrites, and that links in
  * docs/guide.md and README.md resolve.
@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const BASE_COMMIT = 'bae00dd';
+const BASE_COMMIT = 'b451a70';
 const REWRITES = [
   ['[packs/README.md](packs/README.md)', '[packs/README.md](../packs/README.md)'],
   ['[LICENSE](LICENSE)', '[LICENSE](../LICENSE)'],
@@ -43,13 +43,13 @@ const firstDiff = (a, b) => {
   return '';
 };
 
-console.log('\nguide-moved: word-for-word move from bae00dd:README.md');
+console.log('\nguide-moved: word-for-word move from b451a70:README.md');
 const oldReadme = execFileSync('git', ['show', `${BASE_COMMIT}:README.md`], { cwd: ROOT, encoding: 'utf8' });
 const guide = fs.readFileSync(path.join(ROOT, 'docs', 'guide.md'), 'utf8');
 const newReadme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
 
 const splitAt = oldReadme.indexOf('## Get started\n');
-ok('bae00dd:README.md contains "## Get started"', splitAt > 0);
+ok('b451a70:README.md contains "## Get started"', splitAt > 0);
 
 const guideLines = guide.split('\n');
 ok('docs/guide.md opens with one pointer line to ../README.md followed by a blank line and "## Get started"',
@@ -59,12 +59,12 @@ ok('docs/guide.md opens with one pointer line to ../README.md followed by a blan
 let expected = oldReadme.slice(splitAt);
 for (const [from, to] of REWRITES) {
   const count = expected.split(from).length - 1;
-  ok(`listed rewrite ${from} -> ${to} matches in bae00dd:README.md (${count}x)`, count > 0);
+  ok(`listed rewrite ${from} -> ${to} matches in b451a70:README.md (${count}x)`, count > 0);
   expected = expected.split(from).join(to);
 }
 
 const guideBody = guideLines.slice(2).join('\n');
-ok('docs/guide.md (minus opening pointer line) equals bae00dd:README.md from "## Get started" to end with only the listed link rewrites',
+ok('docs/guide.md (minus opening pointer line) equals b451a70:README.md from "## Get started" to end with only the listed link rewrites',
   guideBody === expected, firstDiff(guideBody, expected));
 
 const slugs = headingSlugs(guide);
@@ -82,7 +82,7 @@ ok(`every relative file link in docs/guide.md (${guideRelLinks.length}) exists`,
   guideRelLinks.length >= 5 && brokenGuideRel.length === 0, brokenGuideRel.join(', '));
 
 const oldIntro = oldReadme.slice(0, oldReadme.indexOf('\nWhat it reads, writes and sends')).trimEnd();
-ok('README.md keeps the title, license/npx line, opening paragraph and "With it you can" list from bae00dd verbatim',
+ok('README.md keeps the title, license/npx line, opening paragraph and "With it you can" list from b451a70 verbatim',
   newReadme.startsWith(oldIntro + '\n'), firstDiff(newReadme.slice(0, oldIntro.length + 1), oldIntro + '\n'));
 
 const ghPrefix = 'https://github.com/crisnc100/agent-config-studio/blob/main/';
