@@ -533,8 +533,9 @@ never reads it, so new data cannot break it.
   cap; it refuses rather than escapes text holding `<!--`, `-->` or
   `acs:model-guide`, and refuses while the roles are invalid).
   `model-id --roles` is unchanged.
-- Targets are the three keys `claude`, `codex`, `grok`, resolved server-side
-  from the harness homes in `lib/paths.js`; a request never names a path.
+- Built-in guide targets are `claude`, `codex`, `grok` and `agy`. Cursor gets
+  Claude's guide through its session hook. Targets resolve server-side from
+  the harness homes in `lib/paths.js`.
   Reads go through `openUserFile` (1 MB cap, hard links refused); a file that
   is not UTF-8 is never edited. Bytes outside the block are copied from the
   file's buffer. `sep=` in the start marker records the newlines ACS added, so
@@ -558,6 +559,25 @@ never reads it, so new data cannot break it.
   folder; regenerate it only with that commit's resolver.
 - Tests: `tests/model-guide.mjs` (in-process), `tests/model-guide-routes.mjs`
   (server, temp HOME), `tests/model-guide-ui.mjs` (VM).
+
+## Agreement block (`lib/spread.js`, `lib/model-guide.js`)
+
+- `GET /api/agreement` reports each harness's status. The `propose`, `accept`
+  and `reject` POST routes use the guide's proposal store and same-origin checks.
+  Proposals contain the reviewed file bytes, and Accept rechecks the target and
+  applicable file-size limit. An intervening change to the source makes the
+  accepted snapshot stale on the next status read.
+- The source is `~/.claude/CLAUDE.md`. The `acs:agreement` body adds a fixed
+  lead-in ahead of the source with the guide and pack blocks cut. The hash covers
+  the body including its original line endings. The newline immediately before
+  the closing marker frames the body, including a source with no final newline.
+- Codex shares its `AGENTS.md` across the guide and agreement. Antigravity uses
+  `AGENTS.md` for the agreement and `GEMINI.md` for the guide and review gate.
+  `limitHarnessFor` applies Antigravity's 24,000-byte cap to both paths and their
+  aliases. Agreement refusals also report the three largest named sections by
+  UTF-8 byte count. Codex has the standard ACS 1 MB cap.
+- `tests/spread.mjs` runs the transform, routes and Models interaction with a
+  decoy home.
 
 ## Audit (`lib/audit.js`, `lib/proposals.js`)
 
