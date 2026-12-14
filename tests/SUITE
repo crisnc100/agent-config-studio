@@ -209,6 +209,7 @@ tests/skills-page.mjs                                 ci:offline
 tests/packs-catalog.mjs                               ci:offline
 tests/packs-cursor.mjs                                ci:offline
 tests/packs-cursor-guard.mjs                          ci:offline
+tests/packs-agy-guard.mjs                             ci:offline
 tests/packs-install.mjs                               ci:offline
 tests/packs-update.mjs                                ci:offline
 tests/packs-hooks.mjs                                 ci:offline

@@ -523,6 +523,45 @@ test('build rejects non-root directories, the home tree and noncanonical Git roo
   }
 });
 
+test('an agy build refuses to start without the agent guard in ~/.gemini/config/hooks.json, and starts with it', (t) => {
+  const f = fixture(t);
+  f.fakeAgy();
+  const file = path.join(f.home, '.gemini', 'config', 'hooks.json');
+  const guarded = fs.readFileSync(file, 'utf8');
+  const entry = JSON.parse(guarded)['acs-review-gate'];
+  const refused = (label) => {
+    const r = f.ask([]);
+    assert.equal(r.status, 4, `${label}: ${r.stderr}`);
+    const out = JSON.parse(r.stdout);
+    assert.match(out.error, /agent guard is missing from .*\.gemini\/config\/hooks\.json, so the build was not started: install it with: ACS_PACKS_CURSOR_GUARD=0 .*install-agent-guard\.mjs install --no-claude --no-codex --gemini-hooks /, label);
+    assert.ok(!Object.hasOwn(out, 'build'), label);
+    assert.ok(!fs.existsSync(f.versionCalled), `${label}: agy --version ran`);
+    assert.ok(!fs.existsSync(f.called), `${label}: agy ran`);
+    assert.deepEqual(fs.readdirSync(f.sessionTmp), [], label);
+  };
+  fs.writeFileSync(file, JSON.stringify({ cmux: { PreToolUse: [] } }));
+  refused('no guard key');
+  fs.rmSync(file);
+  refused('no hooks.json');
+  fs.writeFileSync(file, JSON.stringify({ 'acs-review-gate': { ...entry, PreToolUse: [{ ...entry.PreToolUse[0], matcher: '*' }] } }));
+  refused('an edited entry');
+  fs.writeFileSync(file, '[]');
+  const shape = f.ask([]);
+  assert.equal(shape.status, 4, shape.stderr);
+  assert.match(JSON.parse(shape.stdout).error, /hooks\.json must be a JSON object.*so the build was not started/);
+  assert.ok(!fs.existsSync(f.versionCalled) && !fs.existsSync(f.called));
+  fs.rmSync(path.join(f.home, '.agent-config-studio', 'review-gate'), { recursive: true, force: true });
+  fs.writeFileSync(file, guarded);
+  const noRuntime = f.ask([]);
+  assert.equal(noRuntime.status, 4, noRuntime.stderr);
+  assert.match(JSON.parse(noRuntime.stdout).error, /guard runtime is not installed, so the build was not started: install it with: acs packs install review-gate --part agent-guard/);
+  assert.ok(!fs.existsSync(f.versionCalled) && !fs.existsSync(f.called));
+  installAgyGuard(f.home);
+  const started = f.ask([]);
+  assert.equal(started.status, 0, started.stderr);
+  assert.ok(fs.existsSync(f.called), 'agy ran with the guard present');
+});
+
 test('build checks the token before probing agy and requires the tested version before opening a session', (t) => {
   const f = fixture(t);
   f.fakeAgy();

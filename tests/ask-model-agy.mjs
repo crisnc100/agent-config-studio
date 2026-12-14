@@ -602,5 +602,34 @@ console.log('\nask-model agy: the exported pieces name each vendor explicitly');
   ok('readAnswer still refuses a vendor it cannot read', unknown.exit === 4 && /no acme CLI wiring/.test(unknown.error), J(unknown));
 }
 
+console.log('\nask-model agy: a pre-tool hook denial or failure is a refusal that fails the build');
+{
+  const { readAnswer } = await import(ASK);
+  const stream = (message) => ({ code: 0, stderr: '', stdout: [
+    { event: 'init', init: { model: NEON } },
+    { event: 'step_update', step_update: { step_index: 0, state: 'DONE', tool_name: 'run_command', tool_info: { parameters: {} } } },
+    { event: 'step_update', step_update: { step_index: 1, state: 'ERROR', tool_name: 'run_command', tool_info: { error: { message } } } },
+    { event: 'result', result: { status: 'SUCCESS', response: 'done' } },
+  ].map((e) => J(e)).join('\n') });
+  const build = (message) => readAnswer('agy', NEON, stream(message), null, { family: 'neon', agyBuild: true });
+  for (const [label, message, kind, words] of [
+    ['the guard\'s deny (probe row m-deny)', 'tool call denied by pre-tool hook: review gate: agents may not run git push --no-verify; get the change through review instead', 'hook-denied', 'blocked by the agent guard'],
+    ['a deny whose reason says "deny rule" and "permission denied"', 'tool call denied by pre-tool hook: review gate: deny rule permission denied', 'hook-denied', 'blocked by the agent guard'],
+    ['a hook timeout (m-timeout)', 'JSON hook "jsonhook__acs-review-gate_PreToolUse_0_0" failed: command failed: signal: killed', 'hook-failed', 'a pre-tool hook failed'],
+    ['a hook exit 1 (m-exit1)', 'JSON hook "jsonhook__acs-review-gate_PreToolUse_0_0" failed: command failed: exit status 1, stderr: boom', 'hook-failed', 'a pre-tool hook failed'],
+    ['a hook exit 2 (m-exit2)', 'JSON hook "jsonhook__acs-review-gate_PreToolUse_0_0" failed: command failed: exit status 2, stderr: review gate: x', 'hook-failed', 'a pre-tool hook failed'],
+    ['a deny rule, as before', 'permission check failed: Matches user-configured deny rule', 'deny-rule', 'blocked by deny rule'],
+    ['a permission error, as before', 'open /x: operation not permitted', 'permission-denied', 'permission denied'],
+    ['a step that needed an approval, as before', 'this action requires approval', 'approval-required', 'needed an approval'],
+  ]) {
+    const got = build(message);
+    ok(`${label}: the build fails with the step in denied as ${kind}`, got.exit === 4 && /^agy refused 1 of the builder's action\(s\)/.test(got.error)
+      && same(got.denied, [`run_command: ${words}`]) && got.actions?.at(-1)?.refusal === kind, J(got));
+  }
+  const other = build('exit status 1');
+  ok('an ordinary tool error is still not a refusal', other.exit === undefined && other.answer === 'done' && same(other.denied, [])
+    && other.actions?.at(-1)?.refusal === 'tool-error', J(other));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
