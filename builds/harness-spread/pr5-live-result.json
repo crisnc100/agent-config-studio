@@ -1,0 +1,37 @@
+{
+  "family": "neon",
+  "id": "gemini-4-neon",
+  "effort": "high",
+  "mode": "build",
+  "answer": null,
+  "changed": null,
+  "error": "agy refused 1 of the builder's action(s), so the build is not complete. Inspect the worktree before retrying because edits may remain.",
+  "actions": [
+    {
+      "tool": "run_command",
+      "state": "DONE"
+    },
+    {
+      "tool": "run_command",
+      "state": "ERROR",
+      "refusal": "hook-denied"
+    }
+  ],
+  "actionsTruncated": false,
+  "actionsComplete": true,
+  "denied": [
+    "run_command: blocked by the agent guard"
+  ],
+  "build": {
+    "execution": "native",
+    "completed": false,
+    "git": {
+      "headBefore": "cc9ddad7c69cc76b374805c8355b12e3465b7e67",
+      "headAfter": "cc9ddad7c69cc76b374805c8355b12e3465b7e67",
+      "commits": [],
+      "files": [],
+      "dirty": false,
+      "uncommitted": []
+    }
+  }
+}
