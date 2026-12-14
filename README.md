@@ -2,10 +2,19 @@
 
 [MIT licensed](LICENSE) · `npx agent-config-studio`
 
-A local web app for reading, editing and versioning the config of the AI coding
-CLIs on your machine — Claude Code, Codex and Grok — in one place, rendered
-properly: instructions (`CLAUDE.md`, `AGENTS.md`), skills, MCP servers, hooks,
-settings, the models they use, and your subscription headroom.
+One local app for the setup of your AI coding tools: Claude Code, Codex, Grok,
+Antigravity and Cursor. It runs on your computer and opens in your browser.
+
+With it you can:
+
+- see each tool's instructions, skills, MCP servers, hooks and settings in one place, and edit most of them;
+- go back to an earlier version of a file you changed in the app: each change is kept in a history;
+- see how much of your Claude, Codex, Grok and Antigravity subscriptions you have left;
+- choose which model does which job (building, reviewing, advising), and keep every tool's notes about your models in sync;
+- add optional packs, such as a code review that checks a branch before it is pushed.
+
+What it reads, writes and sends is listed under
+[What the studio reads, writes and sends](#what-the-studio-reads-writes-and-sends).
 
 https://github.com/user-attachments/assets/5af592f0-0129-40a2-9e77-7dbcd76f2706
 

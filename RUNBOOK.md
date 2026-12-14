@@ -152,14 +152,14 @@ The file's header spells out the format.
   per-file `HOME`. To run the offline group as CI does:
   `ACS_SUITE=offline node tests/run.mjs offline --jobs 4`; without
   `ACS_SUITE`, `tests/phase1.mjs` runs live.
-- CI (`.github/workflows/ci.yml`) shows seven checks. `syntax`; `guards` (the
-  `guards` group); `offline` (the `offline` group with `--jobs 4`, on Node
-  20.0.0, the declared minimum, with `ACS_SUITE=offline`); `packs-linux`
-  and `packs-macos` (the two legs of the `packs` job: the pack tests below); `package` (Node 20.0.0:
-  `npm pack`, then `tests/package.mjs` and `tests/bunx.mjs` named with that
-  tarball, since they take it); and `stranger-macos` (the `stranger-macos`
-  group on the current LTS Node, which includes `tests/package.mjs` packing
-  the tree itself). Current Node is covered there and by the `packs` job.
+- CI (`.github/workflows/ci.yml`) shows eight checks. `syntax` checks JavaScript
+  syntax and `guards` runs the static checks. `offline` runs the offline group
+  with `--jobs 4` and `ACS_SUITE=offline` on Node 20.0.0, the declared minimum.
+  `packs-linux` and `packs-macos` run the pack tests below. `package` runs
+  `npm pack` and passes the tarball to `tests/package.mjs` and `tests/bunx.mjs`
+  on Node 20.0.0. `stranger-macos` runs its group on current LTS Node, including
+  `tests/package.mjs` packing the tree itself. The pack jobs also cover current
+  LTS Node. `types` runs the type check below on Node 20.
   Branch protection requires `syntax`, `guards` and `offline`.
 - The pack tests tagged `ci:packs ci-only` and `ci:packs-macos ci-only` (the
   review-gate and pr pack tests) are never run by `verify.sh`. The other pack
@@ -208,6 +208,29 @@ The suite is built so it cannot pass vacuously: a negative control proves
 actually succeeded (exit 0, non-empty reply) and that write tools were
 absent; if no harness is detected the live suite **fails** rather than skip
 ("a skipped containment test would pass vacuously").
+
+### Type check
+
+The app runs directly as JavaScript. Only contributors running the type check
+need the compiler and Node 20 declarations. The private package in `typecheck/`
+pins both and stays out of the published package. To run the same check as CI,
+use these commands from the repository root.
+
+    npm ci --prefix typecheck --ignore-scripts
+    npm run --prefix typecheck typecheck
+
+TypeScript checks `lib/models.js` using its JSDoc types and emits no files.
+The compile-only caller in `typecheck/models-consumer.mts` checks the maps in
+`models.default.json` and both outcomes of a model lookup. Its
+`@ts-expect-error` lines fail the check if a bad call becomes valid.
+Production callers such as `lib/roles.js` and `bin/model-id.mjs` remain unchecked.
+
+To extend coverage, add the module and its compile-only caller to `files` in
+`tsconfig.json`. TypeScript follows imports, so include the module's dependencies
+in the estimate. Keep runtime validation for data read from disk.
+
+Even a comment change to `lib/models.js` triggers the usual `acs install-model-id`
+reminder on update.
 
 ## Usage tracking
 

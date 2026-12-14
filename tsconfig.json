@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "resolveJsonModule": true,
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "typeRoots": ["./typecheck/node_modules/@types"],
+    "types": ["node"],
+    "skipLibCheck": false
+  },
+  "files": [
+    "lib/models.js",
+    "typecheck/models-consumer.mts"
+  ]
+}

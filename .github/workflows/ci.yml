@@ -222,3 +222,20 @@ jobs:
           node-version: '20'
       - name: static security guards and the test list
         run: node tests/run.mjs guards
+
+  types:
+    # TypeScript over the files tsconfig.json lists, with the compiler pinned
+    # in typecheck/ (never packed). A job of its own, so the offline suite
+    # never needs npm or the network.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: tsc --noEmit
+        run: |
+          set -euo pipefail
+          npm ci --prefix typecheck --ignore-scripts --no-audit --no-fund
+          npm run --prefix typecheck typecheck
