@@ -101,3 +101,21 @@ diagnostic for a broken link. Count full and relative links to the same
 destination together so the missing-link assertion independently guards
 the exactly-once rule. Record the fix round checks and commit handoff.
 ```
+
+## Fix round 2
+
+Files
+
+- `tests/guide-moved.mjs`
+
+Message
+
+```text
+Reject malformed Learn more paths before counting destinations
+
+Compare valid Learn more destinations verbatim. Assert that a GitHub
+URL with empty and parent path segments and a relative URL with a
+leading dot segment each report a malformed destination and leave the
+required target missing. Keep the mixed full and relative duplicate
+assertion with a plain relative path.
+```

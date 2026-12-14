@@ -184,8 +184,14 @@ function checkReadmeLinks(md) {
     if (!full) errors.push(`Learn more link must use full GitHub URL: ${url}`);
     if (!full && isExternal(url)) continue;
     const destination = full ? url.slice(GH_PREFIX.length) : url;
-    const [file, ...fragment] = destination.split('#');
-    destinations.push([path.posix.normalize(file), ...fragment].join('#'));
+    const [file, anchor, extraFragment] = destination.split('#');
+    const malformedPath = /[?%\\\s]/.test(file) ||
+      file.split('/').some((segment) => !segment || segment === '.' || segment === '..');
+    if (malformedPath || (!full && !/^(docs|packs)\//.test(file)) || anchor === '' || extraFragment !== undefined) {
+      errors.push(`Learn more link has malformed destination: ${url}`);
+      continue;
+    }
+    destinations.push(destination);
   }
   for (const target of LEARN_MORE_TARGETS) {
     const count = destinations.filter((destination) => destination === target).length;
@@ -220,9 +226,23 @@ ok('README link audit reports only the full-URL error for a valid relative Learn
   relativeErrors.join(', '));
 ok('README link audit rejects a broken relative link in Learn more',
   checkReadmeLinks(newReadme.replace(troubleshootingGh, 'docs/guide.md#missing')).errors.includes('docs/guide.md#missing (missing anchor)'));
-const mixedDuplicate = checkReadmeLinks(newReadme.replace(linuxLink, `${linuxLink}\n- [Linux](./docs/guide.md#linux)`));
+const mixedDuplicate = checkReadmeLinks(newReadme.replace(linuxLink, `${linuxLink}\n- [Linux](docs/guide.md#linux)`));
 ok('README link audit counts full and relative Learn more links to the same destination together',
   mixedDuplicate.errors.includes('Learn more must link to docs/guide.md#linux exactly once (found 2)'));
+const modelRegistryGh = `${GH_PREFIX}docs/guide.md#model-registry`;
+const malformedModelRegistry = `${GH_PREFIX}docs//../docs/guide.md#model-registry`;
+const malformedFullErrors = checkReadmeLinks(newReadme.replace(modelRegistryGh, malformedModelRegistry)).errors;
+ok('README link audit rejects a Learn more GitHub URL with empty and parent path segments',
+  malformedFullErrors.includes(`Learn more link has malformed destination: ${malformedModelRegistry}`) &&
+  malformedFullErrors.includes('Learn more must link to docs/guide.md#model-registry exactly once (found 0)'),
+  malformedFullErrors.join(', '));
+const dotRelativeLinux = './docs/guide.md#linux';
+const malformedRelativeErrors = checkReadmeLinks(newReadme.replace(linuxGh, dotRelativeLinux)).errors;
+ok('README link audit rejects a relative Learn more link with a leading dot segment',
+  malformedRelativeErrors.includes(`Learn more link must use full GitHub URL: ${dotRelativeLinux}`) &&
+  malformedRelativeErrors.includes(`Learn more link has malformed destination: ${dotRelativeLinux}`) &&
+  malformedRelativeErrors.includes('Learn more must link to docs/guide.md#linux exactly once (found 0)'),
+  malformedRelativeErrors.join(', '));
 ok('README link audit checks relative links, anchors, and external URLs outside Learn more',
   checkReadmeLinks(newReadme.replace('[LICENSE](LICENSE)', '[LICENSE](NO-SUCH-FILE)')).errors.length > 0 &&
   checkReadmeLinks(newReadme.replace('[LICENSE](LICENSE)', '[LICENSE](docs/guide.md#missing)')).errors.length > 0 &&
