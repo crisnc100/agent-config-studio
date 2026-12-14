@@ -13,6 +13,19 @@ const installer = path.join(repo, 'bin', 'model-id.mjs');
 const neon = JSON.parse(fs.readFileSync(path.join(repo, 'models.default.json'), 'utf8')).models.neon;
 const helperNames = ['agy-builder.mjs', 'agy-builder-source.mjs'];
 const diagnostic = 'auth-diagnostic-canary';
+const REPO_HOOKS = path.join(repo, 'packs', 'review-gate', 'runtime', 'hooks');
+
+// An agy build refuses to start without the agent guard in ~/.gemini/config/hooks.json: the fixture home gets the
+// review-gate runtime (a link to this checkout's) and the guard's entry, as the installer writes it.
+function installAgyGuard(home) {
+  const runtime = path.join(home, '.agent-config-studio', 'review-gate', 'hooks');
+  fs.mkdirSync(path.dirname(runtime), { recursive: true });
+  fs.symlinkSync(REPO_HOOKS, runtime);
+  const r = spawnSync(process.execPath, [path.join(runtime, 'install-agent-guard.mjs'), 'install', '--no-claude', '--no-codex',
+    '--gemini-hooks', path.join(home, '.gemini', 'config', 'hooks.json')],
+  { env: { HOME: home, PATH: '/usr/bin:/bin', ACS_PACKS_CURSOR_GUARD: '0' }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+}
 
 
 const SHA_OR_NULL = (v) => v === null || (typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v));
@@ -45,6 +58,7 @@ function fixture(t) {
   const root = path.join(base, 'work');
   const stubs = path.join(base, 'stubs');
   for (const dir of [home, root, stubs]) fs.mkdirSync(dir);
+  installAgyGuard(home);
   const bin = path.join(stubs, 'agy');
   const vendorCalled = path.join(base, 'vendor-called');
   for (const executable of [bin, path.join(stubs, 'claude'), path.join(stubs, 'codex')]) {

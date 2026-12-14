@@ -1,5 +1,5 @@
 /**
- * Inside ~/.gemini, isDenied() allows GEMINI.md, config/skills.json, config/skills/**
+ * Inside ~/.gemini, isDenied() allows GEMINI.md, config/skills.json, config/skills/**, config/hooks.json
  * and the folders on the way to them, by any letter case, under a plain HOME, a
  * symlinked HOME and a ~/.gemini that is itself a link. Each layout runs in its
  * own child process, since lib/paths.js reads HOME once at load.
@@ -22,10 +22,10 @@ const ok = (name, cond, detail = '') => {
 const put = (f, body = 'x\n') => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); };
 
 const DENIED = ['oauth_creds.json', '.env', 'settings.json', 'mcp-oauth-tokens.json', 'google_accounts.json',
-  'antigravity/x', 'config/config.json', 'config/hooks.json', 'config/rules/a.md', 'CONFIG/new.json',
+  'antigravity/x', 'config/config.json', 'config/other.json', 'config/hooks.json.bak', 'config/hooks.json/x', 'config/rules/a.md', 'CONFIG/new.json',
   'GEMINI.md.bak', 'config/skills.json/x', 'config/skills.json.bak', 'config/skillsX/a'];
 const ALLOWED = ['GEMINI.md', 'gemini.md', 'config/skills.json', 'CONFIG/SKILLS.JSON',
-  'config/skills', 'config/skills/s/SKILL.md'];
+  'config/skills', 'config/skills/s/SKILL.md', 'config/hooks.json', 'CONFIG/HOOKS.JSON'];
 const ANCESTORS = ['', 'config', 'CONFIG'];
 
 // Child: print isDenied for every path asked, and resolveSafe's verdict for each.
