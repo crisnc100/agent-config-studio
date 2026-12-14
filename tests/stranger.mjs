@@ -219,6 +219,7 @@ console.log('\nstranger A: a copy of this working tree');
       checkout = dest;
       copyCandidate(dest);
       ok('B6 the copy\'s README is the worktree\'s, byte for byte', sha(path.join(dest, 'README.md')) === sha(path.join(ROOT, 'README.md')));
+      ok('B6 the copy\'s guide is the worktree\'s, byte for byte', sha(path.join(dest, 'docs', 'guide.md')) === sha(path.join(ROOT, 'docs', 'guide.md')));
       ok('B6 the copy\'s bin/acs is the worktree\'s, byte for byte', sha(path.join(dest, 'bin', 'acs')) === sha(path.join(ROOT, 'bin', 'acs')));
       ok('B6 …and the copy carries no .git', !fs.existsSync(path.join(dest, '.git')));
     },

@@ -35,7 +35,9 @@ const BANNED = [
 const ALLOW = [
   ['lib/roots.js', "{ id: 'projects', path: path.join(home, 'Documents', 'Projects'), label: 'Projects', access: 'edit' },", 'migration: the folders ACS hardcoded before roots.json, seeded only on a machine that used it before'],
   ['lib/roots.js', ' * own choice; a first-time user who merely has ~/Documents/Projects has', 'the migration rule\'s own explanation'],
-  ['README.md', 'git clone https://github.com/crisnc100/agent-config-studio.git', 'the repository\'s own address, which a clone needs'],
+  ['docs/guide.md', 'git clone https://github.com/crisnc100/agent-config-studio.git', 'the repository\'s own address, which a clone needs'],
+  ['README.md', 'https://github.com/crisnc100/agent-config-studio/blob/main/docs/guide.md#', 'links from the npm README into the repository\'s guide on GitHub'],
+  ['README.md', 'https://github.com/crisnc100/agent-config-studio/blob/main/packs/README.md', 'link from the npm README to the packs guide on GitHub'],
   ['package.json', '"homepage": "https://github.com/crisnc100/agent-config-studio#readme",', 'the repository\'s own address, which npm\'s homepage link needs'],
   ['package.json', '"bugs": { "url": "https://github.com/crisnc100/agent-config-studio/issues" },', 'the repository\'s own address, which npm\'s bugs link needs'],
   ['package.json', '"repository": { "type": "git", "url": "git+https://github.com/crisnc100/agent-config-studio.git" },', 'the repository\'s own address, which npm\'s repository link needs'],
@@ -112,6 +114,7 @@ for (const abs of all) {
 }
 ok(`${all.length} shipped files: no personal path, name or folder assembled from Documents + Projects`, hits.length === 0, `\n    ${hits.join('\n    ')}`);
 ok('the README is in scope', all.some((f) => path.relative(ROOT, f) === 'README.md'));
+ok('the guide is in scope', all.some((f) => path.relative(ROOT, f) === path.join('docs', 'guide.md')));
 ok('every allowlist entry still matches a line (no stale exceptions)',
    ALLOW.every(([f, text]) => fs.readFileSync(path.join(ROOT, f), 'utf8').includes(text)));
 

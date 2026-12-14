@@ -306,6 +306,7 @@ tests/redesign-qa-server.mjs                          manual                    
 tests/skill-packs-qa-server.mjs                       manual                        # browser QA server: runs until Ctrl-C
 tests/skill-wizard-qa-server.mjs                      manual                        # browser QA server: runs until Ctrl-C
 tests/audit-real-run.mjs                              manual                        # reads the real home and roots; run by hand
+tests/guide-moved.mjs                                 manual                        # compares docs/guide.md against commit bae00dd:README.md; CI uses a shallow clone and later edits will update the guide
 tests/real-home.mjs                                   helper                        # the real-home snapshot verify.sh saves and checks; suites import it
 tests/worktree-sandbox.mjs                            helper                        # the throwaway machine the worktree suites build on
 tests/run.mjs                                         helper                        # the runner that reads this list

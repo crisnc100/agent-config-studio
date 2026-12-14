@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { readCommands } from '../lib/setup-commands.js';
 import { HARNESSES } from '../lib/harness.js';
 import { EDIT_GRANTS } from '../lib/roots.js';
-import { readme, blocks, section, getStartedCommands } from './fixtures/readme.mjs';
+import { readme, guide, blocks, section, getStartedCommands } from './fixtures/readme.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let pass = 0, fail = 0;
@@ -28,23 +28,31 @@ const ok = (name, cond, detail = '') => {
   if (cond) { pass++; console.log(`  ok   ${name}`); }
   else { fail++; console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ''}`); }
 };
-const text = readme();
+const text = guide();
+const readmeText = readme();
 const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 console.log('\nreadme: commands');
 const table = readCommands();
 const started = section('Get started', text);
+const readmeNeed = section('What you need', readmeText);
 for (const cli of ['claude', 'codex', 'grok']) {
   for (const kind of ['install', 'signin']) {
     const want = table[`${kind}.${cli}`]?.command;
     // In a table cell a pipe is written \| — the same escape commands.md uses.
-    ok(`1 Get started shows commands.md's ${kind}.${cli} exactly`, !!want && started.includes(`\`${want.replace(/\|/g, '\\|')}\``), want);
+    const cell = want ? `\`${want.replace(/\|/g, '\\|')}\`` : '';
+    ok(`1 Get started (guide) shows commands.md's ${kind}.${cli} exactly`, !!want && started.includes(cell), want);
+    ok(`1 README What you need shows commands.md's ${kind}.${cli} exactly`, !!want && readmeNeed.includes(cell), want);
   }
 }
 const cellCommands = [...started.matchAll(/^\s*\| [^|]+ \| `(.+?)` \| `(.+?)` \|$/gm)].flatMap((m) => [m[1], m[2]].map((c) => c.replace(/\\\|/g, '|')));
+const readmeCellCommands = [...readmeNeed.matchAll(/^\s*\| [^|]+ \| `(.+?)` \| `(.+?)` \|$/gm)].flatMap((m) => [m[1], m[2]].map((c) => c.replace(/\\\|/g, '|')));
 const known = new Set(Object.values(table).map((e) => e.command));
-ok('1 every command in the CLI table is a commands.md command', cellCommands.length === 6 && cellCommands.every((c) => known.has(c)), cellCommands.join(' | '));
+ok('1 every command in the guide CLI table is a commands.md command', cellCommands.length === 6 && cellCommands.every((c) => known.has(c)), cellCommands.join(' | '));
+ok('1 every command in the README CLI table is a commands.md command', readmeCellCommands.length === 6 && readmeCellCommands.every((c) => known.has(c)), readmeCellCommands.join(' | '));
 ok('B10 Get started has command blocks for tests/stranger.mjs to run', getStartedCommands().length >= 6, getStartedCommands().join(' | '));
+const readmeStart = blocks(section('Start it', readmeText)).flatMap((b) => b.lines);
+ok('1 README Start it starts with `npx agent-config-studio`', readmeStart.length === 1 && readmeStart[0] === 'npx agent-config-studio', readmeStart.join(' | '));
 
 const help = spawnSync('/bin/sh', [path.join(ROOT, 'bin', 'acs'), 'help'], { encoding: 'utf8', env: { ...process.env, ACS_NO_UPDATE: '1' } });
 ok('acs help exits 0', help.status === 0, help.stderr);
@@ -87,10 +95,13 @@ ok('…and acs help lists what the README relies on', ['stop', 'install', 'unins
 // worktree commands against wt.zsh, the vendor CLI commands against
 // commands.md or the probe record that ran their --help.
 const prose = text.replace(/^```[\s\S]*?^```$/gm, '');
+const readmeProse = readmeText.replace(/^```[\s\S]*?^```$/gm, '');
 // A pipe in a table cell is written \| (as in commands.md).
 const spans = [...new Set([...prose.matchAll(/`([^`]+)`/g)].map((m) => m[1].replace(/\s+/g, ' ').replace(/\\\|/g, '|').trim()))];
+const readmeSpans = [...new Set([...readmeProse.matchAll(/`([^`]+)`/g)].map((m) => m[1].replace(/\s+/g, ' ').replace(/\\\|/g, '|').trim()))];
 const CMD = /^(?:[A-Z_]+=\S+ )*(\.\/bin\/acs|acs-agent|acs|model-id|git|node|npm|curl|claude|codex|grok|gh|direnv|hash|wtinit|wnew|wls|wgo|wtrunk|wenv|wclean|wdev|wrm|wtreg)(?: |$)/;
 const commands = spans.filter((sp) => CMD.test(sp) && sp !== 'node:sqlite');
+const readmeCommands = readmeSpans.filter((sp) => CMD.test(sp) && sp !== 'node:sqlite');
 const usageOf = {
   roots: src('bin/roots.mjs'), usage: src('bin/usage.mjs'), 'install-worktree': src('bin/install-worktree.mjs'),
   install: src('bin/acs-link.mjs'), uninstall: src('bin/acs-link.mjs'), packs: src('bin/packs.mjs'),
@@ -150,9 +161,16 @@ for (const sp of commands) {
   const why = spanProblem(sp);
   if (why) unchecked.push(why);
 }
+const readmeUnchecked = [];
+for (const sp of readmeCommands) {
+  if (executed.has(sp)) continue;
+  const why = spanProblem(sp);
+  if (why) readmeUnchecked.push(why);
+}
 ok('1 the inline audit catches a bad sub-subcommand (planted `acs roots surely-invalid`)', spanProblem('acs roots surely-invalid') !== null);
 ok('1 …and passes real ones (`acs roots add`, `acs roots ls`)', spanProblem('acs roots add') === null && spanProblem('acs roots ls') === null);
-ok(`1 every inline command in the README (${commands.length}) is run by the stranger test or checked to exist`, commands.length > 40 && unchecked.length === 0, unchecked.join(' | '));
+ok(`1 every inline command in the guide (${commands.length}) is run by the stranger test or checked to exist`, commands.length > 40 && unchecked.length === 0, unchecked.join(' | '));
+ok(`1 every inline command in README.md (${readmeCommands.length}) is run by the stranger test or checked to exist`, readmeCommands.length >= 7 && readmeUnchecked.length === 0, readmeUnchecked.join(' | '));
 ok('1 …the multi-line spans are read whole (`acs --no-open`, `acs help`, `wclean --json --no-fetch`)',
    ['acs --no-open', 'acs help', 'wclean --json --no-fetch'].every((c) => commands.includes(c)), commands.filter((c) => /no-open|^acs help|no-fetch/.test(c)).join(' | '));
 for (const s of ['install', 'uninstall', 'install-worktree']) {
@@ -169,7 +187,7 @@ for (const [re, what] of [
   [/these are all|all of its outbound/i, 'an exhaustive outbound list'],
   [/nothing else is reachable/i, '"Nothing else is reachable"'],
   [/lives in `?lib\/chat\.js`?/i, 'the model list lives in chat.js'],
-]) ok(`B3/B10 no "${what}" claim`, !re.test(text), (text.match(re) || [])[0]);
+]) ok(`B3/B10 no "${what}" claim in guide or README`, !re.test(text) && !re.test(readmeText), (text.match(re) || readmeText.match(re) || [])[0]);
 for (const [re, what] of [
   [/no telemetry/i, 'no telemetry'],
   [/fetches git origin/i, 'acs fetches git origin on start'],
@@ -195,7 +213,7 @@ for (const [re, what] of [
 
 console.log('\nreadme: facts from the code');
 const port = src('bin/acs').match(/PORT="\$\{ACS_PORT:-(\d+)\}"/)?.[1];
-ok('B10 the port is bin/acs\'s default', port && text.includes(`localhost:${port}`) && !/localhost:(?!8787)\d+/.test(text), port);
+ok('B10 the port is bin/acs\'s default (guide and README)', port && text.includes(`localhost:${port}`) && !/localhost:(?!8787)\d+/.test(text) && readmeText.includes(`localhost:${port}`) && !/localhost:(?!8787)\d+/.test(readmeText), port);
 ok('B10 the Claude containment flags are the descriptor\'s', text.includes(`\`${HARNESSES.claude.containment.join(' ')}\``), HARNESSES.claude.containment.join(' '));
 ok('B10 the Grok read tool is the descriptor\'s', text.includes(`\`${HARNESSES.grok.containment.slice(0, 2).join(' ')}\``));
 const builtins = src('lib/roots.js').match(/BUILTIN_NAMES = (\[.*\]);/)?.[1];
@@ -206,7 +224,7 @@ ok('B10 the files an edit folder exposes are the ones the edit confirm names', g
 const maxSessions = src('public/app.js').match(/const MAX_SESSIONS = (\d+);/)?.[1];
 ok('B10 the session limit is the page\'s', text.includes(`Up to **${maxSessions}**`), maxSessions);
 ok('B10 the Assist picker is said to live in the registry', /`assist\.claude` and `assist\.grok` in\s+`models\.default\.json`/.test(text) && /"assist"/.test(src('models.default.json')));
-ok('B10 the Node minimum is package.json\'s and the launcher\'s', JSON.parse(src('package.json')).engines.node === '>=20' && /Node\.js 20 or newer/.test(text) && /"\$major" -lt 20/.test(src('bin/acs')));
+ok('B10 the Node minimum is package.json\'s and the launcher\'s (guide and README)', JSON.parse(src('package.json')).engines.node === '>=20' && /Node\.js 20 or newer/.test(text) && /Node\.js 20 or newer/.test(readmeText) && /"\$major" -lt 20/.test(src('bin/acs')));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
