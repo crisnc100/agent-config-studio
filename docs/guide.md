@@ -163,8 +163,9 @@ What it writes:
 - **Your CLIs' own homes** (`~/.claude`, `~/.codex`, `~/.agents`, `~/.grok`, `~/.cursor`,
   `~/.gemini`, `~/.config/worktree`): editable regardless of your folder choices. Sign-in
   files stay closed. Other Google tools keep tokens and settings in `~/.gemini` too, so
-  there ACS opens only `GEMINI.md`, `config/skills.json` and skills under `config/skills/`.
-  This keeps `config/rules/`, `config/hooks.json`, `config/config.json`, `settings.json`
+  there ACS opens only `GEMINI.md`, `AGENTS.md`, `config/skills.json`, skills under
+  `config/skills/` and `config/hooks.json`.
+  This keeps `config/rules/`, `config/config.json`, `settings.json`
   and `antigravity-cli/` closed.
 - **Inside project folders you marked edit:** the instruction files
   (`CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.worktrees.conf`). Setting a project
@@ -1024,8 +1025,8 @@ skill.
 ### Model guide
 
 The Models panel's **Model guide** section puts one generated block into the
-global instruction file of each CLI it lists: `~/.claude/CLAUDE.md`,
-`~/.codex/AGENTS.md` and `~/.grok/AGENTS.md`, plus any CLI you add (below).
+global instruction file of each CLI it lists, including `~/.claude/CLAUDE.md`,
+`~/.codex/AGENTS.md`, `~/.grok/AGENTS.md` and `~/.gemini/GEMINI.md`, plus any CLI you add (below).
 Cursor has a row too, but its guide is Claude's block (below). Every agent
 reads that file at the start of every session, so **the block's contents become instructions for every agent
 session** — the roles (which family does which job, at what effort, with its
@@ -1056,8 +1057,8 @@ never model ids, and points at `model-id` for the current id.
   with its guide block cut, one freshly rendered guide block, then a short note
   for that CLI. If `~/.claude/CLAUDE.md` does not exist, the proposal says the
   agreement was left out. Accept writes exactly the bytes shown. The file is a
-  one-time copy: only its guide block stays managed, and the rest of the
-  agreement is not kept in step with `CLAUDE.md`. Adding the first subscription
+  one-time copy, and the guide block stays managed. Antigravity's template
+  contains the guide and a harness note. Adding the first subscription
   for a CLI whose file is missing offers the same button on the Usage page,
   which opens Models with that proposal ready to review.
 - **Cursor** reads no block of its own. Its row shows Claude's guide status,
@@ -1081,6 +1082,21 @@ never model ids, and points at `model-id` for the current id.
   fails these checks when read is ignored, with the reason shown in the
   section; a file that cannot be read or is not valid blocks adding and
   removing until it is fixed.
+
+### Agreement
+
+In **Models → Model guide**, the **Agreement** controls on the Codex and
+Antigravity rows manage a copy of `~/.claude/CLAUDE.md`. ACS puts it in an
+`acs:agreement` block in `~/.codex/AGENTS.md` or `~/.gemini/AGENTS.md`. A fixed
+lead-in explains how to interpret Claude-only tool names. ACS cuts the model
+guide and pack blocks from the copy and preserves the rest of the source text.
+Grok and Cursor read Claude's file directly.
+
+Each Add, Update or Remove shows the whole file before and after. The proposal
+warns if accepting will replace edits inside the block. ACS refuses to copy a
+source with broken managed blocks or stray ACS marker text. Antigravity's
+24,000-byte limit applies to each of its two files. An oversized agreement
+proposal shows the resulting file size, the limit and its largest sections.
 
 ## Review gate settings
 
