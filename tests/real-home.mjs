@@ -118,6 +118,7 @@ const EXACT = [
   path.join(HOME, '.codex', 'AGENTS.md'),
   path.join(HOME, '.grok', 'AGENTS.md'),
   path.join(HOME, '.gemini', 'GEMINI.md'),
+  path.join(HOME, '.gemini', 'AGENTS.md'),
   // The one human-owned file ACS appends to (lib/usage/shell.js install/uninstall).
   path.join(HOME, '.zshenv'),
   // The other: `acs install-worktree` appends its source stanza here. Read
@@ -419,7 +420,7 @@ const CONTENT_LABEL = (n) => `${n} entries (files by sha256, directories by pres
   'tree and the loose files atop every project folder, every ~/.claude/projects slug directory and its memory/ tree, every CLAUDE.md / AGENTS.md / ' +
   `.cursor rule, .mcp.json and .worktrees.conf (links followed) under ${PROJECT_ROOTS.map(tilde).join(', ')}, ` +
   'plus the files ACS edits (~/.claude settings, CLAUDE.md, *-config.json; ~/.codex ' +
-  'config.toml, AGENTS.md; ~/.grok AGENTS.md; ~/.gemini GEMINI.md; ~/.zshenv; ~/.zshrc, through a link) and the CLI catalogs, are byte-identical (sha256)';
+  'config.toml, AGENTS.md; ~/.grok AGENTS.md; ~/.gemini GEMINI.md and AGENTS.md; ~/.zshenv; ~/.zshrc, through a link) and the CLI catalogs, are byte-identical (sha256)';
 const NAMES_LABEL = `~/.claude, ~/.codex, ~/.grok, ~/.gemini, and ~/.codex-seats, ${PROJECT_ROOTS.map(tilde).join(', ')} two levels deep: ` +
   'entry names unchanged (contents not compared)';
 
