@@ -89,6 +89,22 @@ cannot read, and a node that cannot start, are denied. `acs packs status`
 reports the Cursor entry as active or missing (an entry without `--cursor` counts as missing); `acs packs update
 review-gate --replace` rewrites it in place; uninstall removes only the entry the guard wrote.
 
+The agent guard part also installs into Antigravity (`agy`), which runs a hook before each shell command. agy counts as
+here when `~/.gemini` exists or `agy` is on PATH. Install adds one top-level key, `"acs-review-gate"`, to
+`~/.gemini/config/hooks.json`: `{"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"<launcher>
+--agy","timeout":30}]}]}`. Every other key (cmux's, Orca's, anything else) keeps its value, and a file that is not a JSON
+object, or whose `acs-review-gate` value is not an object, is refused before anything is written. agy's hooks answer on
+stdout, and agy runs the command when a hook exits 0 with nothing there, so the guard always prints one object:
+`{"decision":"allow"}` for a command it allows or another tool, `{"decision":"deny","reason":"review gate: …"}` for a
+blocked command, a `run_command` without a `CommandLine` string, or input it cannot read. `acs packs status` reports
+the key as active only when it holds exactly that entry; `acs packs update review-gate --replace` rewrites an edited or
+stale one; uninstall removes only that key. The standalone installer takes `--gemini-hooks <file>` and `--no-gemini`,
+and `acs packs` selects agy with `ACS_PACKS_AGY_GUARD` (1 or 0). An `ask-model --build` on agy refuses to start unless
+the key is active in `~/.gemini/config/hooks.json`, and a step the guard denies, or a pre-tool hook that fails, is listed
+in the build's `denied` and fails the build. Read-only agy calls run with a settings folder of their own and load no
+hooks. T3 Code starts agy with its own settings folder and does not link `config/hooks.json` into it, so an agy
+session inside T3 Code is not guarded.
+
 The review gate's shared state lives under `~/.agent-config-studio/`:
 
 - `review-gate/config.json` — your review settings for every project (copy `review-config.example.json`). The
