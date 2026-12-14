@@ -700,3 +700,33 @@ test('the Claude, Codex and Cursor answers are unchanged beside the agy branch',
   assert.equal(otherTool.status, 0, otherTool.out)
   assert.equal(otherTool.stdout + otherTool.stderr, '', otherTool.out)
 })
+test('without node the launcher denies every agy call in agy\'s format, and leaves the other answers as they were', () => {
+  const path = join(ROOT, 'no-node-agy'); mkdirSync(path, { recursive: true })
+  for (const name of ['cat', 'grep']) if (!existsSync(join(path, name))) symlinkSync(name === 'cat' ? '/bin/cat' : '/usr/bin/grep', join(path, name))
+  const noNode = (input, ...args) => run('/bin/sh', [launcher, ...args], { env: env({ PATH: path }), input })
+  const deny = { decision: 'deny', reason: 'review gate: node could not start' }
+  const agyPayload = (command) => JSON.stringify({ hookEventName: 'PreToolUse', toolCall: { name: 'run_command', args: { CommandLine: command } } })
+  for (const command of ['ls', 'git status', 'git push --no-verify origin main']) {
+    for (const [label, input, args] of [
+      ['--agy', agyPayload(command), ['--agy']],
+      ['the agy payload without the flag', agyPayload(command), []],
+      ['spaced and split over lines', `{ "hookEventName" :\n "PreToolUse", "toolCall": { "name": "run_command", "args": { "CommandLine": ${JSON.stringify(command)} } } }`, []],
+    ]) {
+      const r = noNode(input, ...args)
+      assert.equal(r.status, 0, `${label} ${command}: ${r.out}`)
+      assert.equal(r.stderr, '', `${label} ${command}`)
+      assert.equal(r.stdout.trimEnd().split('\n').length, 1, `${label} ${command}`)
+      assert.deepEqual(JSON.parse(r.stdout), deny, `${label} ${command}`)
+    }
+  }
+  for (const input of ['', '{', 'null']) assert.deepEqual(JSON.parse(noNode(input, '--agy').stdout), deny, JSON.stringify(input))
+  const cursor = noNode(JSON.stringify({ hook_event_name: 'beforeShellExecution', command: 'ls' }))
+  assert.equal(cursor.status, 0, cursor.out)
+  assert.equal(cursor.stdout, '{"permission":"deny","user_message":"review gate: node could not start","agent_message":"review gate: node could not start"}\n')
+  const claude = noNode(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'ls' } }))
+  assert.equal(claude.status, 0, claude.out); assert.equal(claude.stdout, '')
+  assert.equal(claude.stderr, 'review gate: warning: node could not start; command was not checked\n')
+  const bypass = noNode(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push --no-verify' } }))
+  assert.equal(bypass.status, 2, bypass.out); assert.equal(bypass.stdout, '')
+  assert.equal(bypass.stderr, 'review gate: agents may not bypass review hooks; node could not start\n')
+})

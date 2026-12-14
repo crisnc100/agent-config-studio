@@ -18,7 +18,13 @@ deny_cursor() {
   printf '%s\n' '{"permission":"deny","user_message":"review gate: node could not start","agent_message":"review gate: node could not start"}'
   exit 0
 }
+# agy runs the command when a hook exits 0 with nothing on stdout, so it too gets an explicit denial.
+deny_agy() {
+  printf '%s\n' '{"decision":"deny","reason":"review gate: node could not start"}'
+  exit 0
+}
 [ "${1-}" = --cursor ] && deny_cursor
+[ "${1-}" = --agy ] && deny_agy
 input=$(cat)
 # An entry installed without --cursor still gets a Cursor answer: deny any payload whose hook_event_name is beforeShellExecution.
 event=$input
@@ -34,6 +40,23 @@ while :; do
       event=${event#"${event%%[![:space:]]*}"}
       case $event in
         '"beforeShellExecution"'*) deny_cursor ;;
+      esac ;;
+  esac
+done
+# The same for an entry installed without --agy: deny any payload whose hookEventName is PreToolUse.
+event=$input
+while :; do
+  case $event in
+    *'"hookEventName"'*) event=${event#*'"hookEventName"'} ;;
+    *) break ;;
+  esac
+  event=${event#"${event%%[![:space:]]*}"}
+  case $event in
+    :*)
+      event=${event#:}
+      event=${event#"${event%%[![:space:]]*}"}
+      case $event in
+        '"PreToolUse"'*) deny_agy ;;
       esac ;;
   esac
 done
