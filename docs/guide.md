@@ -1027,9 +1027,9 @@ skill.
 The Models panel's **Model guide** section puts one generated block into the
 global instruction file of each CLI it lists, including `~/.claude/CLAUDE.md`,
 `~/.codex/AGENTS.md`, `~/.grok/AGENTS.md` and `~/.gemini/GEMINI.md`, plus any CLI you add (below).
-Cursor has a row too, but its guide is Claude's block (below). Every agent
-reads that file at the start of every session, so **the block's contents become instructions for every agent
-session** — the roles (which family does which job, at what effort, with its
+Cursor has a row too. Its guide comes from Claude's block through the Cursor
+pack's session-start hook. When an agent loads the block, it gets the roles
+(which family does which job, at what effort, with its
 fallbacks and second opinion) and how to brief each family. It names families,
 never model ids, and points at `model-id` for the current id.
 
@@ -1038,7 +1038,9 @@ never model ids, and points at `model-id` for the current id.
   is kept byte for byte, line endings included. Edits made inside the block are
   replaced the next time you update it, and the panel warns before that.
 - Adding it is a choice per file. **Add**, **Update** and **Remove** each show
-  the whole file before and after, and nothing is written until you accept.
+  a before-and-after diff with up to three unchanged lines of context on each
+  side of a change. The diff collapses the remaining unchanged lines. ACS writes
+  when you accept.
   Accept is refused if the file changed since the diff was made. Every write is
   versioned in history.
 - When roles or flavor change, a banner at the top of Models says how many
@@ -1090,9 +1092,12 @@ Antigravity rows manage a copy of `~/.claude/CLAUDE.md`. ACS puts it in an
 `acs:agreement` block in `~/.codex/AGENTS.md` or `~/.gemini/AGENTS.md`. A fixed
 lead-in explains how to interpret Claude-only tool names. ACS cuts the model
 guide and pack blocks from the copy and preserves the rest of the source text.
-Grok and Cursor read Claude's file directly.
+Grok reads Claude's file directly. Cursor gets the agreement through the Cursor
+pack's session-start hook when the pack is installed and that hook is enabled.
 
-Each Add, Update or Remove shows the whole file before and after. The proposal
+Each Add, Update or Remove shows a before-and-after diff with up to three
+unchanged lines of context on each side of a change. The diff collapses the
+remaining unchanged lines. The proposal
 warns if accepting will replace edits inside the block. ACS refuses to copy a
 source with broken managed blocks or stray ACS marker text. Antigravity's
 24,000-byte limit applies to each of its two files. An oversized agreement
