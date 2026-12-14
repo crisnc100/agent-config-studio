@@ -24,14 +24,16 @@
 - **Synced model families**: families from each subscription's model catalog
   are added automatically, and tracked families you have not used move to
   newer models. Pinned, shipped and in-use families stay as they are. The
-  Models page can pin, unpin and remove synced families, and effort choices
-  come from the catalog.
-- **Picking a builder per task**: `model-id --pick builder` follows the
-  strategy set on the builder role: first available, random, or a task-fit
-  choice. If you set a usage reserve, it skips builders below that reserve,
-  and refreshes a stale usage snapshot first. If the refresh fails, it still
-  picks a builder but cannot enforce the reserve. Builders you exclude are
-  saved in ACS.
+  Models page can pin and unpin synced families, and effort choices come from
+  the catalog. A synced family can be removed once its model list stops
+  offering it and no role, effort setting or pause names it.
+- **Picking a builder per task**: `model-id --pick builder --json` follows
+  the strategy set on the builder role: first available, random, or a
+  task-fit choice that reads a summary given with `--task-file <path>`. If you
+  set a usage reserve, it skips builders below that reserve, and refreshes a
+  stale usage snapshot first. If the refresh fails, it still picks a builder
+  but cannot enforce the reserve. Builders you exclude in ACS stay excluded;
+  `--exclude <family>` applies to that pick only.
 - **One command starts a non-Claude builder**: `ask-model --build` runs Sol
   (Codex) or Neon (agy). Sol runs in Codex's workspace-write sandbox and can
   continue a thread with `--resume`. Neon takes per-task command grants with
@@ -41,8 +43,8 @@
 - **Orca pack**: conventions for sessions, builders, moves and setup in Orca.
 - **Cursor pack**: Cursor sessions start with your live working agreement,
   and completed agent turns are counted on the Usage page. Cursor shell
-  commands go through the review gate's agent guard when that pack is
-  installed.
+  commands go through the guard when you install the review-gate pack's
+  optional Agent guard part, which is off by default.
 - **Add a CLI**: the Models page has one CLI list that includes Cursor, with
   Create from template and Add a CLI.
 - **Share the Claude agreement**: Models offers Add, Update and Remove for a
@@ -51,19 +53,23 @@
   change needs your acceptance.
 - **Review lanes**: reviews are sized to the change: docs, ordinary code, or
   risky paths. A review has one fix round, one fix check and one close at the
-  tip. Every close runs targeted tests; a HIGH close also records whether CI
-  runs the full suite, and does not run it itself. Each fixed finding carries
+  tip. A close normally runs targeted tests; `--no-tests` needs a written
+  reason and raises the merge tier to HIGH. A HIGH close also records whether
+  CI runs the full suite, and does not run it itself. Each fixed finding carries
   a clear label. The builder updates affected docs and comments before
   review, and an optional context pass can run first.
 - **Pull request checks**: the PR description is checked for the reviewer
   lines, deferred findings with their scores, unmet criteria and changed
   existing tests.
 - **Review coverage**: the review records exactly what each reviewer was
-  shown. A push is covered only by what was shown, so a close can be partial
-  and unseen files need another review slice. A fix to a blocking or
+  shown. Review credit follows the exact file states shown, so a close can be
+  partial and reviewable files nobody saw need another review slice. Files
+  that cannot be read, and exemptions you declare, are handled separately;
+  an unreadable file raises the merge tier to HIGH. A fix to a blocking or
   protected finding needs a fix check that read the changed files. `--manifest`
-  and `--open-findings` show the record. Each build also records its builder
-  through `ask-model --build`, or with `--record-build` for native subagents.
+  and `--open-findings` show the record. `ask-model --build` tries to
+  record each build's builder and warns if it cannot write the log; native
+  subagents need an explicit `--record-build`.
 - **Protected findings**: reviews assume a single-operator threat model.
   A protected finding is rated by likelihood alone: 1 is LOW, 2 is MEDIUM and
   3 or more is HIGH. A filed protected finding still raises the merge tier.
@@ -81,9 +87,10 @@
   clean up the test processes they started. The review fix check reads the
   files a finding cites first, and Claude reviewer prompts go over stdin so
   large reviews do not hit the argument-size limit.
-- Docs-only and comment-only follow-ups to a complete close skip re-review.
-  They cover documentation files and JavaScript or TypeScript comment edits,
-  are listed as unreviewed, and raise the merge tier to HIGH. Override a push
+- Small follow-ups to a complete close can skip re-review: edits to existing
+  documentation files and to JavaScript or TypeScript comments. File mode
+  changes, agent instructions, risky paths and protected text do not qualify.
+  Skipped files are listed as unreviewed and raise the merge tier to HIGH. Override a push
   only after you say "skip review".
 - The context-pass writer can run from Claude Code, Cursor or Codex when its
   family is a Claude or GPT model, and leaves the effort flag out when its
