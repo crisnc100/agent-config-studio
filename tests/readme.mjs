@@ -3,10 +3,11 @@
  *
  *   - its install and sign-in commands are commands.md's, character for
  *     character;
- *   - every command in a fenced block outside Get started exists (each `acs`
- *     subcommand is in `acs help`, each `model-id` flag in its usage line,
- *     each worktree command is defined by wt.zsh); Get started's own blocks
- *     are run by tests/stranger.mjs;
+ *   - every command in a fenced block in README.md or in docs/guide.md outside
+ *     Get started exists (each `acs` subcommand is in `acs help`, each
+ *     `model-id` flag in its usage line, each worktree command is defined by
+ *     wt.zsh) or is run by tests/stranger.mjs; Get started's own blocks are
+ *     run by tests/stranger.mjs;
  *   - it makes no absolute privacy claim the code cannot keep, and it names
  *     each outbound call and credential read the code makes;
  *   - its concrete facts — port, containment flags, the CLIs' homes, the files
@@ -70,23 +71,36 @@ function agentProblem(words) {
   if (words[1] && !words[1].startsWith('-') && !new RegExp(`\\b${words[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(agentHelp.stdout)) return true;
   return words.some(w => /^--/.test(w) && w !== '--help' && !agentHelp.stdout.includes(w));
 }
-const outside = blocks(text.replace(started, ''));
-const unknown = [];
-for (const { lines } of outside) {
-  for (const line of lines) {
-    const words = line.trim().split(/\s+/);
-    if (words[0] === 'acs' || words[0] === './bin/acs') {
-      if (words[1] && !words[1].startsWith('-') && !subs.has(words[1])) unknown.push(line);
-    } else if (words[0] === 'acs-agent') {
-      if (agentProblem(words)) unknown.push(line);
-    } else if (words[0] === 'model-id') {
-      if (unknownModelFlag(words)) unknown.push(line);
-    } else if (!wtFns.has(words[0])) {
-      unknown.push(line);
+const executed = new Set(getStartedCommands());
+function unknownFenced(fencedBlocks, skip = null) {
+  const bad = [];
+  for (const { lines } of fencedBlocks) {
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (skip && skip.has(trimmed)) continue;
+      const words = trimmed.split(/\s+/);
+      if (words[0] === 'acs' || words[0] === './bin/acs') {
+        if (words[1] && !words[1].startsWith('-') && !subs.has(words[1])) bad.push(line);
+      } else if (words[0] === 'acs-agent') {
+        if (agentProblem(words)) bad.push(line);
+      } else if (words[0] === 'model-id') {
+        if (unknownModelFlag(words)) bad.push(line);
+      } else if (!wtFns.has(words[0])) {
+        bad.push(line);
+      }
     }
   }
+  return bad;
 }
-ok('1 every fenced command outside Get started exists (acs help, model-id usage, wt.zsh)', unknown.length === 0 && outside.length > 0, unknown.join(' | '));
+const outside = blocks(text.replace(started, ''));
+const unknown = unknownFenced(outside);
+ok('1 every fenced command in the guide outside Get started exists (acs help, model-id usage, wt.zsh)', unknown.length === 0 && outside.length > 0, unknown.join(' | '));
+const readmeBlocks = blocks(readmeText);
+const readmeExecuted = new Set(readmeStart.map((line) => line.trim()).filter((line) => executed.has(line)));
+const readmeUnknown = unknownFenced(readmeBlocks, readmeExecuted);
+ok('1 every fenced command in README.md exists or is run by the stranger test', readmeUnknown.length === 0 && readmeBlocks.length > 0, readmeUnknown.join(' | '));
+ok('1 the README fenced-command audit catches a planted bad block anywhere in README.md',
+   unknownFenced(blocks(`${readmeText}\n\`\`\`sh\nacs surely-invalid\n\`\`\`\n`), readmeExecuted).includes('acs surely-invalid'));
 ok('…and acs help lists what the README relies on', ['stop', 'install', 'uninstall', 'update', 'roots', 'usage', 'install-model-id', 'install-worktree', 'help'].every((s) => subs.has(s)), [...subs].join(','));
 // Inline commands in prose (criterion 1, grade C1): every code span that
 // starts with a command is run by tests/stranger.mjs (Get started's lines) or
@@ -106,7 +120,6 @@ const usageOf = {
   roots: src('bin/roots.mjs'), usage: src('bin/usage.mjs'), 'install-worktree': src('bin/install-worktree.mjs'),
   install: src('bin/acs-link.mjs'), uninstall: src('bin/acs-link.mjs'), packs: src('bin/packs.mjs'),
 };
-const executed = new Set(getStartedCommands());
 const knownVendor = new Map([
   ...Object.values(table).map((e) => [e.command, 'commands.md']),
   ['claude', 'the CLI itself'], ['grok', 'the CLI itself'], ['gh', 'the CLI itself'],

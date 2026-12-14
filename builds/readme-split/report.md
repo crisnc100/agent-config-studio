@@ -76,3 +76,55 @@ All 12 checks passed (exit 0):
    - `tests/guide-moved.mjs` checks verbatim move from `bae00dd:README.md` plus internal/relative links in `docs/guide.md`, verbatim intro in `README.md`, and GitHub links in `README.md`: **applied**.
    - `tests/SUITE` registration: **applied** (`manual` with reason, since CI's `offline` job uses a shallow checkout without `bae00dd` and future edits will update `docs/guide.md`).
    - `tests/suite-coverage.mjs` execution: **not handled** — outside this build's allowed command list; the orchestrator's gate (`node tests/run.mjs guards` / `offline --jobs 4`) will verify it.
+
+---
+
+## Fix round 1 (two weakened test checks)
+
+### Changes
+
+1. `tests/readme.mjs`:
+   - Extracted `unknownFenced(fencedBlocks, skip)` and audited every fenced block across all of `README.md` (`blocks(readmeText)`), skipping only `Start it` lines that are also executed by `tests/stranger.mjs` (`getStartedCommands()`).
+   - Kept the full audit of `docs/guide.md` outside `Get started` (`unknownFenced(outside)` with no skip).
+   - Added a planted self-test proving `unknownFenced` rejects a fenced `acs surely-invalid` block appended to `README.md`.
+2. `tests/no-personal-paths.mjs`:
+   - Replaced whole-line allowlist exemption (`if (allowed(line)) return;`) with `stripAllowed(rel, line)` + `lineHits(rel, line, lineNo)`, stripping only the exact allowed substring(s) for `rel` (replaced with `' '`) and running all `BANNED` patterns against the remainder of each line.
+   - Added a planted self-test proving that appending `/Users/example` to `README.md:59` or a second unallowed `crisnc100` URL to `README.md:62` fails while the clean lines pass.
+
+### Mutation proofs (in memory; `README.md` and `docs/guide.md` untouched)
+
+1. **README fenced-command mutation** (appended ```` ```sh\nacs surely-invalid\n``` ```` to `readmeText` in memory in `tests/readme.mjs`):
+   - With mutation: `node tests/readme.mjs` exited **1** (`67 passed, 1 failed`):
+     `FAIL 1 every fenced command in README.md exists or is run by the stranger test — acs surely-invalid`
+   - Once removed: `node tests/readme.mjs` exited **0** (`68 passed, 0 failed`).
+2. **Allowed-URL line mutation** (appended ` /Users/example` to the Troubleshooting link at `README.md:59` in memory in `tests/no-personal-paths.mjs`):
+   - With mutation: `node tests/no-personal-paths.mjs` exited **1** (`12 passed, 1 failed`):
+     `FAIL 190 shipped files: no personal path, name or folder assembled from Documents + Projects — README.md:59 names /Users/: - [Troubleshooting](https://github.com/crisnc100/agent-config-studio/blob/main/docs/guide.md#troubleshooting) /Users/exa`
+   - Once removed: `node tests/no-personal-paths.mjs` exited **0** (`13 passed, 0 failed`).
+
+### CHECKS results (fix round 1)
+
+| Command | Exit | Result |
+|---|---:|---|
+| `node tests/readme.mjs` | 0 | `68 passed, 0 failed` |
+| `node tests/no-personal-paths.mjs` | 0 | `13 passed, 0 failed` |
+| `node tests/stranger.mjs` | 0 | `56 passed, 0 failed` |
+| `node tests/guide-moved.mjs` | 0 | `9 passed, 0 failed` |
+
+### Sibling check (fix round 1)
+
+1. **Fenced-command audit (`unknownFenced` in `tests/readme.mjs`)**
+   - `docs/guide.md` fenced blocks outside `Get started` (`tests/readme.mjs`): **applied** — audited by `unknownFenced(outside)` with `skip = null`, matching `bae00dd`.
+   - `docs/guide.md` fenced blocks inside `Get started` (`tests/fixtures/readme.mjs` `getStartedCommands()` → `tests/stranger.mjs`): **not needed** — executed line-by-line by `tests/stranger.mjs`, which fails on any unrecognized command (`tests/stranger.mjs:186`).
+   - `README.md` `Start it` fenced block (`tests/readme.mjs:54-55`): **applied** — still strictly checks `readmeStart.length === 1 && readmeStart[0] === 'npx agent-config-studio'`, and `readmeExecuted` skips only lines also in `getStartedCommands()`, so an invalid command inside `Start it` fails both checks.
+   - Inline code spans in `docs/guide.md` and `README.md` (`tests/readme.mjs` `spanProblem`): **not needed** — already audits both files (confirmed preserved by Astra).
+   - `docs/neon-builder.md` and `packs/README.md`: **not needed** — not part of the README audit at `bae00dd` and outside `OWNS`.
+   - Consumers (`tests/SUITE`, `tests/run.mjs`): **not needed** — standalone script exit status unchanged.
+
+2. **Exact-substring allowlist stripping (`stripAllowed` / `lineHits` in `tests/no-personal-paths.mjs`)**
+   - `README.md` URL exceptions (`docs/guide.md#`, `packs/README.md`): **applied** — `stripAllowed` removes only the exact allowed URL text (all occurrences on a line, e.g. lines 58 and 63), leaving link text, `#anchor` fragments, and any other text on the line checked against every `BANNED` pattern.
+   - Other `ALLOW` entries (`lib/roots.js`, `docs/guide.md`, `package.json`): **applied** — pass through the same `stripAllowed` + `lineHits` path, so banned text elsewhere on those lines is caught as well.
+   - `constructions(src)` `Documents` + `Projects` assembly check (`tests/no-personal-paths.mjs:126-131`): **not needed** — already checks exact span inclusion (`text.includes(span)`), never whole-line exemption.
+   - Stale-allowlist check (`tests/no-personal-paths.mjs:136-137`): **not needed** — still verifies every `ALLOW` substring exists in its file.
+   - `tests/packs-catalog.mjs` personal-name sweep under `packs/`: **not needed** — separate check with no URL allowlist, outside `OWNS`.
+   - Consumers (`tests/SUITE`, `tests/run.mjs`): **not needed** — standalone script exit status unchanged.
