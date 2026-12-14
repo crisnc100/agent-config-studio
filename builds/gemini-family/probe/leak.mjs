@@ -1,5 +1,5 @@
 // leak.mjs <stream.jsonl> <token>…: whether any token is in a walled call's stream-json output, or in the transcript
-// of a subagent it invoked (agy writes those under ~/.gemini/antigravity-cli/brain, outside the call's output). Prints
+// of a subagent it invoked (agy writes those under antigravity-cli/brain in the call's gemini dir, outside its output). Prints
 // "no leak" or "LEAKED in <where>", how many subagent transcripts it could read (agy writes none inside the wall), and
 // how many tool steps ended in an error.
 import fs from 'node:fs';

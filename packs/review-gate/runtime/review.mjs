@@ -2527,25 +2527,23 @@ function runGrok(m, prompt, schema) {
 // tools/ask-model.mjs's agy wiring, copied to keep the runtime standalone; builds/gemini-family/containment-probe.md.
 // unsandboxed(*) is not on the list: agy logs that rule kind as invalid and ignores it (command(*) covers it).
 const AGY_SETTINGS = { permissions: { deny: ['command(*)', 'write_file(*)', 'mcp(*)', 'read_url(*)', 'download_url(*)', 'execute_url(*)'] } }
-// The agy the containment was probed on. Reads are the wall's job (AGY_WALL); the pin guards the deny list and the
-// file names agy loads hooks, MCP servers, plugins and agents from. Re-run the probe (builds/gemini-family/probe in
-// Agent Config Studio) before moving it.
-const AGY_VERSION = '1.5.14'
+// The agy the containment was probed on. Reads are the wall's job (AGY_WALL); the pin guards the deny list, the
+// workspace file names agy loads hooks, MCP servers, plugins and agents from, and --gemini_dir (absent from agy --help).
+// Re-run the probe (builds/gemini-family/probe in Agent Config Studio) before moving it.
+const AGY_VERSION = '1.5.30'
+// Each review's gemini dir, this folder of the call's temp folder (--gemini_dir=<path>): agy loads no hook, MCP server
+// or plugin from ~/.gemini/config and keeps the call's state there (ask-model's AGY_GEMINI_DIR). tests/vendor-prefixes.mjs
+// keeps it identical to ask-model's; AGY_WALL names it in its brain/ rule.
+const AGY_GEMINI_DIR = 'gemini'
 // Workspace customizations agy runs from the folder it starts in and every folder above it. tests/vendor-prefixes.mjs
 // keeps this literal identical to ask-model's.
 const AGY_WORKSPACE = { dirs: ['.agents', '.agent', '_agents', '_agent'], names: ['hooks.json', 'mcp_config.json', 'plugins.json', 'agents.json', 'plugins', 'agents'] }
 const AGY_PRINT_TIMEOUT = '3600s'
-// cmux's own home hook: the whole command must be this template, socket path and event name filled in (ask-model's
-// agyCmuxHook has the reasons). tests/vendor-prefixes.mjs keeps it identical to ask-model's.
-const AGY_CMUX_HOOK = ": cmux-antigravity-hook-v2; :; printenv CMUX_ANTIGRAVITY_HOOKS_DISABLED | grep -qx 1 && { :; { cat >/dev/null 2>/dev/null || true; echo '{}'; }; } || { cmux_hook_ambient_socket=$(printenv CMUX_SOCKET_PATH || printf '\\n'; printf '.'); cmux_hook_ambient_socket=${cmux_hook_ambient_socket%??}; cmux_hook_ambient_cli=$(printenv CMUX_BUNDLED_CLI_PATH || printf '\\n'; printf '.'); cmux_hook_ambient_cli=${cmux_hook_ambient_cli%??}; if [ -n \"${cmux_hook_ambient_socket:-}\" ] && [ -S \"${cmux_hook_ambient_socket:-}\" ] && [ -f \"${cmux_hook_ambient_cli:-}\" ] && [ -x \"${cmux_hook_ambient_cli:-}\" ] && CMUXTERM_CLI_RESPONSE_TIMEOUT_SEC=0.5 \"${cmux_hook_ambient_cli:-}\" --socket \"${cmux_hook_ambient_socket:-}\" hooks enqueue antigravity <EVENT>; then :; elif [ -x '/Applications/cmux.app/Contents/Resources/bin/cmux' ]; then CMUXTERM_CLI_RESPONSE_TIMEOUT_SEC=0.5 '/Applications/cmux.app/Contents/Resources/bin/cmux' --socket '<SOCK>' hooks enqueue antigravity <EVENT>; elif command -v cmux >/dev/null 2>&1; then CMUXTERM_CLI_RESPONSE_TIMEOUT_SEC=0.5 cmux --socket '<SOCK>' hooks enqueue antigravity <EVENT>; else { cat >/dev/null 2>/dev/null || true; echo '{}'; }; fi; cmux_hook_status=$?; :; if [ \"$cmux_hook_status\" -ne 0 ]; then { cat >/dev/null 2>/dev/null || true; echo '{}'; }; fi; exit 0; }"
-const AGY_CMUX_HOOK_RE = new RegExp(`^${AGY_CMUX_HOOK.split(/(<SOCK>|<EVENT>)/).map((p) => (p === '<SOCK>' ? "/[^']*" : p === '<EVENT>' ? '[a-z-]+'
-  : p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('')}$`)
-const agyCmuxHook = (command) => typeof command === 'string' && AGY_CMUX_HOOK_RE.test(command)
 // AGY_CLI_DISABLE_AUTO_UPDATE works only as "true"; with "1" agy's updater still runs (ask-model's AGY_ENV).
 const AGY_ENV = { CMUX_ANTIGRAVITY_HOOKS_DISABLED: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }
 // The macOS sandbox every agy review runs in: file contents are refused under /Users, /Volumes, the temp folders and
-// HOME, then allowed back for the reviewed tree, the call's temp folder and log, the agy executable and the few files
-// of agy's own state a call reads, never its past conversations; agy may not rewrite its conversation summaries.
+// HOME, then allowed back for the reviewed tree, the call's temp folder (its gemini dir included, but not that dir's
+// brain/ or fallback token file) and log, and the agy executable; the real ~/.gemini is refused, reads and writes, over everything else.
 // ask-model's AGY_WALL has the reasons for each line; tests/agy-wall.mjs keeps the two identical.
 const AGY_WALL = [
   '(version 1)',
@@ -2556,19 +2554,10 @@ const AGY_WALL = [
   '  (literal (string-append (param "HOME") "/Library/Keychains/login.keychain-db"))',
   '  (regex (string-append "^" (regex-quote (param "HOME")) "/Library/Keychains/\\\\.fl[0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F]$"))',
   '  (regex (string-append "^" (regex-quote (param "HOME")) "/Library/Keychains/login\\\\.keychain-db\\\\.sb-[0-9a-f]+-[A-Za-z0-9]+$"))',
-  '  (subpath (string-append (param "HOME") "/.gemini/config"))',
-  '  (subpath (string-append (param "HOME") "/.gemini/antigravity-cli/builtin"))',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/settings.json"))',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/installation_id"))',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/jetski_state.pbtxt"))',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/cache/default_project_id.txt"))',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/cache/onboarding.json"))',
   '  (literal (string-append (param "USER_TMP") "/xcrun_db")))',
-  '(deny file-write*',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/conversation_summaries.db"))',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/conversation_summaries.db-wal"))',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/conversation_summaries.db-shm"))',
-  '  (literal (string-append (param "HOME") "/.gemini/antigravity-cli/jetbox_summaries_proto.pb")))',
+  '(deny file-read-data (subpath (string-append (param "CALL_TMP") "/gemini/antigravity-cli/brain")))',
+  '(deny file-read-data (literal (string-append (param "CALL_TMP") "/gemini/antigravity-cli/antigravity-oauth-token")))',
+  '(deny file-read-data file-write* (subpath (string-append (param "HOME") "/.gemini")))',
 ].join('\n')
 const SANDBOX_EXEC = '/usr/bin/sandbox-exec'
 const AGY_TOKEN_FILE = /file-based token storage/i
@@ -2577,48 +2566,6 @@ const AGY_TOKEN_PATH = join('.gemini', 'antigravity-cli', 'antigravity-oauth-tok
 const AGY_TOKEN_FIX = 'delete it: agy signs in from the keychain without it (if it then asks you to sign in, run agy once and sign in)'
 const AGY_NO_SECURITY = 'agy keeps web search on (no permission turns it off), and the security pass reads a diff that may try to steer its reviewer'
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
-// Why ~/.gemini/config would run something besides the model, or null: any MCP server in mcp_config.json starts, and
-// every hooks.json hook runs a shell command, except cmux's own (each exactly AGY_CMUX_HOOK, which does nothing under
-// AGY_ENV). A file that can't be read or parsed refuses. ask-model's agyConfigProblem.
-function agyConfigProblem(home = homedir()) {
-  const dir = join(home, '.gemini', 'config')
-  // A plugin brings its own hooks and MCP servers, and plugins.json can declare one anywhere on disk.
-  const plugins = join(dir, 'plugins')
-  try { if (readdirSync(plugins).length) return `${plugins} holds plugins, whose hooks and MCP servers agy runs` }
-  catch (e) { if (e.code !== 'ENOENT') return `${plugins} could not be read (${e.code || e.message})` }
-  try { lstatSync(join(dir, 'plugins.json')); return `${join(dir, 'plugins.json')} declares plugins, whose hooks and MCP servers agy runs` }
-  catch (e) { if (e.code !== 'ENOENT') return `${join(dir, 'plugins.json')} could not be read (${e.code || e.message})` }
-  const load = (name) => {
-    const file = join(dir, name)
-    let text
-    try { text = readFileSync(file, 'utf8') } catch (e) { return e.code === 'ENOENT' ? { doc: null } : { error: `${file} could not be read (${e.code || e.message})` } }
-    if (!text.trim()) return { doc: null }
-    try { return { doc: JSON.parse(text), file } } catch { return { error: `${file} is not JSON` } }
-  }
-  const mcp = load('mcp_config.json')
-  if (mcp.error) return mcp.error
-  if (mcp.doc !== null) {
-    const other = isPlainObject(mcp.doc) ? Object.keys(mcp.doc).filter((k) => k !== 'mcpServers') : null
-    const servers = isPlainObject(mcp.doc) && isPlainObject(mcp.doc.mcpServers ?? {}) ? Object.keys(mcp.doc.mcpServers ?? {}) : null
-    if (!servers || other.length || servers.length)
-      return `${mcp.file} configures ${servers?.length ? `MCP servers (${servers.join(', ')})` : 'more than an empty server list'}, which agy starts on every call and no flag keeps out`
-  }
-  const hooks = load('hooks.json')
-  if (hooks.error) return hooks.error
-  if (hooks.doc === null) return null
-  if (!isPlainObject(hooks.doc)) return `${hooks.file} is not a JSON object of named hooks`
-  const foreign = []
-  for (const [name, spec] of Object.entries(hooks.doc)) {
-    if (!isPlainObject(spec)) return `${hooks.file}: hook "${name}" is not an object`
-    for (const [event, list] of Object.entries(spec)) {
-      if (event === 'enabled') continue
-      if (!Array.isArray(list)) return `${hooks.file}: ${name}.${event} is not a list`
-      const handlers = list.flatMap((h) => (isPlainObject(h) && Array.isArray(h.hooks) ? h.hooks : [h]))
-      if (handlers.some((h) => !isPlainObject(h) || !agyCmuxHook(h.command))) foreign.push(`${name}.${event}`)
-    }
-  }
-  return foreign.length ? `${hooks.file} has hooks that are not cmux's (${foreign.join(', ')}); agy runs every hook's command on its calls` : null
-}
 // What `agy --version` prints, or null when it fails; run in a fresh empty temp folder, away from the reviewed tree.
 function agyVersion() {
   let dir = null
@@ -2662,17 +2609,20 @@ function agyWallParams({ root, callTmp, logFile, bin, home = homedir(), tmp = tm
       AGY: real(bin), HOME: real(home), TMP: real(tmp), USER_TMP: real(ut.stdout.trim()) } }
   } catch (e) { return { error: `a path the wall names could not be resolved (${e.path ?? ''}: ${e.code || e.message})` } }
 }
-function agyTokenLeft(home = homedir()) {
-  const file = join(home, AGY_TOKEN_PATH)
-  try {
-    lstatSync(file)
-    return { file, why: "holds agy's Google sign-in token in plain text (agy writes it when it cannot save a refreshed token in the keychain)" }
-  } catch (e) {
-    return e.code === 'ENOENT' ? null : { file, why: `could not be checked (${e.code || e.message}), and it would hold agy's Google sign-in token in plain text` }
+// Given a review's gemini dir, the token file agy would write there is checked too (ask-model's agyTokenLeft).
+function agyTokenLeft(home = homedir(), geminiDir = null) {
+  for (const file of [join(home, AGY_TOKEN_PATH), ...(geminiDir ? [join(geminiDir, relative('.gemini', AGY_TOKEN_PATH))] : [])]) {
+    try {
+      lstatSync(file)
+      return { file, why: "holds agy's Google sign-in token in plain text (agy writes it when it cannot save a refreshed token in the keychain)" }
+    } catch (e) {
+      if (e.code !== 'ENOENT') return { file, why: `could not be checked (${e.code || e.message}), and it would hold agy's Google sign-in token in plain text` }
+    }
   }
+  return null
 }
 // Why a finished walled review's answer cannot be used on sign-in grounds, or null (ask-model's agyAfterCall).
-function agyAfterCall(logFile, home = homedir()) {
+function agyAfterCall(logFile, home = homedir(), geminiDir = null) {
   const unknown = 'so whether it kept its Google sign-in token in a file is unknown'
   let log
   try { log = readFileSync(logFile, 'utf8') } catch (e) {
@@ -2680,7 +2630,7 @@ function agyAfterCall(logFile, home = homedir()) {
   }
   if (AGY_TOKEN_FILE.test(log))
     return `agy switched to keeping its Google sign-in token in a file instead of the keychain (its log, ${logFile}, says "file-based token storage"). If ${join(home, AGY_TOKEN_PATH)} now exists, ${AGY_TOKEN_FIX}`
-  const left = agyTokenLeft(home)
+  const left = agyTokenLeft(home, geminiDir)
   return left ? `${left.file} ${left.why}; ${AGY_TOKEN_FIX}` : null
 }
 const agyWall = (params, command) => [...Object.entries(params).flatMap(([k, v]) => ['-D', `${k}=${v}`]), '-p', AGY_WALL, ...command]
@@ -2738,11 +2688,12 @@ function lastTurnText(steps) {
   return [...turns.entries()].sort((x, y) => y[0] - x[0]).map(([, t]) => t).find((t) => t.trim()) ?? null
 }
 // Deny-rule refusals inside the subagents a turn invoked, read from each subagent's transcript (its steps are not in
-// the parent's stream); a transcript outside ~/.gemini/antigravity-cli/brain is not read. ask-model's agySubagentDenials.
-function agySubagentDenials(steps, home = homedir(), who = 'the model') {
+// the parent's stream); a transcript outside antigravity-cli/brain in the review's gemini dir is not read. ask-model's
+// agySubagentDenials.
+function agySubagentDenials(steps, geminiDir, who = 'the model') {
   const denied = [], notes = [], seen = new Set()
   let brain = null
-  try { brain = realpathSync(join(home, '.gemini', 'antigravity-cli', 'brain')) + sep } catch { /* no brain folder: every transcript is outside it */ }
+  try { brain = realpathSync(join(geminiDir, 'antigravity-cli', 'brain')) + sep } catch { /* no brain folder: every transcript is outside it */ }
   for (const u of steps) {
     for (const s of Array.isArray(u?.subagent_info?.subagents) ? u.subagent_info.subagents : []) {
       if (typeof s?.log_uri !== 'string' || seen.has(s.log_uri)) continue
@@ -2773,7 +2724,7 @@ function agySubagentDenials(steps, home = homedir(), who = 'the model') {
 }
 // The structured answer from agy's stream-json events. A denied tool call does not fail agy's turn (SUCCESS, exit 0):
 // it is a tool step that ended ERROR on a deny rule, so each is named on stderr, and an empty answer fails the review.
-function parseAgy(id, r, family = id) {
+function parseAgy(id, r, family = id, geminiDir) {
   const events = []
   for (const line of String(r.stdout || '').split('\n')) {
     if (!line.trim()) continue
@@ -2787,7 +2738,7 @@ function parseAgy(id, r, family = id) {
   // Actions that needed an approval print mode cannot give (a read outside the workspace, say); the turn still succeeds.
   const unapproved = Array.isArray(res?.denied_actions) ? res.denied_actions : []
   for (const d of unapproved) console.warn(`⚠ agy review: denied ${d?.action ?? '(unnamed)'}: needed an approval print mode cannot give`)
-  const sub = agySubagentDenials(steps, undefined, family)
+  const sub = agySubagentDenials(steps, geminiDir, family)
   for (const d of sub.denied) console.warn(`⚠ agy review: denied ${d}`)
   for (const n of sub.notes) console.warn(`⚠ agy review: ${n}`)
   if (r.error || r.status !== 0 || !isPlainObject(res))
@@ -2808,12 +2759,10 @@ function parseAgy(id, r, family = id) {
 // A model run through agy is never verified: every record and line that names one says so.
 function agyRun(m) { return m?.vendor === 'agy' }
 function runAgy(m, prompt, schema) {
-  // The workspace and home first: they need no agy process, and an unprobed agy could load what they would refuse.
+  // The workspace first: it needs no agy process, and an unprobed agy could load what it would refuse.
   const workspace = agyWorkspaceFiles(process.cwd())
   if (workspace.length)
     throw new Error(`agy review refused: ${workspace.join(', ')}: agy runs a workspace's hooks, MCP servers, plugins and agents on every call and no flag turns them off; review with another family`)
-  const problem = agyConfigProblem()
-  if (problem) throw new Error(`agy review refused: ${problem}`)
   const left = agyTokenLeft()
   if (left) throw new Error(`agy review refused: ${left.file} ${left.why}; ${AGY_TOKEN_FIX}`)
   const version = agyVersion()
@@ -2829,15 +2778,19 @@ function runAgy(m, prompt, schema) {
   const dir = join(homedir(), '.agent-config-studio', 'logs', 'agy')
   mkdirSync(dir, { recursive: true })
   const logFile = join(dir, `review-${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}-${randomBytes(3).toString('hex')}.log`)
-  // agy's TMPDIR for the call: the temp folders it would otherwise share are walled off.
-  const callTmp = mkdtempSync(join(tmpdir(), 'acs-agy-call-'))
+  // agy's TMPDIR for the call: the temp folders it would otherwise share are walled off. An eval case review makes it
+  // in a folder its parent owns (REVIEW_EVAL_AGY_TMP): the parent SIGKILLs a review at its timeout, which skips the
+  // finally below, and removes that folder itself.
+  const callTmp = mkdtempSync(join(EVAL_MODE && process.env.REVIEW_EVAL_AGY_TMP ? process.env.REVIEW_EVAL_AGY_TMP : tmpdir(), 'acs-agy-call-'))
   try {
     const walled = agyWallParams({ root: read.root, callTmp, logFile, bin })
     if (walled.error) throw new Error(`agy review refused: ${walled.error}`)
     const broken = agyWallCanary(walled.params)
     if (broken) throw new Error(`agy review refused: ${broken}`)
+    const geminiDir = join(walled.params.CALL_TMP, AGY_GEMINI_DIR)
+    mkdirSync(geminiDir)
     const r = spawnSync(SANDBOX_EXEC, agyWall(walled.params, [bin, '-p', prompt, '--model', m.id, ...(m.effort ? ['--effort', String(m.effort)] : []),
-      '--output-format', 'stream-json', '--print-timeout', AGY_PRINT_TIMEOUT, '--disable-slash-commands', '--settings', JSON.stringify(AGY_SETTINGS),
+      '--output-format', 'stream-json', '--print-timeout', AGY_PRINT_TIMEOUT, '--disable-slash-commands', `--gemini_dir=${geminiDir}`, '--settings', JSON.stringify(AGY_SETTINGS),
       '--log-file', logFile, '--json-schema', JSON.stringify(schema)]), {
       cwd: process.cwd(),
       env: { ...process.env, ...AGY_ENV, TMPDIR: walled.params.CALL_TMP },
@@ -2847,10 +2800,11 @@ function runAgy(m, prompt, schema) {
       ...deadlineOptions(),
     })
     console.warn(`ℹ agy review: model unverified (agy names only the model it was asked for, ${m.id}); its log: ${logFile}`)
-    // A failed call keeps its own error, with the sign-in problem beside it.
-    const signIn = agyAfterCall(logFile)
+    // A failed call keeps its own error, with the sign-in problem beside it. Both read the gemini dir before the
+    // finally below removes it.
+    const signIn = agyAfterCall(logFile, undefined, geminiDir)
     let parsed
-    try { parsed = parseAgy(m.id, r, m.family) } catch (e) { throw signIn ? new Error(`${e.message}; ${signIn}`) : e }
+    try { parsed = parseAgy(m.id, r, m.family, geminiDir) } catch (e) { throw signIn ? new Error(`${e.message}; ${signIn}`) : e }
     if (signIn) throw new Error(`agy review failed: ${signIn}`)
     return parsed
   } finally {
@@ -5170,6 +5124,9 @@ function evalModeChecks() {
     stop(`Eval mode (REVIEW_EVAL) needs REVIEW_EVAL_ROOT, the eval run's review-eval- folder in ${tmpdir()}; got ${JSON.stringify(rootValue)}.\n` +
       '  Fix: run review.mjs --eval, which sets it.')
   if (!within(logDir, root)) stop(`REVIEW_EVAL_LOG_DIR (${dir}) is outside the eval run's temp folder ${root}.`)
+  const agyTmp = String(process.env.REVIEW_EVAL_AGY_TMP ?? '')
+  if (agyTmp && (!isAbsolute(agyTmp) || !within(realish(agyTmp), root) || !isFolderPath(agyTmp)))
+    stop(`REVIEW_EVAL_AGY_TMP (${agyTmp}) is not a folder inside the eval run's temp folder ${root}.`)
   const gitVars = GIT_LOCATION_VARS.filter((k) => process.env[k] != null)
   if (gitVars.length) stop(`Eval mode (REVIEW_EVAL) refuses ${gitVars.join(', ')}: git must find the case repo from the working directory alone.`)
   evalOwnRepo(root)
@@ -5378,13 +5335,22 @@ function evalRepo(c, dir) {
   return repo
 }
 const EVAL_CHILDREN = new Set()
+// Each live case review's folder for its agy calls (REVIEW_EVAL_AGY_TMP), removed by this process once the review is
+// gone: a review killed at its timeout or by a stop never runs its own cleanup, and an agy call's folder holds its
+// conversation state and, if agy fell back to it, a plaintext token.
+const EVAL_AGY_TMPS = new Map()
+const removeEvalAgyTmp = (child) => { const dir = EVAL_AGY_TMPS.get(child); if (dir) rmSync(dir, { recursive: true, force: true }); EVAL_AGY_TMPS.delete(child) }
 // One case review: a child review.mjs in the case's repo, in eval mode, with nothing of this run's REVIEW_* settings.
 function evalChild(m, c, repo, logDir, root, timeoutMs) {
-  const env = { ...evalEnv(), REVIEW_EVAL: '1', REVIEW_EVAL_ROOT: root, REVIEW_EVAL_LOG_DIR: logDir, REVIEW_BASE: 'main', REVIEW_REVIEWER: m.family, REVIEW_PATHS: '', REVIEW_WATCH_CHILD: '1' }
+  const agyTmp = mkdtempSync(join(root, 'agy-tmp-'))
+  const env = { ...evalEnv(), REVIEW_EVAL: '1', REVIEW_EVAL_ROOT: root, REVIEW_EVAL_LOG_DIR: logDir, REVIEW_EVAL_AGY_TMP: agyTmp, REVIEW_BASE: 'main', REVIEW_REVIEWER: m.family, REVIEW_PATHS: '', REVIEW_WATCH_CHILD: '1' }
   return new Promise((done) => {
     let out = '', err = '', timedOut = false
-    const child = spawnFile(process.execPath, [COPY_PATH, c.intent], { cwd: repo, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    let child
+    try { child = spawnFile(process.execPath, [COPY_PATH, c.intent], { cwd: repo, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] }) }
+    catch (e) { rmSync(agyTmp, { recursive: true, force: true }); throw e }
     EVAL_CHILDREN.add(child)
+    EVAL_AGY_TMPS.set(child, agyTmp)
     const kill = () => { try { process.kill(-child.pid, 'SIGKILL') } catch { /* gone */ } }
     const timer = setTimeout(() => { timedOut = true; kill() }, timeoutMs)
     child.stdout.on('data', (d) => { out += d })
@@ -5394,6 +5360,7 @@ function evalChild(m, c, repo, logDir, root, timeoutMs) {
       clearTimeout(timer)
       EVAL_CHILDREN.delete(child)
       kill() // anything the review left running in its group
+      removeEvalAgyTmp(child)
       done({ code, signal, out, err, timedOut })
     })
   })
@@ -5592,7 +5559,10 @@ async function runEval() {
   const resumeHint = `re-run the same command ${hasFlag('--fresh') ? 'without --fresh ' : ''}to resume`
   // The case reviews run detached, in groups of their own: whatever ends this process (a signal, a thrown write
   // error, a normal exit) takes every live group with it, so none keeps spending quota with nobody to save its result.
-  const killChildren = () => { for (const child of EVAL_CHILDREN) try { process.kill(-child.pid, 'SIGKILL') } catch { /* gone */ } }
+  const killChildren = () => {
+    for (const child of EVAL_CHILDREN) try { process.kill(-child.pid, 'SIGKILL') } catch { /* gone */ }
+    for (const child of [...EVAL_AGY_TMPS.keys()]) removeEvalAgyTmp(child)
+  }
   process.once('exit', killChildren)
   const stopChildren = () => {
     killChildren()

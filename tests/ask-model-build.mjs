@@ -87,7 +87,7 @@ const value = (flag) => argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : und
 if (argv[0] === '--version') {
   fs.writeFileSync(${JSON.stringify(versionCalled)}, process.cwd());
   if (kind === 'version-token') writeToken();
-  console.log(kind === 'wrong-version' ? diagnostic : '1.5.14');
+  console.log(kind === 'wrong-version' ? diagnostic : '1.5.30');
   process.exit(0);
 }
 const log = value('--log-file');
@@ -521,7 +521,7 @@ test('build checks the token before probing agy and requires the tested version 
   assert.ok(!fs.existsSync(f.versionCalled));
   assert.ok(!fs.existsSync(f.called));
   fs.unlinkSync(f.token);
-  for (const [kind, why] of [['wrong-version', /requires the tested CLI version 1.5.14/], ['version-token', /plain text/]]) {
+  for (const [kind, why] of [['wrong-version', /requires the tested CLI version 1.5.30/], ['version-token', /plain text/]]) {
     f.fakeAgy(kind);
     const r = f.ask([]);
     assert.equal(r.status, 4, r.stderr);

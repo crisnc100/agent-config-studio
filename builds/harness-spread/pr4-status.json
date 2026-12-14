@@ -1,0 +1,9 @@
+{
+  "f2": {"status": "fixed", "response": "real"},
+  "f3": {"status": "fixed", "response": "real"},
+  "f4": {"status": "fixed", "response": "real"},
+  "f5": {"status": "fixed", "response": "real"},
+  "s1": {"status": "fixed", "response": "real"},
+  "x1": {"status": "deferred", "reason": "Cleanup when a single review or probe call is interrupted by SIGINT/SIGTERM predates this PR (the same pattern held for the old call temp folder); the eval timeout path this PR touched is fixed. One-fix-round policy; follow-up PR.", "fix": "Signal handlers in runAgy's callers and walled.mjs that remove the call dir and run the token check before exit."},
+  "x2": {"status": "deferred", "reason": "Probe-only reporting: the call already fails with exit 2 and the token is removed; only the summary line is misleading. One-fix-round policy.", "fix": "Have wall_log read walled.mjs's token-found exit/marker instead of inferring keychain storage from the log alone."}
+}

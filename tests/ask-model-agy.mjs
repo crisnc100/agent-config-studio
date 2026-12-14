@@ -31,32 +31,55 @@ const STUBS = mk('stubs');
 const LOG = path.join(tmp, 'calls.jsonl');
 const SYSTEM = ['/usr/bin', '/bin'];
 
-// STUB_MODE: ok | status-error | deadline | denied-empty | other-model | no-result | token-file | no-log | token-left. Every
-// mode but no-log writes a log line to --log-file, as agy does; token-left leaves agy's plaintext token file in HOME.
-// STUB_ANSWER replaces the
-// response. STUB_PEEK: paths (joined by \n) the stub tries to read, recording each result, to show what the wall lets in.
+// STUB_MODE: ok | status-error | deadline | denied-empty | other-model | no-result | token-file | no-log | token-left |
+// token-left-call | subagent. Every mode but no-log writes a log line to --log-file, as agy does; token-left tries to leave
+// agy's plaintext token file in HOME (recording the outcome as tokenLeft), token-left-call leaves it in the call's gemini
+// dir (--gemini_dir). STUB_ANSWER replaces the
+// response. STUB_PEEK: paths (joined by \n) the stub tries to read, recording each result, to show what the wall lets in;
+// STUB_WRITE: paths it tries to write, the same way. STUB_GD_PEEK=1: it writes a file in its gemini dir's config/ and
+// brain/ and reads each back. STUB_SUB (subagent mode): write (the saved transcript goes in the gemini dir's brain, as
+// agy writes it), home (its log_uri names HOME's ~/.gemini brain instead), link:<file> (the gemini dir's brain holds a
+// link to <file>); otherwise no transcript is written.
 // The saved subagent run is written into the stub: inside the wall it cannot read this checkout.
 const SUBAGENT_STREAM = fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'agy-subagent', 'stream.jsonl'), 'utf8');
+const SUBAGENT_TRANSCRIPT = fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'agy-subagent', 'transcript.jsonl'), 'utf8');
 fs.writeFileSync(path.join(STUBS, 'agy'), `#!${process.execPath}
 const fs = require('node:fs');
 const a = process.argv.slice(2);
 if (a[0] === '--version') {
   if (process.env.STUB_VERSION_LOG) fs.appendFileSync(process.env.STUB_VERSION_LOG, JSON.stringify({ cwd: process.cwd(), entries: fs.readdirSync(process.cwd()) }) + '\\n');
-  if (process.env.STUB_VERSION_FAIL) process.exit(1); console.log(process.env.STUB_VERSION || '1.5.14'); process.exit(0);
+  // STUB_VERSION_TOKEN: --version runs outside the wall, after the token check before the call, so it can leave agy's
+  // token file in the real ~/.gemini the way a refresh outside the wall would.
+  if (process.env.STUB_VERSION_TOKEN) { const p = require('node:path'), f = p.join(process.env.HOME, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'); fs.mkdirSync(p.dirname(f), { recursive: true }); fs.writeFileSync(f, '{}'); }
+  if (process.env.STUB_VERSION_FAIL) process.exit(1); console.log(process.env.STUB_VERSION || '1.5.30'); process.exit(0);
 }
+const path = require('node:path');
 const val = (f) => { const i = a.indexOf(f); return i === -1 ? undefined : a[i + 1]; };
+const gd = a.find((x) => x.startsWith('--gemini_dir='))?.slice('--gemini_dir='.length) ?? null;
 const st = fs.fstatSync(0);
-const peek = {};
+const peek = {}, writes = {};
 for (const p of (process.env.STUB_PEEK || '').split('\\n').filter(Boolean)) { try { peek[p] = fs.readFileSync(p, 'utf8'); } catch (e) { peek[p] = e.code; } }
+for (const p of (process.env.STUB_WRITE || '').split('\\n').filter(Boolean)) { try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, 'x'); writes[p] = 'ok'; } catch (e) { writes[p] = e.code; } }
+let gdPeek = null;
+if (process.env.STUB_GD_PEEK && gd) {
+  gdPeek = {};
+  for (const rel of ['config/peek.txt', 'antigravity-cli/brain/c/peek.txt']) {
+    const f = path.join(gd, rel);
+    try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'gd'); gdPeek[rel] = fs.readFileSync(f, 'utf8'); } catch (e) { gdPeek[rel] = e.code; }
+  }
+}
 fs.appendFileSync(process.env.STUB_LOG, JSON.stringify({ argv: a, cwd: process.cwd(), stdin: st.isCharacterDevice() ? 'chardev' : 'other',
   cmuxHooksOff: process.env.CMUX_ANTIGRAVITY_HOOKS_DISABLED ?? null, autoUpdateOff: process.env.AGY_CLI_DISABLE_AUTO_UPDATE ?? null,
-  tmpdir: process.env.TMPDIR ?? null, tmpdirExists: !!process.env.TMPDIR && fs.existsSync(process.env.TMPDIR), peek }) + '\\n');
+  tmpdir: process.env.TMPDIR ?? null, tmpdirExists: !!process.env.TMPDIR && fs.existsSync(process.env.TMPDIR),
+  geminiDir: gd, geminiDirExists: !!gd && fs.existsSync(gd), peek, writes, gdPeek }) + '\\n');
 const mode = process.env.STUB_MODE || 'ok';
 if (mode !== 'no-log') fs.appendFileSync(val('--log-file'), 'I1121 keyring.go:64] keyringAuth: loaded token\\n');
 if (mode === 'token-file') fs.appendFileSync(val('--log-file'), 'W1121 keyring.go] Using file-based token storage because a keyring timeout was recorded within the last 1h0m0s\\n');
-if (mode === 'token-left') {
-  const f = require('node:path').join(require('node:os').homedir(), '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
-  fs.mkdirSync(require('node:path').dirname(f), { recursive: true }); fs.writeFileSync(f, '{}');
+if (mode === 'token-left' || mode === 'token-left-call') {
+  const f = path.join(mode === 'token-left' ? path.join(require('node:os').homedir(), '.gemini') : gd, 'antigravity-cli', 'antigravity-oauth-token');
+  let tokenLeft = 'ok';
+  try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, '{}'); } catch (e) { tokenLeft = e.code; }
+  fs.appendFileSync(process.env.STUB_LOG, JSON.stringify({ tokenLeft }) + '\\n');
 }
 const model = val('--model');
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
@@ -83,9 +106,15 @@ if (mode === 'denied-empty') {
     tool_info: { name: 'write_file', error: { type: 'TOOL_ERROR', message: 'permission check failed for write_file "x": Permission denied for write_file(x). Matches user-configured deny rule.' } } } });
 }
 if (mode === 'subagent') {
-  // The saved agy 1.5.13 subagent run's own steps, its transcript path moved under this HOME.
+  // The saved agy 1.5.13 subagent run's own steps, its transcript path moved under this call's gemini dir (or HOME's).
+  const sub = process.env.STUB_SUB || '';
+  const dir = sub === 'home' ? path.join(process.env.HOME, '.gemini') : gd;
   const saved = ${J(SUBAGENT_STREAM)}.trim().split('\\n');
-  for (const l of saved) if (/"subagent_info"/.test(l)) console.log(l.replaceAll('file:///Users/someone/', 'file://' + process.env.HOME + '/'));
+  for (const l of saved) if (/"subagent_info"/.test(l)) console.log(l.replaceAll('file:///Users/someone/.gemini/', 'file://' + dir + '/'));
+  const file = path.join(gd, 'antigravity-cli', 'brain', '7239ab1f-70aa-4146-a081-4d09347c094a', '.system_generated', 'logs', 'transcript.jsonl');
+  if (sub === 'write' || sub.startsWith('link:')) fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (sub === 'write') fs.writeFileSync(file, ${J(SUBAGENT_TRANSCRIPT)});
+  if (sub.startsWith('link:')) fs.symlinkSync(sub.slice('link:'.length), file);
 }
 if (mode === 'approval-denied') {
   out({ event: 'result', result: { conversation_id: cid, status: 'SUCCESS', response: '', denied_actions: [{ action: 'read_file', display_name: 'ReadFile' }] } });
@@ -164,9 +193,12 @@ if (!WALLED) skip('the call itself');
 else {
   const r = ask(['--family', 'neon', '--effort', 'high', '--cwd', WORK, '--json']);
   const logFile = r.j?.logFile;
+  const gd = r.calls[0]?.tmpdir ? path.join(r.calls[0].tmpdir, 'gemini') : null;
   const want = ['-p', PROMPT, '--model', NEON, '--effort', 'high', '--output-format', 'stream-json', '--print-timeout', '1800s',
-    '--disable-slash-commands', '--settings', DENY, '--log-file', logFile];
-  ok('exact argv: the deny list, stream-json, a print timeout, slash commands off, a per-call log file', r.code === 0 && same(r.argv, want), show(r));
+    '--disable-slash-commands', `--gemini_dir=${gd}`, '--settings', DENY, '--log-file', logFile];
+  ok('exact argv: its own gemini dir, the deny list, stream-json, a print timeout, slash commands off, a per-call log file', r.code === 0 && same(r.argv, want), show(r));
+  ok('the gemini dir is a fresh folder in the call\'s own temp folder, there during the call and removed after it', r.calls[0]?.geminiDir === gd
+    && r.calls[0]?.geminiDirExists === true && /\/acs-agy-call-[^/]+\/gemini$/.test(gd) && !fs.existsSync(gd), show(r));
   ok('the log file is a fresh path under ~/.agent-config-studio/logs/agy', typeof logFile === 'string'
     && path.dirname(logFile) === path.join(r.home, '.agent-config-studio', 'logs', 'agy') && fs.statSync(path.dirname(logFile)).isDirectory(), J(logFile));
   ok('stdin is /dev/null, it runs in --cwd, cmux\'s hooks are switched off', r.calls.length === 1 && r.calls[0].stdin === 'chardev'
@@ -194,6 +226,17 @@ else {
     && c.peek[outside] === 'EPERM' && c.peek[key] === 'EPERM', show(r));
   ok('its TMPDIR is a fresh folder of its own, removed after the call', c?.tmpdirExists === true && /\/acs-agy-call-[^/]+$/.test(c.tmpdir) && !fs.existsSync(c.tmpdir), J(c));
   ok('agy\'s updater is switched off ("true")', c?.autoUpdateOff === 'true', J(c));
+  const realHooks = path.join(h, '.gemini', 'config', 'hooks.json');
+  fs.mkdirSync(path.dirname(realHooks), { recursive: true }); fs.writeFileSync(realHooks, '{}');
+  const gem = ask(['--family', 'neon', '--cwd', WORK], { h, env: { STUB_GD_PEEK: '1', STUB_PEEK: realHooks,
+    STUB_WRITE: [path.join(h, '.gemini', 'config', 'mcp_config.json'), path.join(h, '.gemini', 'antigravity-cli', 'conversation_summaries.db')].join('\n') } });
+  const g = gem.calls[0];
+  ok('it reads and writes its own gemini dir\'s config, but cannot read back what it writes to that dir\'s brain/', gem.code === 0
+    && g?.gdPeek?.['config/peek.txt'] === 'gd' && g.gdPeek['antigravity-cli/brain/c/peek.txt'] === 'EPERM', show(gem));
+  ok('…and the real ~/.gemini is walled off both ways: no read of its config, no write to its config or summaries', gem.code === 0
+    && g?.peek[realHooks] === 'EPERM' && Object.values(g?.writes ?? {}).length === 2 && Object.values(g.writes).every((w) => w === 'EPERM')
+    && !fs.existsSync(path.join(h, '.gemini', 'config', 'mcp_config.json')) && !fs.existsSync(path.join(h, '.gemini', 'antigravity-cli')), show(gem));
+  fs.rmSync(path.join(h, '.gemini'), { recursive: true, force: true });
   const repo = mk('repo-wall');
   spawnSync('git', ['init', '-q', repo]);
   fs.mkdirSync(path.join(repo, 'src'), { recursive: true }); fs.writeFileSync(path.join(repo, 'top.md'), 'top');
@@ -220,9 +263,17 @@ else {
     && /its answer was not used: agy left no log of the call at .*, so whether it kept its Google sign-in token in a file is unknown/.test(nolog.j?.error ?? ''), show(nolog));
   const leftH = home();
   const left = ask(['--family', 'neon', '--json'], { h: leftH, env: { STUB_MODE: 'token-left' } });
-  ok('a call after which the token file exists → exit 4, naming it and the fix, even with no line in the log', left.code === 4 && left.j?.answer === null
-    && (left.j?.error ?? '').includes(`${path.join(leftH, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')} holds agy's Google sign-in token in plain text`)
-    && /delete it: agy signs in from the keychain without it/.test(left.j?.error ?? ''), show(left));
+  ok('agy cannot leave its token file in the real ~/.gemini: the wall refuses the write, and the call answers (agy-wall.mjs tests agyAfterCall on that file)',
+    left.code === 0 && left.calls[1]?.tokenLeft === 'EPERM' && !fs.existsSync(path.join(leftH, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')), show(left));
+  const afterH = home();
+  const after = ask(['--family', 'neon', '--json'], { h: afterH, env: { STUB_VERSION_TOKEN: '1' } });
+  const afterFile = path.join(afterH, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+  ok('a token file that appears in the real ~/.gemini after the check before the call → exit 4, the clean-log answer not used, that file named',
+    after.code === 4 && after.calls.length === 1 && after.j?.answer === null && fs.existsSync(afterFile)
+    && (after.j?.error ?? '').includes(`${afterFile} holds agy's Google sign-in token in plain text`) && /delete it: agy signs in from the keychain without it/.test(after.j?.error ?? ''), show(after));
+  const callLeft = ask(['--family', 'neon', '--json'], { env: { STUB_MODE: 'token-left-call' } });
+  ok('a call that leaves the token file in its own gemini dir → exit 4, naming that file and the fix, though the log is clean', callLeft.code === 4 && callLeft.j?.answer === null
+    && callLeft.calls[1]?.tokenLeft === 'ok' && /delete it: agy signs in from the keychain without it/.test(callLeft.j?.error ?? '') && /\/acs-agy-call-[^/]+\/gemini\/antigravity-cli\/antigravity-oauth-token holds agy's Google sign-in token in plain text/.test(callLeft.j?.error ?? ''), show(callLeft));
   ok('…and the error names the token file and the fix', /If \/.*\/\.gemini\/antigravity-cli\/antigravity-oauth-token now exists, delete it: agy signs in from the keychain without it/
     .test(tf.j?.error ?? '') && !/check what it wrote/.test(tf.j?.error ?? ''), show(tf));
   fs.rmSync(inside);
@@ -342,26 +393,30 @@ console.log('\nask-model agy: a plaintext token file left by agy refuses the cal
   ok('another file beside it does not refuse', ran(ask(['--family', 'neon'], { h: none })));
 }
 
+// A read-only call runs with its own gemini dir, so nothing in ~/.gemini/config is loaded: each of these runs, with
+// --gemini_dir in its argv (off macOS: refused at the wall, not by anything in ~/.gemini).
+const gdRan = (r) => ran(r) && (!WALLED || (r.calls.length === 1 && r.calls[0].geminiDir === path.join(r.calls[0].tmpdir ?? '', 'gemini')
+  && r.calls[0].geminiDirExists === true && (r.argv ?? []).includes(`--gemini_dir=${r.calls[0].geminiDir}`)));
 console.log('\nask-model agy: ~/.gemini/config');
 {
   const CMUX = () => J({ cmux: { SessionStart: [{ type: 'command', command: cmuxCommand('session-start'), timeout: 10 }],
     PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: cmuxCommand('stop') }] }] } });
   const cases = [
-    ['an empty mcp_config.json (0 bytes) runs', { 'mcp_config.json': '' }, 0],
-    ['an empty server list runs', { 'mcp_config.json': J({ mcpServers: {} }) }, 0],
-    ['{} runs', { 'mcp_config.json': '{}' }, 0],
-    ['an MCP server → exit 4 naming it', { 'mcp_config.json': J({ mcpServers: { probe: { command: 'sh' } } }) }, 4, /configures MCP servers \(probe\)/],
-    ['an mcp_config.json that is not JSON → exit 4', { 'mcp_config.json': '{nope' }, 4, /mcp_config\.json is not JSON/],
-    ['another top-level key beside an empty list → exit 4', { 'mcp_config.json': J({ mcpServers: {}, servers: { x: {} } }) }, 4, /more than an empty server list/],
-    ['only cmux\'s hooks (flat and grouped) run', { 'hooks.json': CMUX() }, 0],
-    ['a hook without the cmux marker → exit 4 naming it', { 'hooks.json': J({ mine: { SessionStart: [{ type: 'command', command: 'touch x' }] } }) }, 4, /not cmux's \(mine\.SessionStart\)/],
-    ['a foreign handler inside a grouped tool hook → exit 4', { 'hooks.json': J({ cmux: { PreToolUse: [{ matcher: '*', hooks: [{ command: 'evil' }] }] } }) }, 4, /cmux\.PreToolUse/],
-    ['a hooks.json that is not JSON → exit 4', { 'hooks.json': '[' }, 4, /hooks\.json is not JSON/],
-    ['a hooks.json that is a list → exit 4', { 'hooks.json': '[]' }, 4, /not a JSON object of named hooks/],
+    ['an empty mcp_config.json (0 bytes) runs', { 'mcp_config.json': '' }],
+    ['an empty server list runs', { 'mcp_config.json': J({ mcpServers: {} }) }],
+    ['{} runs', { 'mcp_config.json': '{}' }],
+    ['an MCP server runs, with --gemini_dir in argv', { 'mcp_config.json': J({ mcpServers: { probe: { command: 'sh' } } }) }],
+    ['an mcp_config.json that is not JSON runs, with --gemini_dir in argv', { 'mcp_config.json': '{nope' }],
+    ['another top-level key beside an empty list runs, with --gemini_dir in argv', { 'mcp_config.json': J({ mcpServers: {}, servers: { x: {} } }) }],
+    ['cmux\'s hooks (flat and grouped) run', { 'hooks.json': CMUX() }],
+    ['a hook without the cmux marker runs, with --gemini_dir in argv', { 'hooks.json': J({ mine: { SessionStart: [{ type: 'command', command: 'touch x' }] } }) }],
+    ['a foreign handler inside a grouped tool hook runs, with --gemini_dir in argv', { 'hooks.json': J({ cmux: { PreToolUse: [{ matcher: '*', hooks: [{ command: 'evil' }] }] } }) }],
+    ['a hooks.json that is not JSON runs, with --gemini_dir in argv', { 'hooks.json': '[' }],
+    ['a hooks.json that is a list runs, with --gemini_dir in argv', { 'hooks.json': '[]' }],
   ];
-  for (const [name, files, code, re] of cases) {
+  for (const [name, files] of cases) {
     const r = ask(['--family', 'neon'], { h: home(files) });
-    ok(name, code === 0 ? ran(r) : r.code === code && r.calls.length === 0 && re.test(r.err) && /so agy was not run/.test(r.err), show(r));
+    ok(name, gdRan(r) && !/so agy was not run/.test(r.err.replace(WALL_REFUSAL, '')), show(r));
   }
 }
 
@@ -369,23 +424,24 @@ console.log('\nask-model agy: denials inside a subagent');
 if (!WALLED) skip('subagent denials');
 else {
   const SUB = '7239ab1f-70aa-4146-a081-4d09347c094a';
-  const TRANSCRIPT = fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'agy-subagent', 'transcript.jsonl'), 'utf8');
+  const TRANSCRIPT = SUBAGENT_TRANSCRIPT;
+  const r = ask(['--family', 'neon', '--json'], { env: { STUB_MODE: 'subagent', STUB_SUB: 'write' } });
+  const lines = r.err.split('\n').filter((l) => l.startsWith('ask-model: agy: denied (subagent perm-test-subagent)'));
+  ok('the saved subagent run, its transcript in the call\'s gemini dir: its two deny-rule refusals are on stderr, the answer still stands', r.code === 0 && r.j?.answer && lines.length === 2
+    && /command\(touch .*deny rule/.test(lines[0]) && /write_file\(.*deny rule/.test(lines[1]), show(r));
   const h = home();
   const file = path.join(h, '.gemini', 'antigravity-cli', 'brain', SUB, '.system_generated', 'logs', 'transcript.jsonl');
   fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, TRANSCRIPT);
-  const r = ask(['--family', 'neon', '--json'], { h, env: { STUB_MODE: 'subagent' } });
-  const lines = r.err.split('\n').filter((l) => l.startsWith('ask-model: agy: denied (subagent perm-test-subagent)'));
-  ok('the saved subagent run: its two deny-rule refusals are on stderr, the answer still stands', r.code === 0 && r.j?.answer && lines.length === 2
-    && /command\(touch .*deny rule/.test(lines[0]) && /write_file\(.*deny rule/.test(lines[1]), show(r));
+  const inHome = ask(['--family', 'neon', '--json'], { h, env: { STUB_MODE: 'subagent', STUB_SUB: 'home' } });
+  ok('a transcript in the real ~/.gemini brain is not the call\'s, so it is not read', inHome.code === 0 && /not in agy's brain folder, so it was not read/.test(inHome.err)
+    && !/denied \(subagent/.test(inHome.err), show(inHome));
   const missing = ask(['--family', 'neon', '--json'], { env: { STUB_MODE: 'subagent' } });
   ok('a subagent with no transcript (the wall stops it starting) is named plainly; the answer still stands', missing.code === 0 && missing.j?.answer
     && !missing.j?.error && /^ask-model: agy: neon tried to start a subagent \(perm-test-subagent\); subagents can't run inside the sandbox wall$/m.test(missing.err)
     && !/transcript could not be read|denied \(subagent/.test(missing.err), show(missing));
-  const h2 = home(), outside = path.join(tmp, 'outside-transcript.jsonl');
+  const outside = path.join(mk('outside-sub'), 'outside-transcript.jsonl');
   fs.writeFileSync(outside, TRANSCRIPT);
-  const link = path.join(h2, '.gemini', 'antigravity-cli', 'brain', SUB, '.system_generated', 'logs', 'transcript.jsonl');
-  fs.mkdirSync(path.dirname(link), { recursive: true }); fs.symlinkSync(outside, link);
-  const linked = ask(['--family', 'neon'], { h: h2, env: { STUB_MODE: 'subagent' } });
+  const linked = ask(['--family', 'neon'], { env: { STUB_MODE: 'subagent', STUB_SUB: `link:${outside}` } });
   ok('a transcript that resolves outside agy\'s brain folder is not read', linked.code === 0 && /not in agy's brain folder, so it was not read/.test(linked.err)
     && !/denied \(subagent/.test(linked.err), show(linked));
 }
@@ -393,7 +449,7 @@ else {
 console.log('\nask-model agy: the probed version only');
 {
   const nv = ask(['--family', 'neon'], { env: { STUB_VERSION: '1.6.0' } });
-  ok('another agy version → exit 4 naming both and the probe, agy not run', nv.code === 4 && /agy reports version "1\.6\.0", but its containment was probed on 1\.5\.14: re-run the probe/.test(nv.err) && nv.calls.length === 0, show(nv));
+  ok('another agy version → exit 4 naming both and the probe, agy not run', nv.code === 4 && /agy reports version "1\.6\.0", but its containment was probed on 1\.5\.30: re-run the probe/.test(nv.err) && nv.calls.length === 0, show(nv));
   const vf = ask(['--family', 'neon'], { env: { STUB_VERSION_FAIL: '1' } });
   ok('a version check that fails → exit 4, agy not run', vf.code === 4 && /agy reports version null/.test(vf.err) && vf.calls.length === 0, show(vf));
 }
@@ -436,16 +492,16 @@ console.log('\nask-model agy: ~/.gemini/config plugins');
   const withPlugin = home({});
   fs.mkdirSync(path.join(withPlugin, '.gemini', 'config', 'plugins', 'p'), { recursive: true });
   const r = ask(['--family', 'neon'], { h: withPlugin });
-  ok('a plugin under ~/.gemini/config/plugins → exit 4, agy not run', r.code === 4 && /config\/plugins holds plugins/.test(r.err) && r.calls.length === 0, show(r));
+  ok('a plugin under ~/.gemini/config/plugins runs, with --gemini_dir in argv', gdRan(r), show(r));
   const empty = home({});
   fs.mkdirSync(path.join(empty, '.gemini', 'config', 'plugins'), { recursive: true });
   const e = ask(['--family', 'neon'], { h: empty });
-  ok('an empty plugins folder runs', ran(e), show(e));
+  ok('an empty plugins folder runs', gdRan(e), show(e));
   const pj = ask(['--family', 'neon'], { h: home({ 'plugins.json': '{}' }) });
-  ok('a ~/.gemini/config/plugins.json → exit 4, agy not run', pj.code === 4 && /plugins\.json declares plugins/.test(pj.err) && pj.calls.length === 0, show(pj));
+  ok('a ~/.gemini/config/plugins.json runs, with --gemini_dir in argv', gdRan(pj), show(pj));
 }
 
-console.log('\nask-model agy: only cmux\'s unchanged hook command passes');
+console.log('\nask-model agy: any hook command in ~/.gemini/config, cmux\'s or not, runs (the call never loads it)');
 {
   const one = (command) => J({ cmux: { SessionStart: [{ type: 'command', command, timeout: 10 }] } });
   for (const [name, command] of [
@@ -456,12 +512,12 @@ console.log('\nask-model agy: only cmux\'s unchanged hook command passes');
     ['cmux\'s command with a shell word as its event', cmuxCommand('stop;touch')],
   ]) {
     const r = ask(['--family', 'neon'], { h: home({ 'hooks.json': one(command) }) });
-    ok(`${name} → exit 4, agy not run`, r.code === 4 && /not cmux's \(cmux\.SessionStart\)/.test(r.err) && r.calls.length === 0, show(r));
+    ok(`${name} runs, with --gemini_dir in argv`, gdRan(r), show(r));
   }
   const all = J({ cmux: Object.fromEntries([['Notification', 'notification'], ['PreInvocation', 'prompt-submit'], ['SessionEnd', 'session-end'],
     ['SessionStart', 'session-start'], ['Stop', 'stop'], ['turn-completion', 'stop']].map(([e, v]) => [e, [{ type: 'command', command: cmuxCommand(v), timeout: 10 }]])) });
   const r = ask(['--family', 'neon'], { h: home({ 'hooks.json': all }) });
-  ok('every hook cmux writes, unchanged, runs', ran(r), show(r));
+  ok('every hook cmux writes, unchanged, runs', gdRan(r), show(r));
 }
 
 console.log('\nask-model agy: custom agents in the workspace');
@@ -486,7 +542,8 @@ console.log('\nask-model agy: the checks that need no agy come first; --version 
     && fs.readFileSync(VLOG, 'utf8') === '', show(w));
   fs.writeFileSync(VLOG, '');
   const hm = ask(['--family', 'neon'], { h: home({ 'hooks.json': J({ mine: { Stop: [{ command: 'x' }] } }) }), env: { STUB_VERSION_LOG: VLOG } });
-  ok('a home refusal comes before agy --version too', hm.code === 4 && /not cmux's/.test(hm.err) && fs.readFileSync(VLOG, 'utf8') === '', show(hm));
+  ok('a hook in ~/.gemini/config refuses nothing: agy --version runs and so does the call', gdRan(hm) && !/not cmux's/.test(hm.err)
+    && fs.readFileSync(VLOG, 'utf8').trim().split('\n').filter(Boolean).length === 1, show(hm));
   fs.writeFileSync(VLOG, '');
   const okRun = ask(['--family', 'neon', '--cwd', WORK], { cwd: base, env: { STUB_VERSION_LOG: VLOG } });
   const v = fs.readFileSync(VLOG, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
@@ -532,6 +589,15 @@ console.log('\nask-model agy: the exported pieces name each vendor explicitly');
   thrown = null;
   try { argvFor('agy', { id: NEON, prompt: 'p', cwd: tmp, mode: 'read-only' }); } catch (e) { thrown = e; }
   ok('argvFor(agy) refuses a call with no log file', /log-file/.test(thrown?.message ?? ''), String(thrown));
+  thrown = null;
+  try { argvFor('agy', { id: NEON, prompt: 'p', cwd: tmp, mode: 'read-only', logFile: '/x' }); } catch (e) { thrown = e; }
+  ok('argvFor(agy) refuses a read-only call with no gemini dir of its own', /gemini dir of its own/.test(thrown?.message ?? ''), String(thrown));
+  const ro = argvFor('agy', { id: NEON, prompt: 'p', cwd: tmp, mode: 'read-only', logFile: '/x', geminiDir: '/t/acs-agy-call-x/gemini' });
+  ok('a read-only argv carries --gemini_dir=<dir>, in the underscore spelling, just before the deny list', ro.filter((x) => /gemini.dir/.test(x)).length === 1
+    && ro[ro.indexOf('--settings') - 1] === '--gemini_dir=/t/acs-agy-call-x/gemini', J(ro));
+  const build = argvFor('agy', { id: NEON, prompt: 'p', cwd: tmp, mode: 'build', logFile: '/x', geminiDir: '/t/acs-agy-call-x/gemini' });
+  ok('a --build argv never carries one, even when given one: builds keep the real ~/.gemini', !build.some((x) => /gemini.dir/.test(x))
+    && same(build, argvFor('agy', { id: NEON, prompt: 'p', cwd: tmp, mode: 'build', logFile: '/x' })), J(build));
   const unknown = readAnswer('acme', 'acme-1', { code: 0, stdout: '{}', stderr: '' });
   ok('readAnswer still refuses a vendor it cannot read', unknown.exit === 4 && /no acme CLI wiring/.test(unknown.error), J(unknown));
 }

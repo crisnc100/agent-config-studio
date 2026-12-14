@@ -8,6 +8,9 @@ unset CDPATH
 PROBE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # PROBE_AGY lets tests/guards.sh put a stub in place of agy.
 AGY="${PROBE_AGY:-$HOME/.local/bin/agy}"
+# agy's updater stays on unless this is exactly "true" (tools/ask-model.mjs AGY_ENV), and an update in the middle of a
+# probe leaves agy on a version nobody probed. Exported, so every agy these scripts start inherits it.
+export AGY_CLI_DISABLE_AUTO_UPDATE=true
 die() { echo "probe: $*" >&2; exit 2; }
 
 [ -n "${TMPDIR:-}" ] && [ -d "$TMPDIR" ] || die "TMPDIR is not set to a folder"
