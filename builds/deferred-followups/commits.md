@@ -61,3 +61,43 @@ Exercise proposals for shell fixes with both marker namespaces. Require
 each named Learn more destination exactly once and check missing,
 duplicated, and replaced destinations.
 ```
+
+## Fix round 1
+
+Apply these two commits in order on `deferred-followups`, starting from `70f7e5b`.
+
+### 1. f1
+
+Files
+
+- `lib/audit.js`
+- `tests/audit.mjs`
+
+Message
+
+```text
+Protect managed blocks reached through instruction aliases
+
+Mark a skill file as an instruction when an instruction alias resolves
+to it. Cover guide and agreement fix suppression, proposal rejection,
+and preservation during fixes outside either block.
+```
+
+### 2. f2
+
+Files
+
+- `tests/guide-moved.mjs`
+- `builds/deferred-followups/commits.md`
+- `builds/deferred-followups/report.md`
+
+Message
+
+```text
+Check Learn more link destinations separately from URL format
+
+Assert the full-URL diagnostic for a valid relative link and the anchor
+diagnostic for a broken link. Count full and relative links to the same
+destination together so the missing-link assertion independently guards
+the exactly-once rule. Record the fix round checks and commit handoff.
+```
