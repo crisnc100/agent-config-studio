@@ -6,7 +6,7 @@
 ask-model --family <family> --build --cwd <worktree-root> --prompt-file brief.md [--effort <e>] [--allow-command '<cmd>']… --json
 ```
 
-It is opt-in: without `--build`, every family stays read-only (see "Asking another model" in the README). Most of this page is about agy; codex builds are described under [Codex builds](#codex-builds).
+It is opt-in: without `--build`, every family stays read-only (see [Asking another model](guide.md#asking-another-model-ask-model)). Most of this page is about agy; codex builds are described under [Codex builds](#codex-builds).
 
 When a build skill picks Neon, it saves the family and effort in the task
 plan or handoff. It uses that family with `--family` and passes the saved
