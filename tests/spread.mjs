@@ -31,6 +31,13 @@ ok('a missing close or open names the broken source block',
 ok('a stray marker mention names its line after intact blocks are cut',
   /stray ACS marker syntax on line 4/.test(spreadAgreement(`${pack('review-gate')}See acs:agreement.`).error)
   && /stray ACS marker syntax on line 1/.test(spreadAgreement('See acs-pack:extra.').error));
+for (const text of ['On Macs: use the terminal.', 'Emacs: open the file.', 'tacs: run the command.']) {
+  ok(`bare acs: in ${text} is copied`, spreadAgreement(text).body === lead + text);
+}
+ok('a stray agreement marker line is refused',
+  spreadAgreement('<!-- acs:agreement v1 sep=0 sha256:' + '0'.repeat(64) + ' -->').error === 'stray ACS marker syntax on line 1');
+ok('a line containing the full model guide mark is refused',
+  spreadAgreement('See acs:model-guide.').error === 'stray ACS marker syntax on line 1');
 const bareCr = Buffer.from('Hand-written prefix\r');
 const withAgreement = planEdit(bareCr, 'install', transformed.body, null, AGREEMENT_MARK).bytes;
 ok('removing an agreement restores a file with a bare carriage return at EOF',
