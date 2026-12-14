@@ -108,7 +108,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { EFFORTS, VENDOR_PREFIXES, loadRegistry, resolveModel, vendorOf } from '../lib/models.js';
 import { familyEffort, pauseLine, resolveFlavor, resolveRole } from '../lib/roles.js';
 
@@ -296,6 +296,33 @@ const AGY_TOKEN_FILE = /file-based token storage/i;
 // Where agy keeps that token, under HOME. agy neither moves it back into the keychain nor removes it (a later unwalled
 // start signed in from the keychain and left it), so a call refuses while it exists, and the fix is to delete it.
 const AGY_TOKEN_PATH = path.join('.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+/**
+ * Why an agy build may not start: the agent guard's entry is not active in ~/.gemini/config/hooks.json, the file
+ * agy loads for a build (builds run on the real home). The test is the installer's own, imported from the installed
+ * review-gate runtime, which is where the guard's launcher and installer live; an absent runtime means no guard.
+ */
+async function agyGuardProblem() {
+  const home = os.homedir();
+  const hooks = path.join(home, '.gemini', 'config', 'hooks.json');
+  const installer = path.join(home, '.agent-config-studio', 'review-gate', 'hooks', 'install-agent-guard.mjs');
+  let lib, real;
+  try {
+    real = fs.realpathSync(installer);
+    lib = await import(pathToFileURL(path.join(path.dirname(real), 'gemini-hooks.mjs')).href);
+  } catch {
+    return `the agent guard is missing from ${hooks} and the review gate's guard runtime is not installed, so the build was not started: `
+      + 'install it with: acs packs install review-gate --part agent-guard';
+  }
+  const repair = lib.agyRepairCommand(process.execPath, real, hooks);
+  let bytes = null;
+  try { bytes = fs.readFileSync(hooks); } catch (e) { if (e.code !== 'ENOENT') return `${hooks} could not be read (${e.code || e.message}), so the build was not started`; }
+  let doc;
+  try { doc = lib.readGeminiHooks(hooks, bytes); } catch (e) { return `${e.message}, so the build was not started`; }
+  // The installer's module URL resolves through links, so its command names the launcher beside the real file.
+  if (lib.agyGuardActive(doc, lib.shellCommand(path.join(path.dirname(real), 'agent-guard')))) return null;
+  return `the agent guard is missing from ${hooks}, so the build was not started: install it with: ${repair}`;
+}
+
 const AGY_TOKEN_FIX = 'delete it: agy signs in from the keychain without it (if it then asks you to sign in, run agy once and sign in)';
 
 /**
@@ -1955,14 +1982,17 @@ const agyToolName = (value) => typeof value === 'string' && /^[a-z][a-z0-9_]{0,6
 function agyRefusal(state, message) {
   if (state !== 'ERROR' && state !== 'DENIED') return null;
   const text = typeof message === 'string' ? message : '';
-  return /deny rule/i.test(text) ? 'deny-rule'
+  // The hook texts come first: a guard's reason is free text and could carry any of the phrases below.
+  return /tool call denied by pre-tool hook:/i.test(text) ? 'hook-denied'
+    : /JSON hook "[^"]*" failed:/i.test(text) ? 'hook-failed'
+    : /deny rule/i.test(text) ? 'deny-rule'
     : (/ENOENT|no such file|not found/i.test(text) ? /(?<![\w./\\])(?:approval|consent)(?![\w-]*\.\w)/i : /approval|consent/i).test(text) ? 'approval-required'
       : /EACCES|EPERM|permission denied|operation not permitted/i.test(text) ? 'permission-denied'
         : state === 'DENIED' || /user denied|denied permission/i.test(text) ? 'denied'
           : /ENOENT|no such file|not found/i.test(text) ? 'not-found' : null;
 }
 
-const AGY_DENIALS = { 'deny-rule': 'blocked by deny rule', 'approval-required': 'needed an approval', 'permission-denied': 'permission denied', denied: 'denied' };
+const AGY_DENIALS = { 'hook-denied': 'blocked by the agent guard', 'hook-failed': 'a pre-tool hook failed', 'deny-rule': 'blocked by deny rule', 'approval-required': 'needed an approval', 'permission-denied': 'permission denied', denied: 'denied' };
 const AGY_LIST_LIMIT = 64;
 const agyBounded = (list) => list.length > AGY_LIST_LIMIT
   ? [...list.slice(0, AGY_LIST_LIMIT - 1), `(${list.length - AGY_LIST_LIMIT + 1} more not listed)`] : list;
@@ -2488,6 +2518,8 @@ async function main(argv) {
   let geminiDir = null;
   let resultFile = null;
   if (o.build && vendor === 'agy') {
+    const unguarded = await agyGuardProblem();
+    if (unguarded) { result.error = unguarded; return finish(4); }
     let left = agyTokenLeft();
     if (left) { result.error = `${left.file} ${left.why}, so agy was not run: ${AGY_TOKEN_FIX}`; return finish(4); }
     const version = agyVersion(bin);

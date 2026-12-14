@@ -6,6 +6,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CURSOR_SHELL_EVENT, cursorCommand, cursorGuardActive, isCursorGuardEntry, readCursorConfig, shellCommand } from './cursor-hooks.mjs'
+import { AGY_GUARD_KEY, agyGuardActive, agyGuardEntry, agyRepairCommand, readGeminiHooks } from './gemini-hooks.mjs'
 
 const BEGIN = '# review-gate agent guard begin', END = '# end'
 const launcher = join(dirname(fileURLToPath(import.meta.url)), 'agent-guard')
@@ -39,9 +40,16 @@ function jsonFile(info) {
   return value
 }
 const readCursorHooks = (path, info) => readCursorConfig(path, info && Buffer.from(info.bytes, 'base64'), CURSOR_SHELL_EVENT)
+const readAgyHooks = (path, info) => readGeminiHooks(path, info && Buffer.from(info.bytes, 'base64'))
 function hookFile(file, before = file.before) {
   const legacy = file.kinds.has('claude') || file.kinds.has('codex') ? jsonFile({ ...file, before }) : null
-  return file.kinds.has('cursor') ? readCursorHooks(file.path, before) : legacy
+  const agy = file.kinds.has('gemini') ? readAgyHooks(file.path, before) : null
+  return file.kinds.has('cursor') ? readCursorHooks(file.path, before) : legacy ?? agy
+}
+function addAgyGuard(doc) {
+  if (agyGuardActive(doc, command)) return false
+  doc[AGY_GUARD_KEY] = agyGuardEntry(command)
+  return true
 }
 function addCursorGuard(doc) {
   if (cursorGuardActive(doc, command)) return false
@@ -195,18 +203,20 @@ async function listHooks(home) {
 
 try {
   const [action, ...args] = process.argv.slice(2)
-  if (!['install', 'uninstall', 'status'].includes(action)) throw new Error('Usage: install-agent-guard.mjs install|uninstall|status [--claude-settings file | --no-claude] [--codex-home dir... | --no-codex] [--grok-config file]')
+  if (!['install', 'uninstall', 'status'].includes(action)) throw new Error('Usage: install-agent-guard.mjs install|uninstall|status [--claude-settings file | --no-claude] [--codex-home dir... | --no-codex] [--gemini-hooks file | --no-gemini] [--grok-config file]')
   const home = homedir(), homes = []
-  let settings = null, grok = join(home, '.grok/config.toml'), noClaude = false, noCodex = false
+  let settings = null, grok = join(home, '.grok/config.toml'), gemini = null, noClaude = false, noCodex = false, noGemini = false
   for (let i = 0; i < args.length; i++) {
     const flag = args[i]
     if (flag === '--no-claude') { noClaude = true; continue }
     if (flag === '--no-codex') { noCodex = true; continue }
+    if (flag === '--no-gemini') { noGemini = true; continue }
     const value = args[++i]
     if (!value || value.startsWith('--')) throw new Error(`${flag} needs a path`)
     if (flag === '--claude-settings') settings = resolve(value)
     else if (flag === '--codex-home') homes.push(resolve(value))
     else if (flag === '--grok-config') grok = resolve(value)
+    else if (flag === '--gemini-hooks') gemini = resolve(value)
     else throw new Error(`Unknown option: ${flag}`)
   }
   // Defaults count only when that harness is present (its folder exists); anything named
@@ -223,6 +233,9 @@ try {
   // run uses Cursor when ~/.cursor exists or cursor-agent is on PATH.
   const cursorTarget = process.env.ACS_PACKS_CURSOR_GUARD
   const useCursor = cursorTarget === '1' || (cursorTarget !== '0' && (existsSync(cursorHome) || which('cursor-agent')))
+  // agy the same way, with ACS_PACKS_AGY_GUARD; a standalone run uses agy when ~/.gemini exists.
+  const agyTarget = process.env.ACS_PACKS_AGY_GUARD
+  if (!gemini && !noGemini && (agyTarget === '1' || (agyTarget !== '0' && existsSync(join(home, '.gemini'))))) gemini = join(home, '.gemini/config/hooks.json')
   const codexHomes = [...new Set(homes)]
   const byPath = new Map()
   const fileFor = (path, kind) => {
@@ -234,6 +247,7 @@ try {
   const claude = settings ? fileFor(settings, 'claude') : null
   const routes = codexHomes.map((home) => ({ home, hooks: fileFor(join(home, 'hooks.json'), 'codex'), trust: fileFor(join(home, 'config.toml'), 'trust') }))
   const cursor = useCursor ? fileFor(join(cursorHome, 'hooks.json'), 'cursor') : null
+  const agy = gemini ? fileFor(gemini, 'gemini') : null
   const files = [...byPath.values()]
   // Parse each real file before any backup, RPC or write.
   for (const file of files) {
@@ -279,6 +293,10 @@ try {
       const repair = `${shellCommand(process.execPath)} ${shellCommand(fileURLToPath(import.meta.url))} install --no-claude --no-codex`
       console.log(`Cursor ${cursor.path}: ${cursorGuardActive(cursor.value, command) ? 'active' : `missing — repair with: ${repair}`}`)
     }
+    if (agy) {
+      const repair = agyRepairCommand(process.execPath, fileURLToPath(import.meta.url), agy.path)
+      console.log(`agy ${agy.path}: ${agyGuardActive(agy.value, command) ? 'active' : `missing — repair with: ${repair}`}`)
+    }
   } else {
     let backup
     const changed = new Set()
@@ -302,7 +320,8 @@ try {
     const remember = (file) => {
       const saved = state.files[file.path]
       // A repaired entry must be removed on uninstall, even if it predated the installer.
-      const repaired = !saved && file.kinds.has('cursor') && hasCursorGuard(readCursorHooks(file.path, file.before))
+      const repaired = !saved && ((file.kinds.has('cursor') && hasCursorGuard(readCursorHooks(file.path, file.before)))
+        || (file.kinds.has('gemini') && Object.hasOwn(readAgyHooks(file.path, file.before), AGY_GUARD_KEY)))
       state.files[file.path] = { before: saved ? saved.before : file.before, after: snapshot(file.path),
         kind: [...file.kinds].find((kind) => kind !== 'claude') ?? 'claude',
         modified: repaired || !!saved?.modified || !!saved && !same(file.before, saved.after) }
@@ -313,6 +332,7 @@ try {
         if (file.kinds.has('claude')) added = addHooks(file.value, ['Bash', 'Monitor']) || added
         if (file.kinds.has('codex')) added = addHooks(file.value, ['^Bash$'], true) || added
         if (file.kinds.has('cursor')) added = addCursorGuard(file.value) || added
+        if (file.kinds.has('gemini')) added = addAgyGuard(file.value) || added
         if (added) write(file, JSON.stringify(file.value, null, 2) + '\n')
       }
       const collected = new Map(), results = new Map()
@@ -355,6 +375,7 @@ try {
           const clean = hookFile(file, current)
           if (file.kinds.has('claude') || file.kinds.has('codex')) removeHooks(clean, matchers)
           if (file.kinds.has('cursor')) removeCursorGuard(clean)
+          if (file.kinds.has('gemini')) delete clean[AGY_GUARD_KEY]
           text = same(clean, file.value) ? textOf(current) : JSON.stringify(clean, null, 2) + '\n'
           // Cursor's hooks.json can resolve to the same file as another harness's settings.
           keep = keepCodex || keepClaude || (!file.kinds.has('cursor') && hasCursorGuard(clean))
