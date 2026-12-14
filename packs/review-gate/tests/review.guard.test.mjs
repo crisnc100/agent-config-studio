@@ -655,3 +655,78 @@ test('R2 a ! alias the guard cannot read through is refused, gated word or not',
   for (const command of [`git -c 'alias.p=!git log -n "$1"' p 5`, `git -c 'alias.p=!git "$@"' p status`, `git -c 'alias.s=!git status' s`])
     allowed(guard(command))
 })
+test('agy payloads get exactly one decision object on stdout, exit 0, on every path', () => {
+  const agyPayload = (toolCall) => JSON.stringify({ hookEventName: 'PreToolUse', conversationId: 'c', stepIdx: 2, toolCall })
+  const agy = (input, ...args) => run(process.execPath, [join(HOOKS, 'agent-guard.mjs'), ...args], { input })
+  const decision = (r) => {
+    assert.equal(r.status, 0, r.out)
+    assert.notEqual(r.stdout, '', 'agy runs the command on empty stdout')
+    assert.equal(r.stdout.trimEnd().split('\n').length, 1, r.out)
+    return JSON.parse(r.stdout)
+  }
+  const denied = (r, reason) => {
+    const reply = decision(r)
+    assert.deepEqual(Object.keys(reply).sort(), ['decision', 'reason'], r.out)
+    assert.equal(reply.decision, 'deny', r.out)
+    assert.match(reply.reason, /^review gate: /, r.out)
+    assert.match(reply.reason, reason, r.out)
+  }
+  const passed = (r) => assert.deepEqual(decision(r), { decision: 'allow' }, r.out)
+  const push = { name: 'run_command', args: { CommandLine: 'git push --no-verify origin main', WaitMsBeforeAsync: 5000 } }
+  denied(agy(agyPayload(push)), /agents may not run git push --no-verify/)
+  denied(agy(agyPayload(push), '--agy'), /agents may not run git push --no-verify/)
+  passed(agy(agyPayload({ name: 'run_command', args: { CommandLine: 'ls' } })))
+  passed(agy(agyPayload({ name: 'run_command', args: { CommandLine: 'ls' } }), '--agy'))
+  passed(agy(agyPayload({ name: 'read_file', args: { Path: '/tmp/a.txt' } })))
+  passed(agy(agyPayload({ name: 'read_file', args: { Path: '/tmp/a.txt' } }), '--agy'))
+  for (const call of [{ name: 'run_command' }, { name: 'run_command', args: {} }, { name: 'run_command', args: { CommandLine: ['git', 'push'] } }])
+    denied(agy(agyPayload(call), '--agy'), /CommandLine string/)
+  denied(agy(agyPayload({ name: 'run_command', args: {} })), /CommandLine string/)
+  denied(agy(agyPayload({ name: 'run_command', args: { CommandLine: "echo 'unfinished" } })), /guard error/)
+  for (const input of ['{', '', 'null', '{}', '[]', JSON.stringify({ command: 'git push --no-verify' })])
+    denied(agy(input, '--agy'), /guard error|toolCall/)
+  denied(agy('{ "hookEventName" : "PreToolUse", "toolCall": {'), /guard error/)
+})
+test('the Claude, Codex and Cursor answers are unchanged beside the agy branch', () => {
+  const claude = guard('git push --no-verify')
+  assert.equal(claude.status, 2, claude.out)
+  assert.equal(claude.stdout, '', claude.out)
+  assert.match(claude.stderr, /^review gate: agents may not run git push --no-verify/)
+  allowed(guard('ls'))
+  assert.equal(guard('ls').stdout, '')
+  const cursor = run(process.execPath, [join(HOOKS, 'agent-guard.mjs')], { input: JSON.stringify({ hook_event_name: 'beforeShellExecution', command: 'ls' }) })
+  assert.equal(cursor.stdout, '{}\n', cursor.out)
+  const otherTool = run(process.execPath, [join(HOOKS, 'agent-guard.mjs')], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: {} }) })
+  assert.equal(otherTool.status, 0, otherTool.out)
+  assert.equal(otherTool.stdout + otherTool.stderr, '', otherTool.out)
+})
+test('without node the launcher denies every agy call in agy\'s format, and leaves the other answers as they were', () => {
+  const path = join(ROOT, 'no-node-agy'); mkdirSync(path, { recursive: true })
+  for (const name of ['cat', 'grep']) if (!existsSync(join(path, name))) symlinkSync(name === 'cat' ? '/bin/cat' : '/usr/bin/grep', join(path, name))
+  const noNode = (input, ...args) => run('/bin/sh', [launcher, ...args], { env: env({ PATH: path }), input })
+  const deny = { decision: 'deny', reason: 'review gate: node could not start' }
+  const agyPayload = (command) => JSON.stringify({ hookEventName: 'PreToolUse', toolCall: { name: 'run_command', args: { CommandLine: command } } })
+  for (const command of ['ls', 'git status', 'git push --no-verify origin main']) {
+    for (const [label, input, args] of [
+      ['--agy', agyPayload(command), ['--agy']],
+      ['the agy payload without the flag', agyPayload(command), []],
+      ['spaced and split over lines', `{ "hookEventName" :\n "PreToolUse", "toolCall": { "name": "run_command", "args": { "CommandLine": ${JSON.stringify(command)} } } }`, []],
+    ]) {
+      const r = noNode(input, ...args)
+      assert.equal(r.status, 0, `${label} ${command}: ${r.out}`)
+      assert.equal(r.stderr, '', `${label} ${command}`)
+      assert.equal(r.stdout.trimEnd().split('\n').length, 1, `${label} ${command}`)
+      assert.deepEqual(JSON.parse(r.stdout), deny, `${label} ${command}`)
+    }
+  }
+  for (const input of ['', '{', 'null']) assert.deepEqual(JSON.parse(noNode(input, '--agy').stdout), deny, JSON.stringify(input))
+  const cursor = noNode(JSON.stringify({ hook_event_name: 'beforeShellExecution', command: 'ls' }))
+  assert.equal(cursor.status, 0, cursor.out)
+  assert.equal(cursor.stdout, '{"permission":"deny","user_message":"review gate: node could not start","agent_message":"review gate: node could not start"}\n')
+  const claude = noNode(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'ls' } }))
+  assert.equal(claude.status, 0, claude.out); assert.equal(claude.stdout, '')
+  assert.equal(claude.stderr, 'review gate: warning: node could not start; command was not checked\n')
+  const bypass = noNode(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push --no-verify' } }))
+  assert.equal(bypass.status, 2, bypass.out); assert.equal(bypass.stdout, '')
+  assert.equal(bypass.stderr, 'review gate: agents may not bypass review hooks; node could not start\n')
+})

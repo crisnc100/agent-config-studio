@@ -15,6 +15,19 @@ import { tempDir } from './fixtures/cleanup.mjs';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.env.HOME = fs.realpathSync(tempDir('acs-allow-command-import-'));
 const { allowCommandsProblem, argvFor } = await import(path.join(ROOT, 'tools', 'ask-model.mjs'));
+const REPO_HOOKS = path.join(ROOT, 'packs', 'review-gate', 'runtime', 'hooks');
+
+// An agy build refuses to start without the agent guard in ~/.gemini/config/hooks.json: the fixture home gets the
+// review-gate runtime (a link to this checkout's) and the guard's entry, as the installer writes it.
+function installAgyGuard(home) {
+  const runtime = path.join(home, '.agent-config-studio', 'review-gate', 'hooks');
+  fs.mkdirSync(path.dirname(runtime), { recursive: true });
+  fs.symlinkSync(REPO_HOOKS, runtime);
+  const r = spawnSync(process.execPath, [path.join(runtime, 'install-agent-guard.mjs'), 'install', '--no-claude', '--no-codex',
+    '--gemini-hooks', path.join(home, '.gemini', 'config', 'hooks.json')],
+  { env: { HOME: home, PATH: '/usr/bin:/bin', ACS_PACKS_CURSOR_GUARD: '0' }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+}
 const MODELS = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.default.json'), 'utf8')).models;
 const NEON = MODELS.neon;
 const ASK = path.join(ROOT, 'tools', 'ask-model.mjs');
@@ -112,6 +125,7 @@ function fixture(t) {
   const stubs = path.join(dir, 'stubs');
   const tmp = path.join(dir, 'tmp');
   for (const d of [home, work, stubs, tmp]) fs.mkdirSync(d);
+  installAgyGuard(home);
   const env = { HOME: home, PATH: `${stubs}:/usr/bin:/bin`, TMPDIR: tmp, GIT_CONFIG_NOSYSTEM: '1' };
   assert.equal(spawnSync('/usr/bin/git', ['init', '-q'], { cwd: work, env }).status, 0);
   const prompt = path.join(dir, 'brief.md');

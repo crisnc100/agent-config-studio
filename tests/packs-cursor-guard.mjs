@@ -126,6 +126,7 @@ const denied = (r, reason) => {
   const legacy = invoke('status');
   ok('standalone status reports the old launcher entry as needing repair', legacy.code === 0
     && /Cursor.*repair with:/.test(legacy.stdout), legacy.out);
+  ok('the Cursor repair command leaves agy alone', /^Cursor .*repair with: .* install --no-claude --no-codex --no-gemini$/m.test(legacy.stdout), legacy.out);
   const fixed = invoke('install');
   const repaired = read(file).hooks.beforeShellExecution;
   ok('standalone install repairs the old entry in place and preserves a user hook using the same launcher', fixed.code === 0

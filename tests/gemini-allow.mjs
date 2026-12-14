@@ -1,5 +1,5 @@
 /**
- * Inside ~/.gemini, isDenied() allows GEMINI.md, config/skills.json, config/skills/**
+ * Inside ~/.gemini, isDenied() allows GEMINI.md, config/skills.json, config/skills/**, config/hooks.json
  * and the folders on the way to them, by any letter case, under a plain HOME, a
  * symlinked HOME and a ~/.gemini that is itself a link. Each layout runs in its
  * own child process, since lib/paths.js reads HOME once at load.
@@ -22,10 +22,10 @@ const ok = (name, cond, detail = '') => {
 const put = (f, body = 'x\n') => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); };
 
 const DENIED = ['oauth_creds.json', '.env', 'settings.json', 'mcp-oauth-tokens.json', 'google_accounts.json',
-  'antigravity/x', 'config/config.json', 'config/hooks.json', 'config/rules/a.md', 'CONFIG/new.json',
+  'antigravity/x', 'config/config.json', 'config/other.json', 'config/hooks.json.bak', 'config/hooks.json/x', 'config/rules/a.md', 'CONFIG/new.json',
   'GEMINI.md.bak', 'config/skills.json/x', 'config/skills.json.bak', 'config/skillsX/a'];
 const ALLOWED = ['GEMINI.md', 'gemini.md', 'config/skills.json', 'CONFIG/SKILLS.JSON',
-  'config/skills', 'config/skills/s/SKILL.md'];
+  'config/skills', 'config/skills/s/SKILL.md', 'config/hooks.json', 'CONFIG/HOOKS.JSON'];
 const ANCESTORS = ['', 'config', 'CONFIG'];
 
 // Child: print isDenied for every path asked, and resolveSafe's verdict for each.
@@ -65,7 +65,7 @@ function table(label, home, bases) {
     const g = got[p];
     const shown = `${base === bases[0] ? '' : `[${base}] `}~/.gemini${rel ? `/${rel}` : ''}`;
     if (want === 'denied') ok(`${shown} is denied`, g.denied === true && g.safe === 403, JSON.stringify(g));
-    else if (rel === 'config/skills' || rel.startsWith('config/skills/')) {
+    else if (rel === 'config/skills' || rel.startsWith('config/skills/') || rel === 'config/hooks.json') {
       ok(`${shown} is allowed and resolves as safe`, g.denied === false && g.safe === 'ok', JSON.stringify(g));
     } else ok(`${shown} is ${want}`, g.denied === false, JSON.stringify(g));
   }
@@ -80,6 +80,7 @@ function table(label, home, bases) {
   const got = table('plain HOME', home, [path.join(home, '.gemini')]);
   ok('GEMINI.md resolves as safe', got[path.join(home, '.gemini', 'GEMINI.md')].safe === 'ok');
   ok('config/skills.json resolves as safe', got[path.join(home, '.gemini', 'config', 'skills.json')].safe === 'ok');
+  ok('config/hooks.json resolves as safe', got[path.join(home, '.gemini', 'config', 'hooks.json')].safe === 'ok');
   const other = judge(home, [path.join(home, '.claude', 'CLAUDE.md'), path.join(home, '.geminix', 'a.md')]);
   ok('a path outside ~/.gemini is untouched by the allow list (~/.claude/CLAUDE.md)', other[path.join(home, '.claude', 'CLAUDE.md')].denied === false);
   ok('a sibling folder whose name starts with .gemini is not inside it', other[path.join(home, '.geminix', 'a.md')].denied === false);

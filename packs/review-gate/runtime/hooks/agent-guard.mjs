@@ -447,12 +447,28 @@ function answerCursor(reason) {
   console.log(JSON.stringify(reason ? { permission: 'deny', user_message: message, agent_message: message } : {}))
 }
 
-let raw = '', cursor = process.argv.includes('--cursor', 2)
+// agy runs the command when a hook exits 0 with nothing on stdout, and {} denies with an empty reason, so every agy
+// answer names its decision.
+function answerAgy(reason) {
+  console.log(JSON.stringify(reason ? { decision: 'deny', reason: `review gate: ${reason}` } : { decision: 'allow' }))
+}
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+let raw = '', agy = process.argv.includes('--agy', 2), cursor = !agy && process.argv.includes('--cursor', 2)
 try {
   raw = readFileSync(0, 'utf8')
   const payload = JSON.parse(raw)
-  cursor ||= payload?.hook_event_name === 'beforeShellExecution'
-  if (cursor) {
+  if (!agy) cursor ||= payload?.hook_event_name === 'beforeShellExecution'
+  agy ||= !cursor && payload?.hookEventName === 'PreToolUse' && isObject(payload.toolCall)
+  if (agy) {
+    const call = isObject(payload) ? payload.toolCall : undefined
+    if (!isObject(call) || typeof call.name !== 'string') answerAgy('agy hook payload must contain a toolCall with a name')
+    else if (call.name !== 'run_command') answerAgy(null)
+    else {
+      const command = isObject(call.args) ? call.args.CommandLine : undefined
+      answerAgy(typeof command === 'string' ? inspectShell(command) : 'agy run_command payload must contain a CommandLine string')
+    }
+  } else if (cursor) {
     const isObject = payload !== null && typeof payload === 'object' && !Array.isArray(payload)
     const command = isObject && Object.hasOwn(payload, 'command') ? payload.command : undefined
     answerCursor(typeof command === 'string' ? inspectShell(command) : 'Cursor hook payload must contain a command string')
@@ -467,9 +483,12 @@ try {
   }
 } catch (error) {
   const reason = `guard error: ${String(error.message).replace(/[\r\n]/g, ' ')}`
-  // Unparseable input that still names the Cursor event is denied in Cursor's format, not Claude's exit code.
-  if (cursor || (error instanceof SyntaxError && /[{,]\s*"hook_event_name"\s*:\s*"beforeShellExecution"/.test(raw))) {
+  // Unparseable input that still names the Cursor or agy event is denied in that harness's format, not Claude's exit code.
+  if (agy) answerAgy(reason)
+  else if (cursor || (error instanceof SyntaxError && /[{,]\s*"hook_event_name"\s*:\s*"beforeShellExecution"/.test(raw))) {
     answerCursor(reason)
+  } else if (error instanceof SyntaxError && /[{,]\s*"hookEventName"\s*:\s*"PreToolUse"/.test(raw)) {
+    answerAgy(reason)
   } else {
     const blocked = sensitive(raw)
     console.error(`review gate: ${blocked ? '' : 'warning: '}${reason}`)

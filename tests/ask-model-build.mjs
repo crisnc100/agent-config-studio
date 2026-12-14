@@ -13,6 +13,19 @@ const installer = path.join(repo, 'bin', 'model-id.mjs');
 const neon = JSON.parse(fs.readFileSync(path.join(repo, 'models.default.json'), 'utf8')).models.neon;
 const helperNames = ['agy-builder.mjs', 'agy-builder-source.mjs'];
 const diagnostic = 'auth-diagnostic-canary';
+const REPO_HOOKS = path.join(repo, 'packs', 'review-gate', 'runtime', 'hooks');
+
+// An agy build refuses to start without the agent guard in ~/.gemini/config/hooks.json: the fixture home gets the
+// review-gate runtime (a link to this checkout's) and the guard's entry, as the installer writes it.
+function installAgyGuard(home) {
+  const runtime = path.join(home, '.agent-config-studio', 'review-gate', 'hooks');
+  fs.mkdirSync(path.dirname(runtime), { recursive: true });
+  fs.symlinkSync(REPO_HOOKS, runtime);
+  const r = spawnSync(process.execPath, [path.join(runtime, 'install-agent-guard.mjs'), 'install', '--no-claude', '--no-codex',
+    '--gemini-hooks', path.join(home, '.gemini', 'config', 'hooks.json')],
+  { env: { HOME: home, PATH: '/usr/bin:/bin', ACS_PACKS_CURSOR_GUARD: '0' }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+}
 
 
 const SHA_OR_NULL = (v) => v === null || (typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v));
@@ -45,6 +58,7 @@ function fixture(t) {
   const root = path.join(base, 'work');
   const stubs = path.join(base, 'stubs');
   for (const dir of [home, root, stubs]) fs.mkdirSync(dir);
+  installAgyGuard(home);
   const bin = path.join(stubs, 'agy');
   const vendorCalled = path.join(base, 'vendor-called');
   for (const executable of [bin, path.join(stubs, 'claude'), path.join(stubs, 'codex')]) {
@@ -507,6 +521,88 @@ test('build rejects non-root directories, the home tree and noncanonical Git roo
     assert.ok(!fs.existsSync(f.versionCalled));
     assert.ok(!fs.existsSync(f.called));
   }
+});
+
+test('an agy build refuses to start without the agent guard in ~/.gemini/config/hooks.json, and starts with it', (t) => {
+  const f = fixture(t);
+  f.fakeAgy();
+  const file = path.join(f.home, '.gemini', 'config', 'hooks.json');
+  const guarded = fs.readFileSync(file, 'utf8');
+  const entry = JSON.parse(guarded)['acs-review-gate'];
+  const refused = (label) => {
+    const r = f.ask([]);
+    assert.equal(r.status, 4, `${label}: ${r.stderr}`);
+    const out = JSON.parse(r.stdout);
+    assert.match(out.error, /agent guard is missing from .*\.gemini\/config\/hooks\.json, so the build was not started: install it with: ACS_PACKS_CURSOR_GUARD=0 .*install-agent-guard\.mjs install --no-claude --no-codex --gemini-hooks /, label);
+    assert.ok(!Object.hasOwn(out, 'build'), label);
+    assert.ok(!fs.existsSync(f.versionCalled), `${label}: agy --version ran`);
+    assert.ok(!fs.existsSync(f.called), `${label}: agy ran`);
+    assert.deepEqual(fs.readdirSync(f.sessionTmp), [], label);
+  };
+  fs.writeFileSync(file, JSON.stringify({ cmux: { PreToolUse: [] } }));
+  refused('no guard key');
+  fs.rmSync(file);
+  refused('no hooks.json');
+  fs.writeFileSync(file, JSON.stringify({ 'acs-review-gate': { ...entry, PreToolUse: [{ ...entry.PreToolUse[0], matcher: '*' }] } }));
+  refused('an edited entry');
+  fs.writeFileSync(file, '[]');
+  const shape = f.ask([]);
+  assert.equal(shape.status, 4, shape.stderr);
+  assert.match(JSON.parse(shape.stdout).error, /hooks\.json must be a JSON object.*so the build was not started/);
+  assert.ok(!fs.existsSync(f.versionCalled) && !fs.existsSync(f.called));
+  fs.rmSync(path.join(f.home, '.agent-config-studio', 'review-gate'), { recursive: true, force: true });
+  fs.writeFileSync(file, guarded);
+  const noRuntime = f.ask([]);
+  assert.equal(noRuntime.status, 4, noRuntime.stderr);
+  assert.match(JSON.parse(noRuntime.stdout).error, /guard runtime is not installed, so the build was not started: install it with: acs packs install review-gate --part agent-guard/);
+  assert.ok(!fs.existsSync(f.versionCalled) && !fs.existsSync(f.called));
+  installAgyGuard(f.home);
+  const started = f.ask([]);
+  assert.equal(started.status, 0, started.stderr);
+  assert.ok(fs.existsSync(f.called), 'agy ran with the guard present');
+});
+
+test('an agy build refuses to start when the launcher the guard entry names or its agent-guard.mjs is unusable', (t) => {
+  const f = fixture(t);
+  f.fakeAgy();
+  // A copy of the runtime, not the link installAgyGuard makes, so the test can break its files.
+  const runtime = path.join(f.home, '.agent-config-studio', 'review-gate', 'hooks');
+  fs.unlinkSync(runtime);
+  fs.cpSync(REPO_HOOKS, runtime, { recursive: true, verbatimSymlinks: true });
+  fs.rmSync(path.join(f.home, '.gemini', 'config', 'hooks.json'));
+  const r = spawnSync(process.execPath, [path.join(runtime, 'install-agent-guard.mjs'), 'install', '--no-claude', '--no-codex',
+    '--gemini-hooks', path.join(f.home, '.gemini', 'config', 'hooks.json')],
+  { env: { HOME: f.home, PATH: '/usr/bin:/bin', ACS_PACKS_CURSOR_GUARD: '0' }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const launcher = path.join(runtime, 'agent-guard');
+  const script = path.join(runtime, 'agent-guard.mjs');
+  const keep = { launcher: fs.readFileSync(launcher), script: fs.readFileSync(script) };
+  const state = path.join(f.home, '.agent-config-studio', 'packs', 'state.json');
+  const refused = (label, error) => {
+    const out = f.ask([]);
+    assert.equal(out.status, 4, `${label}: ${out.stderr}`);
+    assert.match(JSON.parse(out.stdout).error, error, label);
+    assert.ok(!fs.existsSync(f.versionCalled), `${label}: agy --version ran`);
+    assert.ok(!fs.existsSync(f.called), `${label}: agy ran`);
+  };
+  const quoted = (file) => file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  fs.rmSync(launcher);
+  refused('a missing launcher', new RegExp(`agent guard's ${quoted(launcher)} is missing, so the build was not started: repair it with: acs packs install review-gate --part agent-guard$`));
+  fs.mkdirSync(path.dirname(state), { recursive: true });
+  fs.writeFileSync(state, JSON.stringify({ packs: { 'review-gate': { parts: { 'agent-guard': { harnesses: ['agy'] } } } } }));
+  refused('a missing launcher of a recorded install', new RegExp(`agent guard's ${quoted(launcher)} is missing, so the build was not started: repair it with: acs packs update review-gate --replace$`));
+  fs.writeFileSync(launcher, keep.launcher, { mode: 0o644 });
+  refused('a launcher that is not executable', new RegExp(`agent guard's ${quoted(launcher)} is not executable, so the build was not started: repair it with: chmod \\+x `));
+  fs.chmodSync(launcher, 0o755);
+  fs.rmSync(script);
+  refused('a missing agent-guard.mjs', new RegExp(`agent guard's ${quoted(script)} is missing, so the build was not started: repair it with: acs packs update review-gate --replace$`));
+  fs.writeFileSync(script, keep.script);
+  fs.rmSync(path.join(runtime, 'gemini-hooks.mjs'));
+  refused('a missing gemini-hooks.mjs of a recorded install', /guard runtime is damaged, so the build was not started: repair it with: acs packs update review-gate --replace$/);
+  fs.cpSync(path.join(REPO_HOOKS, 'gemini-hooks.mjs'), path.join(runtime, 'gemini-hooks.mjs'));
+  const started = f.ask([]);
+  assert.equal(started.status, 0, started.stderr);
+  assert.ok(fs.existsSync(f.called), 'agy ran with the runtime whole again');
 });
 
 test('build checks the token before probing agy and requires the tested version before opening a session', (t) => {
