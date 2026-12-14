@@ -298,28 +298,50 @@ const AGY_TOKEN_FILE = /file-based token storage/i;
 const AGY_TOKEN_PATH = path.join('.gemini', 'antigravity-cli', 'antigravity-oauth-token');
 /**
  * Why an agy build may not start: the agent guard's entry is not active in ~/.gemini/config/hooks.json, the file
- * agy loads for a build (builds run on the real home). The test is the installer's own, imported from the installed
- * review-gate runtime, which is where the guard's launcher and installer live; an absent runtime means no guard.
+ * agy loads for a build (builds run on the real home), or the launcher that entry names, or the agent-guard.mjs it runs,
+ * is gone or unusable. The test is the installer's own, imported from the installed review-gate runtime, which is
+ * where the guard's launcher and installer live; an absent runtime means no guard.
  */
 async function agyGuardProblem() {
   const home = os.homedir();
   const hooks = path.join(home, '.gemini', 'config', 'hooks.json');
   const installer = path.join(home, '.agent-config-studio', 'review-gate', 'hooks', 'install-agent-guard.mjs');
+  // A recorded install is not redone by `acs packs install` (it plans nothing for a recorded part); only
+  // update --replace puts its runtime files back.
+  let recorded = false;
+  try { recorded = !!JSON.parse(fs.readFileSync(path.join(home, '.agent-config-studio', 'packs', 'state.json'), 'utf8'))?.packs?.['review-gate']; } catch {}
+  const reinstall = recorded ? 'acs packs update review-gate --replace' : 'acs packs install review-gate --part agent-guard';
   let lib, real;
   try {
     real = fs.realpathSync(installer);
     lib = await import(pathToFileURL(path.join(path.dirname(real), 'gemini-hooks.mjs')).href);
   } catch {
-    return `the agent guard is missing from ${hooks} and the review gate's guard runtime is not installed, so the build was not started: `
-      + 'install it with: acs packs install review-gate --part agent-guard';
+    return `the agent guard is missing from ${hooks} and the review gate's guard runtime is ${recorded ? 'damaged' : 'not installed'}, so the build was not started: `
+      + `${recorded ? 'repair' : 'install'} it with: ${reinstall}`;
+  }
+  // The installer's module URL resolves through links, so its command names the launcher beside the real file.
+  const launcher = path.join(path.dirname(real), 'agent-guard');
+  const script = path.join(path.dirname(real), 'agent-guard.mjs');
+  const unusable = (file, mode) => {
+    let stat;
+    try { stat = fs.statSync(file); } catch { return `${file} is missing`; }
+    if (!stat.isFile()) return `${file} is not a regular file`;
+    try { fs.accessSync(file, mode); } catch { return `${file} is not ${mode === fs.constants.X_OK ? 'executable' : 'readable'}`; }
+    return null;
+  };
+  // update --replace compares file contents only, so it leaves a launcher or script whose mode alone changed as it is.
+  for (const [file, mode, fix] of [[launcher, fs.constants.X_OK, 'chmod +x'], [script, fs.constants.R_OK, 'chmod u+r']]) {
+    const why = unusable(file, mode);
+    if (!why) continue;
+    const repair = /missing|regular/.test(why) ? reinstall : `${fix} ${lib.shellCommand(file)}`;
+    return `the agent guard's ${why}, so the build was not started: repair it with: ${repair}`;
   }
   const repair = lib.agyRepairCommand(process.execPath, real, hooks);
   let bytes = null;
   try { bytes = fs.readFileSync(hooks); } catch (e) { if (e.code !== 'ENOENT') return `${hooks} could not be read (${e.code || e.message}), so the build was not started`; }
   let doc;
   try { doc = lib.readGeminiHooks(hooks, bytes); } catch (e) { return `${e.message}, so the build was not started`; }
-  // The installer's module URL resolves through links, so its command names the launcher beside the real file.
-  if (lib.agyGuardActive(doc, lib.shellCommand(path.join(path.dirname(real), 'agent-guard')))) return null;
+  if (lib.agyGuardActive(doc, lib.shellCommand(launcher))) return null;
   return `the agent guard is missing from ${hooks}, so the build was not started: install it with: ${repair}`;
 }
 

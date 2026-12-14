@@ -1,5 +1,6 @@
 // Shared by install-agent-guard.mjs, lib/packs.js and ask-model (through the installed runtime) so all three read
 // agy's ~/.gemini/config/hooks.json and recognise the guard's entry the same way.
+import { isDeepStrictEqual } from 'node:util'
 import { shellCommand } from './cursor-hooks.mjs'
 
 export { shellCommand }
@@ -27,9 +28,10 @@ export function readGeminiHooks(path, bytes) {
   return doc
 }
 
-// Active means the ACS key holds exactly the entry install writes; an edited or stale entry needs repair.
+// Active means the ACS key holds exactly the entry install writes, in any key order (another program may rewrite the
+// file); an edited or stale entry needs repair.
 export const agyGuardActive = (doc, command) => Object.hasOwn(doc, AGY_GUARD_KEY)
-  && JSON.stringify(doc[AGY_GUARD_KEY]) === JSON.stringify(agyGuardEntry(command))
+  && isDeepStrictEqual(doc[AGY_GUARD_KEY], agyGuardEntry(command))
 
 // Cursor is left alone so a repair for agy changes only agy's file.
 export const agyRepairCommand = (node, installer, hooksPath) =>

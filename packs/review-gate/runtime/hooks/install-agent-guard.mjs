@@ -290,7 +290,7 @@ try {
     if (claude) for (const matcher of ['Bash', 'Monitor']) console.log(`Claude ${matcher}: ${entry(claude, matcher) ? 'present' : 'missing'}`)
     for (const route of routes) report(route, entry(route.hooks, '^Bash$') ? await listHooks(route.home) : null, true)
     if (cursor) {
-      const repair = `${shellCommand(process.execPath)} ${shellCommand(fileURLToPath(import.meta.url))} install --no-claude --no-codex`
+      const repair = `${shellCommand(process.execPath)} ${shellCommand(fileURLToPath(import.meta.url))} install --no-claude --no-codex --no-gemini`
       console.log(`Cursor ${cursor.path}: ${cursorGuardActive(cursor.value, command) ? 'active' : `missing — repair with: ${repair}`}`)
     }
     if (agy) {
@@ -377,9 +377,10 @@ try {
           if (file.kinds.has('cursor')) removeCursorGuard(clean)
           if (file.kinds.has('gemini')) delete clean[AGY_GUARD_KEY]
           text = same(clean, file.value) ? textOf(current) : JSON.stringify(clean, null, 2) + '\n'
-          // Cursor's hooks.json can resolve to the same file as another harness's settings.
+          // Cursor's and agy's hooks.json can resolve to the same file as another harness's settings.
           keep = keepCodex || keepClaude || (!file.kinds.has('cursor') && hasCursorGuard(clean))
-            || (file.kinds.has('cursor') && hasLegacyGuard(clean))
+            || (!file.kinds.has('gemini') && Object.hasOwn(clean, AGY_GUARD_KEY))
+            || ((file.kinds.has('cursor') || file.kinds.has('gemini')) && hasLegacyGuard(clean))
         }
         if (!keep && saved && !saved.modified && same(current, saved.after)) text = saved.before ? textOf(saved.before) : null
         else if (!keep && saved?.before === null && (file.kinds.has('trust') ? !text.trim() : !Object.keys(JSON.parse(text)).length)) text = null
