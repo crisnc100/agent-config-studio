@@ -7,9 +7,9 @@ Antigravity and Cursor. It runs on your computer and opens in your browser.
 
 With it you can:
 
-- read and edit each tool's instructions, skills, MCP servers, hooks and settings in one place;
-- go back to any earlier version: every change is kept in a history;
-- see how much of each subscription you have left;
+- see each tool's instructions, skills, MCP servers, hooks and settings in one place, and edit most of them;
+- go back to an earlier version of a file you changed in the app: each change is kept in a history;
+- see how much of your Claude, Codex, Grok and Antigravity subscriptions you have left;
 - choose which model does which job (building, reviewing, advising), and keep every tool's notes about your models in sync;
 - add optional packs, such as a code review that checks a branch before it is pushed.
 

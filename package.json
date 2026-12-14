@@ -1,7 +1,7 @@
 {
   "name": "agent-config-studio",
   "version": "1.4.0",
-  "description": "One local app to see and edit the setup of your AI coding tools (Claude Code, Codex, Grok, Antigravity, Cursor), with a history of every change.",
+  "description": "One local app to see and edit the setup of your AI coding tools (Claude Code, Codex, Grok, Antigravity, Cursor), with a history of the changes you make.",
   "keywords": ["claude-code", "codex", "grok", "antigravity", "cursor", "agents", "config", "skills", "mcp", "cli"],
   "homepage": "https://github.com/crisnc100/agent-config-studio#readme",
   "bugs": { "url": "https://github.com/crisnc100/agent-config-studio/issues" },
