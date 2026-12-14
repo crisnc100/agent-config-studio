@@ -20,3 +20,9 @@ A cross-model check (Astra) of commit 5686ff6 found this weakening: "`tests/guid
 If a goal conflicts with an existing assertion, stop before editing and say which.
 
 Before your last commit, list each check, guard, rule or output you added or changed. For each, name every other path that reaches the same data or state (other entry points, early returns, feature switches, other callers, the same pattern elsewhere) and the code that consumes it. Mark each: applied; not needed, with the reason; or not handled. Fix what is inside this brief's scope and report the rest. Do this once and put the list in your report.
+
+## Answer to your stop
+- The anchor is optional: `<path>` or `<path>#<anchor>`. The Packs link has none.
+- The mixed-duplicate assertion (`tests/guide-moved.mjs:223`) was added on this branch. Change its relative fixture to the plain `docs/guide.md#linux`, so it still proves that a full link and a relative link to the same destination count as a duplicate.
+- `./docs/guide.md#...` must fail as malformed. Add that as its own mutation.
+Then build.
