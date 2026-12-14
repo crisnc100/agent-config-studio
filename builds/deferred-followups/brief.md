@@ -53,3 +53,6 @@ Commits:
 Write `builds/deferred-followups/report.md` with the checks and the list below. Add it with `git add -f`.
 
 Before your last commit, list each check, guard, rule or output you added or changed. For each, name every other path that reaches the same data or state (other entry points, early returns, feature switches, other callers, the same pattern elsewhere) and the code that consumes it. Mark each: applied; not needed, with the reason; or not handled. Fix what is inside this brief's scope and report the rest. Do this once and put the list in your report.
+
+## If your sandbox cannot write git's index
+Do not commit. Write `builds/deferred-followups/commits.md` listing the four commits, each with its exact file list and message; the orchestrator makes them.
