@@ -58,6 +58,27 @@ const listing = (dir) => { try { return fs.readdirSync(dir); } catch { return []
     ok(`install over ${label} restores the entry and keeps the other keys`, /missing — repair with:/.test(stale.stdout) && fixed.code === 0
       && same(read(file)[AGY_GUARD_KEY], expected) && same(keep(read(file)), others), `${stale.out}\n${fixed.out}`);
   }
+  const reorder = (value) => Array.isArray(value) ? value.map(reorder)
+    : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).reverse().map(([k, v]) => [k, reorder(v)])) : value;
+  const reordered = { ...read(file), [AGY_GUARD_KEY]: reorder(expected) };
+  fs.writeFileSync(file, JSON.stringify(reordered));
+  const reorderedBytes = fs.readFileSync(file, 'utf8');
+  const reorderedStatus = invoke('status');
+  const reorderedInstall = invoke('install');
+  ok('an entry with its keys in another order is active, and reinstall leaves it as it is', JSON.stringify(reordered[AGY_GUARD_KEY]) !== JSON.stringify(expected)
+    && /^agy .*hooks\.json: active$/m.test(reorderedStatus.stdout) && reorderedInstall.code === 0 && fs.readFileSync(file, 'utf8') === reorderedBytes,
+  `${reorderedStatus.out}\n${reorderedInstall.out}`);
+  for (const [label, edit] of [
+    ['an extra field', (entry) => { entry.PreToolUse[0].hooks[0].extra = true; }],
+    ['a changed timeout', (entry) => { entry.PreToolUse[0].hooks[0].timeout = 31; }],
+    ['a changed command', (entry) => { entry.PreToolUse[0].hooks[0].command += ' --other'; }],
+  ]) {
+    const entry = reorder(expected); edit(entry);
+    fs.writeFileSync(file, JSON.stringify({ ...others, [AGY_GUARD_KEY]: entry }));
+    const status = invoke('status');
+    ok(`a reordered entry with ${label} is missing`, /^agy .*hooks\.json: missing — repair with:/m.test(status.stdout), status.out);
+  }
+  invoke('install');
   const removed = invoke('uninstall');
   ok('uninstall removes only the acs-review-gate key', removed.code === 0 && same(read(file), others), removed.out);
 
@@ -150,6 +171,33 @@ const listing = (dir) => { try { return fs.readdirSync(dir); } catch { return []
   const removed = sb.packs([...uninstall, '--yes']);
   ok('uninstalling the guard removes both and leaves the other keys', removed.code === 0 && same(read(file), others)
     && !String(sb.read(path.join(sb.home, '.claude/settings.json'))).includes('agent-guard') && backups.length > 0, removed.out);
+}
+
+{
+  // agy's hooks.json linked to Claude's settings: uninstalling either harness keeps the other's guard, in both orders.
+  const sb = sandbox('agy-guard-shared', { clis: [], modelId: false, dirs: ['claude', 'agy'] });
+  const config = path.join(sb.home, '.claude/settings.json');
+  fs.writeFileSync(config, JSON.stringify({ theme: 'dark' }));
+  fs.mkdirSync(path.dirname(hooks(sb.home)), { recursive: true });
+  fs.symlinkSync(config, hooks(sb.home));
+  const installer = path.join(source, 'install-agent-guard.mjs');
+  const extra = { ACS_PACKS_CURSOR_GUARD: '0' };
+  const claude = (action) => sb.run(process.execPath, [installer, action, '--no-codex', '--no-gemini', '--claude-settings', config], { extra });
+  const agy = (action) => sb.run(process.execPath, [installer, action, '--no-claude', '--no-codex', '--gemini-hooks', hooks(sb.home)], { extra });
+  const claudeGuard = () => (read(config).hooks?.PreToolUse ?? []).filter((g) => g.hooks?.some((h) => h.command === shellCommand(path.join(source, 'agent-guard')))).length;
+  for (const [first, second, firstName, secondName] of [[claude, agy, 'Claude', 'agy'], [agy, claude, 'agy', 'Claude']]) {
+    const one = first('install'), two = second('install');
+    const both = one.code === 0 && two.code === 0 && claudeGuard() === 2 && Object.hasOwn(read(config), AGY_GUARD_KEY);
+    const offAgy = agy('uninstall');
+    ok(`${firstName} then ${secondName} installed in one linked file: uninstalling agy keeps Claude's entries and the link`, both && offAgy.code === 0
+      && claudeGuard() === 2 && !Object.hasOwn(read(config), AGY_GUARD_KEY) && fs.lstatSync(hooks(sb.home)).isSymbolicLink(), `${one.out}\n${two.out}\n${offAgy.out}`);
+    const back = agy('install');
+    const offClaude = claude('uninstall');
+    ok(`${firstName} then ${secondName} installed in one linked file: uninstalling Claude keeps agy's entry`, back.code === 0 && offClaude.code === 0
+      && claudeGuard() === 0 && Object.hasOwn(read(config), AGY_GUARD_KEY) && read(config).theme === 'dark', `${back.out}\n${offClaude.out}`);
+    const last = agy('uninstall');
+    ok(`${firstName} then ${secondName}: uninstalling agy last leaves the settings as they were`, last.code === 0 && same(read(config), { theme: 'dark' }), last.out);
+  }
 }
 
 assertRealHomesUnchanged(realBefore, ok);

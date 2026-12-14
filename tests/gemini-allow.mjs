@@ -65,7 +65,7 @@ function table(label, home, bases) {
     const g = got[p];
     const shown = `${base === bases[0] ? '' : `[${base}] `}~/.gemini${rel ? `/${rel}` : ''}`;
     if (want === 'denied') ok(`${shown} is denied`, g.denied === true && g.safe === 403, JSON.stringify(g));
-    else if (rel === 'config/skills' || rel.startsWith('config/skills/')) {
+    else if (rel === 'config/skills' || rel.startsWith('config/skills/') || rel === 'config/hooks.json') {
       ok(`${shown} is allowed and resolves as safe`, g.denied === false && g.safe === 'ok', JSON.stringify(g));
     } else ok(`${shown} is ${want}`, g.denied === false, JSON.stringify(g));
   }
@@ -80,6 +80,7 @@ function table(label, home, bases) {
   const got = table('plain HOME', home, [path.join(home, '.gemini')]);
   ok('GEMINI.md resolves as safe', got[path.join(home, '.gemini', 'GEMINI.md')].safe === 'ok');
   ok('config/skills.json resolves as safe', got[path.join(home, '.gemini', 'config', 'skills.json')].safe === 'ok');
+  ok('config/hooks.json resolves as safe', got[path.join(home, '.gemini', 'config', 'hooks.json')].safe === 'ok');
   const other = judge(home, [path.join(home, '.claude', 'CLAUDE.md'), path.join(home, '.geminix', 'a.md')]);
   ok('a path outside ~/.gemini is untouched by the allow list (~/.claude/CLAUDE.md)', other[path.join(home, '.claude', 'CLAUDE.md')].denied === false);
   ok('a sibling folder whose name starts with .gemini is not inside it', other[path.join(home, '.geminix', 'a.md')].denied === false);
