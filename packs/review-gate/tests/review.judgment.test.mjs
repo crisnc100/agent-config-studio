@@ -582,3 +582,50 @@ test('a selected Grade can carry via its recheck on an identical-tree rewrite', 
   assert.equal(closed(review.id, evidence()).buildAcceptance.invocation.recheckId, recheck.id)
   allowed(script(['--summary']))
 })
+
+test('a second matching PASS Grade with a blocking finding needs its carrier closed', () => {
+  const selected = graded('PASS', BAR)
+  const build = reviewed({ gradeId: selected.id })
+  closed(selected.id)
+  const second = graded('PASS', BAR, undefined, [carryFinding('total.js', 'Second Grade flags total')])
+  const finding = { ...carryFinding('total.js', 'Second Grade issue still stands'), quote: 'export const total = 10' }
+  const carrier = reviewed({ gradeId: selected.id }, [], { STUB_FINDINGS: JSON.stringify({ findings: [finding] }) })
+  assert.deepEqual(carrier.openFindings, [{ record: second.id, id: 'f1' }])
+  const blocking = carrier.findingDetails[0]
+  assert.equal(blocking.severity, 'medium')
+  closed(second.id, undefined, { f1: { status: 'carried' } })
+  const result = closed(build.id, evidence())
+  assert.deepEqual(result.buildAcceptance.invocation, { gradeId: selected.id })
+  refused(close(carrier.id, evidence()), /needs a fixed or rejected status/)
+  const openCarrier = script(['--tier-json'])
+  assert.equal(openCarrier.status, 3, openCarrier.out)
+  assert.equal(JSON.parse(openCarrier.stdout).covered, false)
+
+  fixtureRecord({ type: 'dispute', review: carrier.id, finding: blocking.id, verdict: 'REFUTED', verifier: 'opus' })
+  closed(carrier.id, evidence(), {
+    [blocking.id]: { status: 'rejected', response: 'wrong', reason: 'Independent check refuted this finding', evidence: 'total check' },
+  })
+  const resolved = JSON.parse(allowed(script(['--tier-json'])))
+  assert.equal(resolved.covered, true)
+})
+
+test('a second matching Grade also needs a closed carrier for its recheck findings', () => {
+  const selected = graded('PASS', BAR)
+  const build = reviewed({ gradeId: selected.id })
+  closed(selected.id)
+  const second = graded('FAIL', BAR)
+  const recheck = graded('PASS', BAR, second.id, [carryFinding('retry.js', 'Second Grade recheck flags retry')])
+  const carrier = reviewed({ gradeId: selected.id })
+  assert.deepEqual(carrier.openFindings, [{ record: recheck.id, id: 'r1' }])
+  closed(second.id, undefined, {
+    c1: { status: 'fixed', response: 'real' },
+    c2: { status: 'fixed', response: 'real' },
+    r1: { status: 'carried' },
+  })
+  assert.deepEqual(closed(build.id, evidence()).buildAcceptance.invocation, { gradeId: selected.id })
+  const openCarrier = script(['--tier-json'])
+  assert.equal(openCarrier.status, 3, openCarrier.out)
+  assert.equal(JSON.parse(openCarrier.stdout).covered, false)
+  closed(carrier.id, evidence())
+  assert.equal(JSON.parse(allowed(script(['--tier-json']))).covered, true)
+})
