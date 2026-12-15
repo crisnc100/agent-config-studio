@@ -24,3 +24,12 @@ Home preference is the top-level `buildJudgment` field in `~/.agent-config-studi
 | Applicable Grade selection | Evidence close and later coverage lookup. Criteria, branch, repository, history and prior Grade selection identify the applicable Grade. | Applied to earlier and late Grades. Coverage rechecks the invocation so a new Grade or unresolved competing FAIL can invalidate an earlier close. Independent Grade logging and ordinary reviews keep their existing paths. |
 | Waived or refuted criteria | Grade resolution at build close, coverage revalidation and acceptance summary. | Applied using the log through the applicable Grade close. Existing status validation, recheck, deferral and authorization rules govern the Grade close. Verified waived FAILs appear under unmet criteria. |
 | Grade and recheck finding carriers | Existing Grade close checks carrier references. Coverage admits locally valid closes and removes candidates with missing eligible carriers until no more can be removed. | Applied to exact finding pairs with fresh, complete carrier closes. This allows self-carriers and mutually dependent slices. Partial declared closes may still contribute their own manifest when their dependencies are satisfied. Standalone security and ordinary coverage need no build dependencies. |
+
+## Integration prerequisite
+
+The focused regression at `review.judgment.test.mjs:601` reproduced phase 1 C4 before the runtime change. `--tier-json` exited 0 with `covered: true` while a second matching PASS Grade's blocking finding had an open carrier. The historical [recheck](phase1-recheck.json) retains its verdict.
+
+| Check or output | Entry points and consumers | Disposition |
+| --- | --- | --- |
+| Applicable Grade and recheck finding obligations | Declared coverage for push, summary and merge, including slices, self-carriers and identical-tree carry. | Applied the existing close-status and exact carrier-pair checks to all applicable Grades and their rechecks before combining manifests. Clean sibling PASS Grades need no carrier. |
+| Acceptance authority and ordinary coverage | Declared evidence close, Grade criteria and recheck verdicts, ordinary review and legacy coverage. | No carry changes needed. The selected Grade still supplies acceptance and invocation, and the shared coverage filter applies the additional obligations only to declared reviews. |

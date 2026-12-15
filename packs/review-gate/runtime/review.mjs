@@ -3322,9 +3322,10 @@ function buildReviewContext(build) {
   return `Build acceptance bar and owner-supplied evidence at ${build.head}. Challenge whether the proof covers each criterion and supports its expected result:\n` +
     `${JSON.stringify(build.criteria)}\n`
 }
+const buildGradeRecheck = (entries, grade) => entries.find((e) => e.type === 'review' && e.kind === 'recheck' && e.review === grade.id)
 function buildGradeClose(entries, grade, head) {
   const close = entries.findLast((e) => e.type === 'close' && e.review === grade.id && e.repoId === grade.repoId && e.closeHead === head)
-  const recheck = entries.find((e) => e.type === 'review' && e.kind === 'recheck' && e.review === grade.id)
+  const recheck = buildGradeRecheck(entries, grade)
   return close && close.recheck === recheck?.id ? { close, recheck } : null
 }
 function buildGradeVerdict(entries, grade, close, id) {
@@ -3353,7 +3354,7 @@ function selectBuildGrade(entries, review, head, selectedId) {
     if (!result || other.criteria.some((row) => buildGradeVerdict(entries, other, result.close, row.id) === 'FAIL'))
       return { error: `Competing Build Grade ${other.id} has unresolved failed criteria` }
   }
-  return { grade }
+  return { grade, applicable }
 }
 function buildAcceptance(entries, review, head) {
   const path = option('--build-evidence')
@@ -5019,25 +5020,34 @@ function buildCoverageCloses(entries, closes, tip) {
     const acceptance = close.buildAcceptance
     if (acceptance?.head !== head || !fresh(head)) return false
     const invocation = acceptance.invocation
-    const { grade, error } = selectBuildGrade(entries, review, head, invocation?.gradeId)
+    const { grade, applicable, error } = selectBuildGrade(entries, review, head, invocation?.gradeId)
     if (error || grade?.id !== invocation?.gradeId) return false
     if (!grade) return true
     const result = buildGradeClose(entries, grade, head)
     if (!result || result.recheck?.id !== invocation.recheckId ||
       acceptance.criteria.some((row) => row.verdict !== buildGradeVerdict(entries, grade, result.close, row.id))) return false
-    const carried = [grade, result.recheck].filter(Boolean).flatMap((source) =>
-      source.findingDetails.filter((f) => result.close.statuses[f.id]?.status === 'carried')
-        .map((f) => ({ sourceId: source.id, findingId: f.id })))
-    if (carried.length) dependencies.set(candidate, { grade, carried })
+    const carried = []
+    for (const matching of applicable) {
+      const resolved = matching === grade ? result : buildGradeClose(entries, matching, head)
+      const recheck = resolved ? resolved.recheck : buildGradeRecheck(entries, matching)
+      for (const source of [matching, recheck].filter(Boolean)) {
+        for (const finding of source.findingDetails) {
+          if (!resolved && resolutionRules(source, finding).status) return false
+          if (resolved?.close.statuses[finding.id]?.status === 'carried')
+            carried.push({ grade: matching, sourceId: source.id, findingId: finding.id })
+        }
+      }
+    }
+    if (carried.length) dependencies.set(candidate, carried)
     return true
   })
   // Compute carrier eligibility together so a close can carry its own finding and split carriers can close in either order.
   while (dependencies.size) {
     const carriers = eligible.filter(({ close, head }) => close.status === 'complete' && fresh(head))
     const next = eligible.filter((candidate) => {
-      const dependency = dependencies.get(candidate)
-      return !dependency || dependency.carried.every(({ sourceId, findingId }) =>
-        carriers.some(({ review }) => gradeFindingCarrier(review, dependency.grade, sourceId, findingId)))
+      const carried = dependencies.get(candidate)
+      return !carried || carried.every(({ grade, sourceId, findingId }) =>
+        carriers.some(({ review }) => gradeFindingCarrier(review, grade, sourceId, findingId)))
     })
     if (next.length === eligible.length) break
     eligible = next

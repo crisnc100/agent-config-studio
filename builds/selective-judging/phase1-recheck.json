@@ -1,0 +1,19 @@
+{
+  "family": "sol",
+  "model": "gpt-6.2-sol",
+  "criteria": [
+    {
+      "id": "C3",
+      "criterion": "Every declared build records the decision and reason plus criterion, expectation, observed result, PASS or FAIL and evidence at the reviewed revision. Verify that missing, stale, failed or explicitly unverified proof cannot pass, including when no judge runs.",
+      "verdict": "PASS",
+      "evidence": "packs/review-gate/runtime/review.mjs:3358–3399 validates the exact closing HEAD, exact criterion set, required evidence fields and verified verdicts. Lines 3872–3876 persist the decision, reason and criterion results after the close checks. Read-only probes confirmed that participant acceptance rejects missing, stale, unverified and FAIL evidence. The coverage filter at lines 5011–5023 excludes the stale declared slice from a changed tip while preserving identical-tree carry. The waiver regression at packs/review-gate/tests/review.judgment.test.mjs:469–488 confirms that a waived FAIL remains visible even after a later dispute."
+    },
+    {
+      "id": "C4",
+      "criterion": "No-judge acceptance claims no judge provenance or review coverage. Verify that actual Grades retain one failed-criterion recheck, legacy records and ordinary PRs work, and review, security, close, test and merge safeguards remain intact.",
+      "verdict": "FAIL",
+      "evidence": "packs/review-gate/tests/review.judgment.test.mjs:234–287, 378–386 and 431–452 cover ordinary and legacy records, participant acceptance without judge provenance or review coverage, the single recheck, and discovery of omitted Grades. The selected Grade's open-carrier case is blocked at lines 508–520. A read-only probe still returned covered=true when a second matching, all-PASS Grade carried a blocking finding and its carrier remained open after confirming it. packs/review-gate/runtime/review.mjs:3350–3354 skips competing all-PASS Grades, and lines 5025–5031 collect carrier dependencies only from the selected Grade. Push and merge both consume this coverage result. Likelihood 3/10, impact 8/10."
+    }
+  ],
+  "findings": []
+}

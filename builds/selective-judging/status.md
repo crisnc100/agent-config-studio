@@ -1,4 +1,4 @@
-Next action — correct phase 1 C3/C4 failures before the single Grade recheck.
+Next action — retain the phase 1 C4 failure and cover the second Grade’s outstanding findings in integration.
 
 Branch co/selective-judgment, base 290631c0b7e1a3d5bddc0507eb6b01a36642cc39. Builder selected. No open PR overlap, gate findings or blockers. Installed gate requires security, has no verifyCmd and uses standard merge policy.
 
@@ -19,3 +19,12 @@ The owner reproduced 14/14 judgment tests at this revision. The builder also rep
 - Filed f3 LOW 8/100 (likelihood 2/10 × impact 4/10). Oversized inline evidence may exceed the reviewer process argument limit. Use short proof references in instructions.
 
 The advisor confirmed stale-slice and waiver corrections, required discovery of omitted earlier and later Grades, and retained an explicitly selected Grade when a second PASS exists. Coverage must honor unresolved carrier findings independently of slice close order.
+
+## Phase 1 recheck at b71745693998dbc427e46002e5325812ac50cdc3
+
+The single [recheck](phase1-recheck.json), recheck-1797375950020-968f82, took 211 s. The owner reproduced the 26 judgment tests. The builder also ran 20 coverage and 85 close tests, all passing. No further phase 1 recheck.
+
+- C3 PASS. Stale mixed-slice proof no longer grants coverage, an accepted waiver remains unmet, and the exact closing revision and criterion set are enforced. See the judgment tests at lines 414–488.
+- C4 FAIL. The selected Grade’s outstanding findings block coverage. A second matching Grade that passed every criterion but raised a blocking finding can still have its open carrier ignored. The judge rated this case 24/100 (likelihood 3/10 × impact 8/10). Preserve this phase verdict for handback.
+
+Phase 1 C4 deferred as criterion not met under Grade rule 4. Its one recheck exposed the second Grade case after the first fix round. The architect directed the integration phase to reproduce and address that specific gap before wiring the consumers. The historical FAIL stands. All four independent opinions agreed to apply the existing carrier obligation across matching Grades while retaining a single acceptance selection. The requested Gemini model could not be verified.
