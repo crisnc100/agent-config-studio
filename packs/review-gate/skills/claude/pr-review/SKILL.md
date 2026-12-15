@@ -50,7 +50,27 @@ node "$SCRIPT" --plan <plan.md> "<intent: what the branch delivers, its acceptan
 
 Drop `--plan` when there is no plan; pass `REVIEW_AUTHOR=<family or vendor that built the branch>` when known. The review reads the branch's open findings itself, the open standalone security findings and the blocking or protected findings of phase reviews and Grades that no close has judged, and hands them to both reviewers as checks to make, never as decided; `node "$SCRIPT" --open-findings` prints them. A big diff is sliced as the code-review skill says (`--slices`, without `--code-only`).
 
-**From /build.** A /build tip gets the same single review as any branch, run at the tip in this step: it reads the phase reviews' and Grades' open findings itself. Phase reviews and Grades are never closed, except the last Grade's criteria close, which marks its findings `carried`: run it after this review is recorded (`--close <grade-id>`), since a carried finding needs the review that lists it.
+**Declared builds, full or lightweight.** The Build handoff supplies the approved criterion IDs, exact text and expected results, the decision and reasons, short proof references and any recorded Grade. The PR owner verifies the proof and asks the independent reviewer to challenge it. Keep ordinary PRs on the command above. A plan alone carries general review context.
+
+For a build, confirm that the installed gate supports `--build-judgment`, `--build-review`, `--slices --build-review` and `--close --build-evidence`. Probe each with `node "$SCRIPT" --supports '<flag or pair>'`. If any probe fails, update Review gate and Build loop together before continuing. Create a declaration JSON with `head` set to the exact reviewed commit, `kind` (`full` or `lightweight`), `triggers` (the Build decision input's reason map), and `criteria` (each with `id`, `criterion`, `expected`, `evidence`). Include `gradeId` if the selected Grade already ran. Set `DECLARATION` to this file.
+
+```bash
+node "$SCRIPT" --build-review "$DECLARATION" "$REVIEW_INTENT"
+node "$SCRIPT" --slices 'src/;tests/' --build-review "$DECLARATION" "$REVIEW_INTENT"
+```
+
+Use the first command for an unsliced review, or the second with the actual paths when slicing. Add `--plan "$PLAN_FILE"` when a plan exists and pass the normal author and lane options. Declare follow-up slices as well, refreshing the declaration head and evidence for their reviewed commit. Each slice gets its own review, including the usual security policy.
+
+Reconsider the decision before close and whenever evidence changes with `node "$SCRIPT" --build-judgment "$DECISION"` (the Build skill's `{kind, triggers}` input). Follow its `required` result. Record the updated decision and actual invocation in the handoff. If a late Grade raises a finding to carry, an independent review must receive that exact finding. Use a relevant slice where possible, or an unsliced review for a finding with no path. Resolve and close the actual carrier. Keep the review and fix check limits. If the allowed passes cannot supply the challenge, stop and report the blocker to the architect.
+
+After all fixes and the fix check, close any Grade supplying acceptance at the exact tip **before** closing the declared build review. Use the Grade's own statuses and an explicit full-suite command unless verifyCmd already runs the whole suite. A Grade close may be partial because it grants no diff coverage. The recorded carrier review must exist before closing a Grade with a carried finding. A carrier may itself be a declared review that closes after the Grade. Also resolve applicable matching Grades and their carried findings as required by the gate. Use the existing one recheck of original failed criteria. A deferred or operator-waived unmet criterion stays visible. When no Grade ran, use participant evidence without judge provenance.
+
+```bash
+node "$SCRIPT" --close "$GRADE_ID" --status "$GRADE_STATUS" --test-cmd "$FULL_SUITE"
+node "$SCRIPT" --close "$REVIEW_ID" --status "$REVIEW_STATUS" --test-cmd "$TARGETED_TESTS" --build-evidence "$EVIDENCE"
+```
+
+Use the first command only for a real Grade. When the repository has no tests, use the gate's reasoned --no-tests path. For the second, set `EVIDENCE` to a JSON document with the exact closing `head`, the updated `triggers`, and one verified row per declared criterion. Each row repeats `id`, `criterion` and `expected` exactly and adds `observed`, `verdict` (`PASS` or `FAIL`), a short `evidence` reference and `verified: true`. Include the selected `gradeId` when used, including for a late Grade. Refresh the proof after fixes and close every declared slice at the same tip with that proof and its own statuses. Keep any unresolved choices for the architect to raise with consequences and a recommendation.
 
 ## Step 3 — One fix round, one fix check, one close
 
@@ -62,7 +82,7 @@ Close once, at the tip: no `--close` runs before the fix check, so every fix is 
    node "$SCRIPT" --fix-check <review-id> --focus docs --context-commit <the context pass's commit>
    ```
    Use plain `--fix-check <review-id>` when there is no post-review context commit. With the docs focus, the prompt names the context commit and checks its docs and comments against the code while reviewing the rest of the fix. It reads the full change from the base of every file changed since the review that the review did not read, and of every file a finding cites; its security pass reads the owed ones, and one that failed or was skipped makes the merge tier HIGH. Defer every fix-check finding with a reason, including docs findings. Only a HIGH introduced by the fix itself (`inFix: true`) gets one more look under code-review rule 3. Whatever that slice's fix check finds is deferred. The deferrals reach **Deferred findings** with their scores.
-3. **Close, once.** At the tip, after every fix is committed: `node "$SCRIPT" --close <review-id> --status builds/<slug>/status.json` with targeted tests in every lane (`--test-cmd "<targeted command>"`); at HIGH the close records the operator's `fullSuite` setting or "not configured". When the lane rises, the close names a security pass still owed. A clean review closes here too. A sliced review closes every slice at this same HEAD, one after another; a close lists what no pass read (`unseen`): slice exactly those files at the tip (`REVIEW_PATHS=…`) and close the slice.
+3. **Close, once.** At the tip, after every fix is committed: `node "$SCRIPT" --close <review-id> --status builds/<slug>/status.json` with targeted tests in every lane (`--test-cmd "<targeted command>"`); at HIGH the close records the operator's `fullSuite` setting or "not configured". When the lane rises, the close names a security pass still owed. A clean review closes here too. For a declared build use the Grade-first order and build-evidence command in Step 2. A sliced review closes every slice at this same HEAD, one after another; a close lists what no pass read (`unseen`): slice exactly those files at the tip (`REVIEW_PATHS=…`) and close the slice.
 
 ## Step 4 — Nothing left between the close and the push
 

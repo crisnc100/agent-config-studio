@@ -1,13 +1,13 @@
 ---
 name: build
-description: Build something through Frame → Bar → Judge from a Codex seat. Codex orchestrates; a builder-role family implements; the advisor role attacks the plan (Bounce) and the judge role grades the result (Grade), cross-vendor preferred; the human judges. State lives in files. Use for any real build where being correct matters — not a two-minute edit.
+description: Build something through Frame → Bar → Judge from a Codex seat. Codex orchestrates; a builder-role family implements; the advisor role attacks the plan (Bounce) and the judge role grades when required (Grade), cross-vendor preferred; the human judges. State lives in files. Use for any real build where being correct matters — not a two-minute edit.
 ---
 
 # build — Frame, Bar, Judge (Codex seat edition)
 
 The driver makes three moves: **Frame** the outcome, set the **Bar** (how they'll know it's right), **Judge** the result. The agents do the producing and the checks; a different model does the adversarial checks. If the driver is exploring, planning, or verifying by hand, the loop is mis-run.
 
-The Grade and the close use the review gate's installed runtime (the review-gate pack), `~/.agent-config-studio/review-gate/review.mjs`, never a copy in the checkout, which is the branch's own code and could write false review evidence.
+Build judgment, Grade and the close use the review gate's installed runtime (the review-gate pack), `~/.agent-config-studio/review-gate/review.mjs`, never a copy in the checkout, which is the branch's own code and could write false review evidence.
 
 ## When to use / not
 
@@ -190,14 +190,16 @@ A successful call exits 0 with `build.execution: "native"`, `build.completed: tr
 
 Grok is a judgment lane. If the recorded ID has no supported builder route, report the configuration blocker.
 
+For a lightweight build, get driver approval of a single checkable outcome inline, dispatch one builder, run the deterministic check, read the diff and get independent code review. Keep the approval and evidence in the handoff. Apply the same judgment policy and the declared review handoff for the branch. Upgrade to the full loop if the work needs phases or an unresolved design choice.
+
 ## The four phases (state in `builds/<slug>/`, re-read each pass)
 
 plan.md must name the phases and their pass/fail criteria. End a phase before later work builds on it (database changes, data passed between parts or shared code), whenever it touches riskPaths (sign-in, money, deleting data, migrations or security), or after over 400 changed lines since the last review. Everything else waits for the one review at the PR. Builders commit the code and build folder before each review; they never push, open a PR, or run reviews, grades or other models themselves. The orchestrator runs the checks below.
 
 1. **Understand.** If the idea rests on unknowns, explore the code and write `context.md`. Show the driver a short summary; confirm the one-sentence outcome (**Frame**).
 2. **Shape.** Draft `plan.md`: the outcome, named phases, the steps, and acceptance criteria where **every criterion is checkable by a command, test, or observable behavior**. Run the **Bounce** (below), fold its real gaps in, and show the driver the criteria to sharpen and approve (**Bar**). This is the highest-leverage moment.
-3. **Build.** Implement against `plan.md`; build for the cases it names, not rare or future ones nobody asked for. After each step run the deterministic checks (`verify.sh` / tests) in the foreground, never as a background job you wait on, read pass/fail, fix, repeat. Log decisions to `log.md` and commit the phase, including the build folder. When the checks pass, the orchestrator runs the **Grade** (below), records it with --log-grade, then follows Record and close below. Recheck failed criteria once with --recheck-of; new recheck findings receive scores under the same rubric and the script derives their severity. Existing severity never changes in triage. Respect the pass limits and hard stop. **QA option:** when acceptance criteria include browser-observable behavior a script can't assert, a browser QA pass (your QA skill, if you have one) fits between Grade and Judge — hand it the target URL, the browser-checkable criteria verbatim, and setup steps. Not mandatory: run it when manual verification would cost the driver real time; skip it when Grade plus the deterministic checks already cover the bar — and state which in the Judge handoff, so a skipped QA run is a visible choice, never a silent one.
-4. **Judge.** Hand the driver the green checklist with evidence, the result, the Grade verdict and which grader ran, and anything UNVERIFIED. The driver judges against the bar.
+3. **Build.** Implement against `plan.md`; build for the cases it names, not rare or future ones nobody asked for. After each step run the deterministic checks (`verify.sh` / tests) in the foreground, never as a background job you wait on, read pass/fail, fix, repeat. Log decisions to `log.md` and commit the phase, including the build folder. When the checks pass, the orchestrator verifies evidence and runs and records **Grade** if the judgment decision requires it. Recheck failed criteria once with --recheck-of; new recheck findings receive scores under the same rubric and the script derives their severity. Existing severity never changes in triage. Respect the pass limits and hard stop. **QA option:** when acceptance criteria include browser-observable behavior a script can't assert, a browser QA pass (your QA skill, if you have one) fits before the human Judge handoff — hand it the target URL, the browser-checkable criteria verbatim, and setup steps. Not mandatory: run it when manual verification would cost the driver real time; skip it when verified evidence and deterministic checks already cover the bar — and state which in the Judge handoff, so a skipped QA run is a visible choice, never a silent one.
+4. **Judge.** Hand the driver the green checklist with evidence, the result, the acceptance verdicts and any actual Grade and grader, and anything UNVERIFIED. The driver judges against the bar.
 
 ## The gate commands (read-only, always)
 
@@ -239,7 +241,7 @@ that does not resolve exits 64: stop and fix the role in ACS → Models → Role
 
 **Bounce prompt** (critique a plan, no code yet): "Read plan.md and context.md in this folder. You are an adversarial reviewer with no attachment to this plan. Attack it: what's missing, what will break, what edge cases and failure modes did the author miss, where is the acceptance bar too weak to catch a bad build? Be concrete. List the gaps and why each matters; do not rewrite the plan."
 
-**Grade prompt** (verify the finished build against the bar): "Read the changed files and grade against this bar. For EACH criterion output PASS or FAIL with specific evidence (file/line or behavior). Be strict: not clearly met = FAIL. Also flag any real bug outside the criteria. Return exactly one JSON object, no Markdown or prose, in the shape below. Criteria: <paste criteria from plan.md>", followed by this output contract verbatim, with the resolved grader family and model id substituted:
+**Grade prompt** (verify the finished build against the bar): "Read the changed files and grade against this bar. For EACH criterion output PASS or FAIL with specific evidence (file/line or behavior). Be strict: not clearly met = FAIL. Also flag any real bug outside the criteria. Return exactly one JSON object, no Markdown or prose, in the shape below. Criteria: <paste the exact approved criteria from the plan or lightweight handoff>", followed by this output contract verbatim, with the resolved grader family and model id substituted:
 
 ```json
 {"family":"<resolved grader family>","model":"<resolved model id>","criteria":[{"id":"<plan criterion id>","criterion":"<exact criterion text>","verdict":"PASS","evidence":"<file:line or test evidence>"}],"findings":[{"likelihood":5,"impact":5,"protected":false,"trigger":"<concrete normal-use input, command or call path>","issue":"<real bug outside the criteria>","file":"<path>","line":"<line>","evidence":"<evidence>"}]}
@@ -249,15 +251,44 @@ family, model and non-empty criteria are required. Optional top-level keys: vend
 
 **Branch on ask-model's exit code, and never pipe the call** — piping the output masks a failure as exit 0. 0 is the verdict; 2 means another model answered (not a gate result); 3 means the gate's CLI is not installed (use the other judgment family at once); 4 means the call failed. A call that never reached the API fails with `API Error: Unable to connect to API (ENOTFOUND)` on stderr, which means Codex's sandbox denied it network (`network_access` under `[sandbox_workspace_write]` in `~/.codex/config.toml`, or run the call escalated). That is a gate that **did not run**: fix it, use the other judgment family, or report NOT RUN — never report it as a pass.
 
+## Judgment and evidence on both build paths
+
+The architect turns the approved goal and constraints into observable acceptance criteria and checks that the final result meets that intent. The builder supplies reproducible proof. The PR owner verifies it at the reviewed commit, asks the independent reviewer to challenge the bar and proof, and records each verdict. The architect takes those duties when it owns the PR. Use a targeted check for factual disagreements and check the brief, repository and recorded decisions for interpretation. Only the architect takes a specific unresolved choice to the operator, with consequences and a recommendation. Keep unresolved outcomes in the handoff.
+
+In **Packs → Build loop → Settings**, **Always** (the unset default) requires a Grade for full builds and retains the lightweight exception. **Selective** uses the following five conditions for either path. **Off** uses participant verification. A direct operator request always requires a judge. Size, a HIGH lane, a migration label, or a resolved disagreement alone never triggers a Grade.
+
+- `operator-request`: the operator explicitly asks for a judge.
+- `irreversible-action`: a credible failure could irreversibly lose or corrupt existing data or cause another consequential action that cannot be undone. Name what recovery cannot restore.
+- `migration-integrity`: interruption, retry or rollback could leave inconsistent state, and the available rehearsal and reconciliation leave a material integrity question.
+- `critical-inference`: executable checks alone cannot establish a critical requirement. Name the consequence of a wrong PASS and the inference that needs independent scrutiny.
+- `material-disagreement`: after a targeted check, the reviewer and PR owner still disagree on an acceptance verdict that affects whether the result meets the goal or can safely ship.
+
+Write a decision input with `kind` set to `full` or `lightweight` and `triggers` set to an object mapping each applicable key to its specific reason. Use `{}` when none applies. Check the installed runtime before selecting or skipping a judge:
+
+```bash
+REVIEW_SCRIPT="$HOME/.agent-config-studio/review-gate/review.mjs"
+for capability in --build-judgment --build-review '--slices --build-review' '--close --build-evidence'; do
+  node "$REVIEW_SCRIPT" --supports "$capability" || {
+    echo "Update Review gate and Build loop with acs packs update review-gate and acs packs update build." >&2
+    exit 1
+  }
+done
+node "$REVIEW_SCRIPT" --build-judgment "$DECISION"
+```
+
+Set `DECISION` to the decision input JSON. Run this at planning, before the Grade decision, and whenever evidence or disagreement changes. Follow `required` and keep the returned decision, reason and `selective` answer separately from whether a Grade ran. When a Grade is required, use the existing Roles and grader swap. Give it the original requirements, relevant decisions, proof and the precise risk. A judge cannot supply missing proof or decide an unspecified product rule. If a required Grade cannot run, report the blocker. When participants verify, retain all approval, code review, security, fix check and test requirements and record the verified outcomes without a Grade ID or judge credit.
+
+Hand the PR owner the decision, exact criterion set and proof. In the full build keep that handoff in the build folder’s `status.md`. In lightweight mode keep the bar, decision and evidence in the existing brief or handoff, with the JSON inputs in a writable location. Record in the same artifact the actual Grade ID if any, wait time, tokens if known, unique findings and human questions. Count each actual Grade once, including a required phase Grade. Use short evidence references such as a test name and result location or file and line. Missing proof is unverified and cannot earn PASS.
+
 ## Record and close (orchestrator only)
 
-For a phase review or a finished-build review, use the recorded family that actually authored the reviewed work. Log each phase author and include any earlier authors in the review handoff when a replacement contributed to the branch. The grader swap compares the vendor of that builder's recorded model ID. Use the installed review runtime and the review skill's normal flags. Set `PLAN_FILE` and `REVIEW_INTENT` from the task. For a task without a plan, omit the plan flag.
+For a phase review, use the recorded family that actually authored the reviewed work. Log each phase author and include any earlier authors in the review handoff when a replacement contributed to the branch. The grader swap compares the vendor of that builder's recorded model ID. Use the installed review runtime and the review skill's normal flags. Set `PLAN_FILE` and `REVIEW_INTENT` from the task. For a task without a plan, omit the plan flag.
 
 ```bash
 REVIEW_AUTHOR="$BUILDER" node "$REVIEW_SCRIPT" --plan "$PLAN_FILE" "$REVIEW_INTENT"
 ```
 
-Use the installed runtime. Record the Grade against the same committed HEAD it saw. Commit fixes before the one recheck of failed criteria, then record it. Close once, at the tip: no phase Grade is closed mid-build, and no phase record grants coverage. The last phase's Grade gets a criteria close at the tip, after the tip review is recorded: its findings are `carried` to that review, which reads them as open findings, and the last phase's review stays findings-only the same way:
+Use the installed runtime. Record the Grade against the same committed HEAD it saw. Commit fixes before the one recheck of failed criteria, then record it. Close once, at the tip: no phase Grade is closed mid-build, and no phase record grants coverage. The last phase's Grade gets a criteria close at the tip, after the tip review is recorded: its findings are `carried` to that review, which reads them as open findings, and phase reviews remain findings-only. The final declared review closes separately:
 
 ```bash
 REVIEW_SCRIPT="$HOME/.agent-config-studio/review-gate/review.mjs"
@@ -265,11 +296,11 @@ node "$REVIEW_SCRIPT" --log-grade builds/<slug>/grade.json
 node "$REVIEW_SCRIPT" --log-grade builds/<slug>/recheck.json --recheck-of <grade-id>
 ```
 
-Skip recheck when there were no failed criteria. It needs no close of its own. A criterion needs a recheck PASS to be fixed; a remaining FAIL is disputed, or deferred as criterion not met with a reason (rule 4), never waived on request. Use the code-review skill's status-file shape and resolution commands. The one close at the tip (`--close <grade-id> --status builds/<slug>/status.json`) runs the whole test suite, even for a clean Grade: configure verifyCmd, pass --test-cmd, or give --no-tests a reason when there are no tests. Its --summary output goes in the PR body.
+Skip recheck when there were no failed criteria. It needs no close of its own. A criterion needs a recheck PASS to be fixed; a remaining FAIL is disputed, or deferred as criterion not met with a reason (rule 4), never waived on request. Use the code-review skill's status-file shape and resolution commands. The one close at the tip (`--close <grade-id> --status builds/<slug>/status.json`) runs the whole test suite, even for a clean Grade: use verifyCmd when it runs the whole suite, pass --test-cmd with the full-suite command otherwise, or give --no-tests a reason when there are no tests. Its --summary output goes in the PR body.
 
-One review per phase. Run `--fix-check` after the one fix round. A close accepts a fixed blocking or protected finding only when the fix check was asked about it and read its files. Defer fix-check findings with a reason. Only a HIGH introduced by the fix gets one more look under code-review rule 3. At most two review passes per phase, or three for risk-area /build work (Grade, /code-review, fix check). Risk-area work that went through /build gets both a Grade and /code-review. Stop before exceeding the limit.
+One review per phase. Run `--fix-check` after the one fix round. A close accepts a fixed blocking or protected finding only when the fix check was asked about it and read its files. Defer fix-check findings with a reason. Only a HIGH introduced by the fix gets one more look under code-review rule 3. At most two review passes per phase, or three for risk-area /build work (Grade, /code-review, fix check). Risk-area work still gets /code-review. Use the judgment decision to determine whether Grade is required. Stop before exceeding the limit.
 
-**Hand-off to the PR.** When the last phase's Grade (and any /code-review) is recorded and rechecked, hand the finished tip to the pr-review skill, with nothing closed. The orchestrator calls the optional context pass before review. The code review and any security pass required by `security.run` share one record. Follow with one fix round, a fix check if fixes were committed, one close at the tip, the last Grade's criteria close (findings `carried`), the push, and the PR description.
+**Hand-off to the PR.** Give pr-review the declared build handoff for either path. The orchestrator can call the context pass before review. The independent code review and any required security pass share one record. After the fix round and fix check, close any applicable Grade criteria first at the tip, with the full suite. Then close the declared review or each slice at that HEAD with verified build evidence and targeted tests. For a lightweight PR, this single declared review also supplies the lightweight code review. If the agreed handoff has no PR, use the same declared review and close commands and stop at that handoff. Push and write the PR description only on the PR path and within the existing approvals and pass limits.
 
 ## Hard rules
 
@@ -281,7 +312,7 @@ One review per phase. Run `--fix-check` after the one fix round. A close accepts
 
 ## Stop condition
 
-Every criterion is resolved, the deterministic checks pass, the Grade is logged, rechecked and closed once, at the tip, and the result is in front of the driver. One failed-criterion recheck; at most two review passes per phase, or three for risk-area /build work (Grade, /code-review, fix check). After dealing with fix-check findings once, hard stop. Stop early the moment progress needs a human decision; a criterion still failing after its recheck is deferred and goes on top of the PR body for the driver.
+Every criterion is resolved, the deterministic checks pass, any required Grade is logged, rechecked when needed and closed once at the tip, and the result is in front of the driver. One failed-criterion recheck; at most two review passes per phase, or three for risk-area /build work (Grade, /code-review, fix check). After dealing with fix-check findings once, hard stop. Stop early the moment progress needs a human decision; a criterion still failing after its recheck is deferred and goes on top of the PR body for the driver.
 
 ## Review policy (rules 1–11)
 

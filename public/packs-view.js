@@ -570,7 +570,7 @@ function pkPage(box, pack) {
   page.dataset.pack = pack.id;
   page.appendChild(pkBackButton());
   const sections = [['does', 'What it does', pkDoesView], ['runs', 'How it runs', pkRunsView],
-    ...(pack.id === 'review-gate' ? [['settings', 'Settings', pkSettingsSection]] : []),
+    ...(['review-gate', 'build'].includes(pack.id) ? [['settings', 'Settings', pkSettingsSection]] : []),
     ...(pack.id === 'worktree' ? [['worktrees', 'Your worktrees', pkWorktreesView]] : []),
     ['parts', 'Parts', pkPartsView], ['files', 'Files and undo', pkFilesView]];
   page.appendChild(pkPageHead(pack, card, sections));
@@ -710,7 +710,7 @@ function pkUnsetLine(wf) {
 
 function pkSettingsSection(sec, pack) {
   sec.appendChild(el('p', 'pk-sec-lead', 'Nothing is saved until you preview the change.'));
-  sec.appendChild(pkSettingsView(pack));
+  sec.appendChild(pack.id === 'build' ? pkBuildSettingsView(pack) : pkSettingsView(pack));
 }
 
 function pkPartsView(sec, pack, card) {
@@ -859,6 +859,11 @@ const PK_WATCH_MODES = [
   ['sidebar', 'Sidebar', 'Inside cmux, each running reviewer gets a sidebar line with its time and current step.'],
   ['pane', 'Sidebar and pane', 'The sidebar lines, plus a pane that lists every reviewer\'s steps and closes when the review ends.'],
 ];
+const PK_BUILD_JUDGMENT_MODES = [
+  ['always', 'Always', 'Grades full builds. Lightweight builds use participant verification unless you request a judge. This is the unset default.'],
+  ['selective', 'Selective', 'Grades either path for an explicit request, irreversible consequences, unresolved migration integrity, a critical inference beyond executable checks, or a material disagreement after a targeted check.'],
+  ['off', 'Off', 'Participants verify evidence in both build paths. An explicit request for a judge takes precedence.'],
+];
 /** The review gate's own page for the paths that always need you: #packs/review-gate/paths. */
 const PK_PATHS = 'paths';
 /**
@@ -871,7 +876,7 @@ const PK_PATHS = 'paths';
 const PK_SEC = { draft: {}, paths: null, preview: null, busy: false, error: null, result: null, seq: 0 };
 const pkSaved = () => {
   const s = PK.data.settings || {};
-  return { 'security.run': s.security || 'off', 'merge.policy': s.merge?.policy || 'off', 'merge.alwaysHuman': s.merge?.alwaysHuman || [], crossFamily: s.crossFamily || 'prefer', watch: s.watch || 'sidebar' };
+  return { 'security.run': s.security || 'off', 'merge.policy': s.merge?.policy || 'off', 'merge.alwaysHuman': s.merge?.alwaysHuman || [], crossFamily: s.crossFamily || 'prefer', watch: s.watch || 'sidebar', buildJudgment: s.buildJudgment === undefined ? 'always' : s.buildJudgment };
 };
 const pkPicked = (key) => (Object.hasOwn(PK_SEC.draft, key) ? PK_SEC.draft[key] : pkSaved()[key]);
 const pkPathsOf = (text) => [...new Set(String(text || '').split('\n').map((l) => l.trim()).filter(Boolean))];
@@ -882,8 +887,9 @@ const pkLabelOf = {
   'merge.alwaysHuman': (v) => (v.length ? `${v.length} path${v.length === 1 ? '' : 's'} of your own` : 'no paths of your own'),
   crossFamily: (v) => PK_CROSS_MODES.find(([l]) => l === v)?.[1] || v,
   watch: (v) => PK_WATCH_MODES.find(([l]) => l === v)?.[1] || v,
+  buildJudgment: (v) => PK_BUILD_JUDGMENT_MODES.find(([l]) => l === v)?.[1] || v,
 };
-const PK_SETTING_NAME = { 'security.run': 'security pass', 'merge.policy': 'agent merge', 'merge.alwaysHuman': 'always needs you', crossFamily: 'cross-vendor checks', watch: 'watch reviews' };
+const PK_SETTING_NAME = { 'security.run': 'security pass', 'merge.policy': 'agent merge', 'merge.alwaysHuman': 'always needs you', crossFamily: 'cross-vendor checks', watch: 'watch reviews', buildJudgment: 'separate judge' };
 const pkAnd = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0]);
 /** “When code changes”, or “Low-risk PRs” (agent merge) and “Off” (cross-vendor checks) when more than one changed. */
 function pkSaysText(changes) {
@@ -960,6 +966,23 @@ function pkSettingsView(pack) {
   rows.appendChild(pkChoiceRow('Cross-vendor checks', 'pk-cross', 'crossFamily', PK_CROSS_MODES));
   rows.appendChild(pkChoiceRow('Watch reviews', 'pk-watch', 'watch', PK_WATCH_MODES));
   rows.appendChild(pkSettingsFoot(s.reviewConfig));
+  wrap.appendChild(rows);
+  pkSaveSlot(wrap);
+  return wrap;
+}
+
+function pkBuildSettingsView(pack) {
+  if (!pack.installed?.parts?.build)
+    return el('p', 'pk-settings-none', 'Install the Build skill to choose when builds use a separate judge.');
+  const wrap = el('div', 'pk-sec pk-settings');
+  wrap.setAttribute('role', 'group');
+  wrap.setAttribute('aria-label', 'Build settings');
+  const rows = el('div', 'pk-set-rows');
+  const judgment = pkChoiceRow('Separate judge', 'pk-build-judgment', 'buildJudgment', PK_BUILD_JUDGMENT_MODES);
+  if (pkPicked('buildJudgment') === null)
+    judgment.querySelector('.pk-set-body').appendChild(el('p', 'pk-set-warn', 'The saved mode is invalid. Choose a mode before running Build.'));
+  rows.appendChild(judgment);
+  rows.appendChild(pkSettingsFoot(PK.data.settings?.reviewConfig));
   wrap.appendChild(rows);
   pkSaveSlot(wrap);
   return wrap;
@@ -1163,6 +1186,7 @@ async function pkSettingsApply() {
       merge: { ...(s.merge || {}), policy: v('merge.policy', s.merge?.policy || 'off'), alwaysHuman: v('merge.alwaysHuman', s.merge?.alwaysHuman || []) },
       crossFamily: v('crossFamily', s.crossFamily || 'prefer'),
       watch: v('watch', s.watch || 'sidebar'),
+      buildJudgment: v('buildJudgment', s.buildJudgment),
       reviewConfig: { ...(s.reviewConfig || {}), file: r.file, exists: true },
     };
   } catch (e) {

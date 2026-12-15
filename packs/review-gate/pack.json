@@ -5,7 +5,7 @@
   "summary": "A reviewer reads your branch and reports bugs. Every finding must quote real code, gets fixed once, and is logged.",
   "explain": {
     "what": "The review gate is a code-review skill plus a small shared script (review.mjs). When you ask your agent to review a branch, the script asks a model from your reviewer role in ACS (Models → Roles) to read the committed changes and report bugs. Each finding must quote the exact code it is about, and a script checks that quote before you ever see the finding. The optional parts add an agent guard, a push gate and Codex log access.",
-    "does": "Day to day you say /code-review (or 'review this branch') for bugs, /security-check for security holes alone, and /pr-review when a branch is ready for its pull request: it runs the code review and, when the security setting is on, the security pass in one review, then the fixes, a context pass that brings comments and docs in line with the code, the push and the description. The script picks a reviewer from your reviewer role, skipping any whose CLI you have not installed and saying which it skipped. It writes a report under reviews/ in the repo and one line to a review log. You decide which findings to fix; fixes are recorded with a close, and disputed findings can get a second model's verdict. If no reviewer can run, it stops and tells you exactly what to fix (install model-id, set the reviewer role, or install a CLI). It never quietly uses a model your role does not list.",
+    "does": "Day to day you say /code-review (or 'review this branch') for bugs, /security-check for security holes alone, and /pr-review when a branch is ready for its pull request: it runs the code review and, when the security setting is on, the security pass in one review, then the fixes, a context pass that brings comments and docs in line with the code, the push and the description. The script picks a reviewer from your reviewer role, skipping any whose CLI you have not installed and saying which it skipped. It writes a report under reviews/ in the repo and one line to a review log. For declared builds, the PR owner supplies verified acceptance evidence at the closing commit and closes any applicable Grade criteria first. You decide which findings to fix; fixes are recorded with a close, and disputed findings can get a second model's verdict. If no reviewer can run, it stops and tells you exactly what to fix (install model-id, set the reviewer role, or install a CLI). It never quietly uses a model your role does not list.",
     "changes": [
       "~/.claude/skills/, ~/.codex/skills/ and ~/.gemini/config/skills/: code-review, security-check, pr-review and context-pass (the skills, for the CLIs you have)",
       "~/.agent-config-studio/review-gate/ (the shared script, the scoring calibration and an example config)",
@@ -72,7 +72,7 @@
       {
         "id": "close",
         "label": "Close",
-        "what": "Once: tests, defers the rest, logs.",
+        "what": "Tests, logs and checks evidence.",
         "who": "script"
       },
       {
