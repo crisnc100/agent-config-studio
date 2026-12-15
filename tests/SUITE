@@ -177,6 +177,8 @@ tests/roots-worktree-init.mjs                         ci:offline
 tests/own-writes.mjs                                  ci:offline
 # A walk cut short never makes files vanish, nor a first index read as outside adds.
 tests/walk-partial.mjs                                ci:offline
+# Edit-folder watches pass only registry files; watch errors and re-aims drop nothing.
+tests/watch-filter.mjs                                ci:offline
 # Notices never cover the open Assist drawer's session row.
 tests/notice-placement-ui.mjs                         ci:offline
 # The front end, in a node VM against stubbed routes: no server, no HOME.
