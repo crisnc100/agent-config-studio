@@ -1,0 +1,36 @@
+{
+  "family": "sol",
+  "model": "gpt-6.2-sol",
+  "criteria": [
+    {
+      "id": "C3",
+      "criterion": "Every declared build records the decision and reason plus criterion, expectation, observed result, PASS or FAIL and evidence at the reviewed revision. Verify that missing, stale, failed or explicitly unverified proof cannot pass, including when no judge runs.",
+      "verdict": "FAIL",
+      "evidence": "At e414819, in-memory calls to buildAcceptance rejected the original UNVERIFIED marker and accepted legitimate negative proof. They still returned PASS for '[UNVERIFIED] Targeted check never ran' with verified: true, both with and without a Grade. The check at packs/review-gate/runtime/review.mjs:3383–3386 misses bracketed markers. The same-HEAD coverage check also returned covered: true from an earlier ordinary close when the declared build had no evidence close."
+    },
+    {
+      "id": "C4",
+      "criterion": "No-judge acceptance claims no judge provenance or review coverage. Verify that actual Grades retain one failed-criterion recheck, legacy records and ordinary PRs work, and review, security, close, test and merge safeguards remain intact.",
+      "verdict": "FAIL",
+      "evidence": "The same-revision ordinary-close case now blocks while the carrier is open. After a fix changes the tree, an in-memory run of manifestCover returned covered: true with an ordinary close at the new tip and a matching late Grade whose carrier remained open. packs/review-gate/runtime/review.mjs:5075–5080 skips the earlier declaration until it has a fresh acceptance close. Summary, push and merge tier use that coverage decision. The tests retain the no-judge, legacy and one-recheck controls. Historical phase 1 C4 remains deferred."
+    },
+    {
+      "id": "C5",
+      "criterion": "Installed Build and PR review instructions and pack descriptions agree on ownership, specific unresolved escalations, retained approvals and pilot metrics. Verify supported install paths and document existing-install rollout without changing live settings.",
+      "verdict": "FAIL",
+      "evidence": "Both skill variants now preserve the original driver verdict and record late Grade metrics. All four runtime probes passed, and read-only install plans selected matching skills and runtime for Claude, Codex, Antigravity and Grok-only. packs/README.md:31–77 covers update, verification and rollback. The Build pack page still says 'Another model grades it' with Off selected, as reproduced in the page harness. public/packs-view.js:524–527 and :652–659 override the conditional ownership described in packs/build/pack.json:7–8. No live settings were changed."
+    }
+  ],
+  "findings": [
+    {
+      "likelihood": 10,
+      "impact": 5,
+      "protected": false,
+      "trigger": "Run the offline Packs page suite listed in tests/SUITE:228.",
+      "issue": "The existing page test expects four sections on the Build pack and fails because the new Settings section is correctly rendered as the fifth.",
+      "file": "tests/packs-pages.mjs",
+      "line": "212",
+      "evidence": "The suite ran with an in-memory fixture home and reported 80 passed, 1 failed. The failing assertion observed What it does, How it runs, Settings, Parts, and Files and undo."
+    }
+  ]
+}

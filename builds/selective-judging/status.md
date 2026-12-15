@@ -1,4 +1,4 @@
-Next action — correct integrated C3–C5 and the mixed-version capability probe, then run the one phase 2 recheck.
+Next action — run the independent code and security reviews, address confirmed findings in the PR fix round and close at the final tip.
 
 Branch co/selective-judgment, base 290631c0b7e1a3d5bddc0507eb6b01a36642cc39. Builder selected. No open PR overlap, gate findings or blockers. Installed gate requires security, has no verifyCmd and uses standard merge policy.
 
@@ -44,3 +44,14 @@ The builder reproduced the second matching Grade failure before the correction. 
 - C5 FAIL. Instructions for a late Grade omit metrics and the PR handoff leaves room to miss an explicit approval. The owner also identified that the new probes lack the existing preflight for runtimes predating --supports.
 
 The advisor confirmed the integration fix boundaries. Apply the explicit proof marker check to both paths, use the checked branch for declared obligations independently of manifest selection, retain the original approval once and guard mixed-version probes.
+
+## Integration recheck at e414819ea4c7c343d8db70e7273c3e0fd09d5f9b
+
+The [single recheck](phase2-recheck.json) recheck-1797377751995-3cea45 took 271 s. Tokens unknown. The owner reproduced 31 judgment tests and five isolated settings and install tests with no failures, then ran the existing Packs page suite. That suite passed 80 checks and failed one. The independent PR review must challenge these cases. The one recheck is spent. Keep the following unmet criterion verdicts and reasons even when a subsequent PR fix addresses the defect.
+
+- C3 FAIL. The original unverified status is rejected, but a bracketed status can still pass. Ordinary coverage at the same revision can also hide absent declared evidence.
+- C4 FAIL. The original open-carrier case blocks at the checked revision. After a change of tree, an ordinary close can bypass it while fresh acceptance is missing.
+- C5 FAIL. Both handoffs preserve the original verdict and late metrics. The Build page still unconditionally promises a separate judge.
+- r1 HIGH 50/100 (likelihood 10/10 × impact 5/10). tests/packs-pages.mjs:212 expects four sections on Build, which now has a fifth section for Settings. Preserve the four-section check on another pack without settings.
+
+The installed gate classified the change HIGH. The diff needs separate runtime and workflow slices. The builder updated the affected documentation so a context pass is unnecessary. Reconsidered judgment remains yes for trigger 4. The PR owner must verify the acceptance and review handoffs together. The gate’s independent code review and required security pass still apply.
