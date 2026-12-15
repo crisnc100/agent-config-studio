@@ -100,7 +100,7 @@ Close once, at the tip: no `--close` runs before the fix check, so every fix is 
 
 ## Step 4 — nothing left between the close and the push
 
-The close is the last gate step. Qualifying docs and JS or TS comment edits can follow a complete close. The summary names those edits as text-only and unreviewed. For other uncovered files, follow the code-review skill's slice rule. The context pass never runs a second time.
+The close is the last gate step. For ordinary reviews, qualifying docs and JS or TS comment edits can follow a complete close. The summary names those edits as text-only and unreviewed. For a declared build, any change to the tip tree requires refreshed acceptance evidence and applicable Grade and review closes at the new tip. Review newly unseen files independently in a declared slice. The context pass never runs a second time.
 
 ## Step 5 — push, then the PR description
 

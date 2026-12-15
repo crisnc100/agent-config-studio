@@ -384,7 +384,7 @@ function pkState(pack, shared = pkShared()) {
 /** Each card's one line: shorter than pack.json's summary, which leads the pack's own page. */
 const PK_LINES = {
   'review-gate': 'Reviews your branch for bugs, fixes them once, and logs the result.',
-  build: 'Plans a change with you, has a builder write it, then grades it.',
+  build: 'Plans a change with you, has a builder write it, and checks the result with a separate judge when required.',
   advisor: 'Gets an outside verdict on scope and direction before you commit.',
   'second-opinion': 'Asks other models for their take and shows the replies side by side.',
   pr: 'Writes a pull request anyone can read in a minute.',
@@ -524,7 +524,7 @@ const PK_DOES = {
   build: [
     ['Plans with you', 'It writes a plan in a builds/ folder and asks you to approve what done means.'],
     ['A builder writes it', 'A model from your builder role works phase by phase against your tests.'],
-    ['Another model grades it', 'The Grade checks the result against your criteria, then you judge it.'],
+    ['Checks your criteria', 'A separate judge grades when the Build setting calls for one or you request one. Otherwise participants verify the evidence. You make the final decision.'],
   ],
   advisor: [
     ['An outside verdict', 'A model from your advisor role reads the brief and says what it thinks of the plan.'],

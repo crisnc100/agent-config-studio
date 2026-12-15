@@ -1,4 +1,4 @@
-Next action — run the independent code and security reviews, address confirmed findings in the PR fix round and close at the final tip.
+Next action — run the fix check for each affected slice, then close at the tip.
 
 Branch co/selective-judgment, base 290631c0b7e1a3d5bddc0507eb6b01a36642cc39. Builder selected. No open PR overlap, gate findings or blockers. Installed gate requires security, has no verifyCmd and uses standard merge policy.
 
@@ -55,3 +55,26 @@ The [single recheck](phase2-recheck.json) recheck-1797377751995-3cea45 took 271 
 - r1 HIGH 50/100 (likelihood 10/10 × impact 5/10). tests/packs-pages.mjs:212 expects four sections on Build, which now has a fifth section for Settings. Preserve the four-section check on another pack without settings.
 
 The installed gate classified the change HIGH. The diff needs separate runtime and workflow slices. The builder updated the affected documentation so a context pass is unnecessary. Reconsidered judgment remains yes for trigger 4. The PR owner must verify the acceptance and review handoffs together. The gate’s independent code review and required security pass still apply.
+
+## PR review at 3116802e1f1f2af5815a1d2b47175b01b4cab66d
+
+Astra reviewed both slices and Mythos performed both security passes. The available cross-vendor code reviewers had less than 25% reserve. The owner agrees that ordinary content coverage cannot replace declared acceptance, explicit status markers cannot prove a result and conditional Grade wording must match the selected mode. The page test’s legacy notice and non-settings assertions must survive the change. No context pass.
+
+Review 2026-12-15-23-42-25-0bfb05
+- f1 HIGH 32/100 (likelihood 4/10 × impact 8/10). Fix round. An earlier ordinary close can satisfy the gate after a build is declared at the same revision without any acceptance evidence.
+- f2 HIGH 24/100 (likelihood 3/10 × impact 8/10). Fix round. A tree-changing fix drops outstanding Grade and recheck carrier obligations until the declared build closes again.
+- f3 HIGH 21/100 (likelihood 3/10 × impact 7/10). Fix round. Bracketed UNVERIFIED status still earns PASS.
+- f4 HIGH 50/100 (likelihood 10/10 × impact 5/10). Fix round. The existing offline Packs page suite fails because it still checks for four sections after navigating to Build, which now renders Settings as its fifth section.
+- f5 MEDIUM 21/100 (likelihood 7/10 × impact 3/10). Fix round. The Packs UI promises a Grade even when Off is selected.
+- s1 MEDIUM 21/100 (likelihood 3/10 × impact 7/10). Fix round. Declared-build obligations disappear whenever ordinary coverage exists and the declaration is not tree-fresh or has no matching Grade, so the push gate, --summary and --tier-json accept a declared build with missing or stale proof and no judge.
+- s2 MEDIUM 14/100 (likelihood 2/10 × impact 7/10). Fix round. The explicit-unverified check only matches evidence that starts with the bare word followed by end of text, a colon, a dash or a spaced hyphen.
+- s3 HIGH 50/100 (likelihood 10/10 × impact 5/10). Fix round. Open finding from Grade recheck recheck-1797377751995-3cea45 (r1) still holds; it is a failing test, not a security defect, re-reported because no close has judged it.
+- s4 LOW 9/100 (likelihood 3/10 × impact 3/10). Filed. The Build page's static 'What it does' tile states that another model grades every build.
+
+Review 2026-12-15-23-41-36-04becb
+- f1 MEDIUM 15/100 (likelihood 3/10 × impact 5/10). Fix round. Both PR review variants allow text-only commits after a declared close, but the new coverage filter rejects declared closes whose tree differs from the checked tip.
+- f2 LOW 10/100 (likelihood 2/10 × impact 5/10). Filed. The mixed-version preflight runs too late in both PR review skills.
+- f3 LOW 9/100 (likelihood 3/10 × impact 3/10). Filed. The Claude Grade prompt still requires criteria from plan.md, although the newly supported lightweight Grade path explicitly has no plan.md.
+
+
+The advisor confirmed independent acceptance checks. A corrected declaration can replace an invalid one only after a successful close on the same approved bar and scope, retaining explicit judge and carrier obligations. The page grid’s exact-match expectation follows the corrected Build description. Keep the old four-section assertion on Handoff. After this round, check the test changes independently, check each affected slice once and close with the approved suite on this Mac.
