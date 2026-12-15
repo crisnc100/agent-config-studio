@@ -110,7 +110,8 @@ const option = (flag) => {
 // Eval mode (REVIEW_EVAL, which --eval sets on each case review it runs): no security pass, verify command or second
 // opinion; the review logs to its own folder, and nothing that reads or writes the review gate's own records runs.
 const EVAL_MODE = !!String(process.env.REVIEW_EVAL ?? '').trim()
-const EVAL_REFUSED = ['--gate', '--close', '--summary', '--tier-json', '--lane-json', '--lane', '--deferred', '--fix-check', '--dispute', '--waive', '--log-grade',
+const BUILD_FLAGS = ['--build-judgment', '--build-review', '--build-evidence']
+const EVAL_REFUSED = ['--gate', '--close', '--summary', '--tier-json', '--lane-json', '--lane', '--deferred', '--fix-check', '--dispute', '--waive', '--log-grade', ...BUILD_FLAGS,
   '--recheck-of', '--log-outcome', '--slices', '--eval', '--security-worker', '--calibrate', '--noise-report', '--security-only', '--security-findings', '--open-findings', '--manifest']
 // Git variables that move the repo, work tree or index away from the working directory: eval mode refuses them.
 const GIT_LOCATION_VARS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
@@ -119,7 +120,7 @@ const GIT_LOCATION_VARS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_CO
 const REMOVED_FLAGS = ['--shadow-run', '--shadow-report', '--pick-shadow-run', '--pick-report']
 const removedFlag = args.find((a) => REMOVED_FLAGS.includes(a))
 if (removedFlag) stop(`unknown flag ${removedFlag}`)
-const VALUE_FLAGS = ['--security-worker', '--since', '--slices', '--jobs', '--plan', '--close', '--status', '--test-cmd', '--no-tests', '--fix-check', '--dispute', '--reason', '--evidence', '--waive', '--log-grade', '--recheck-of', '--remote', '--family', '--cases', '--timeout', '--repeat', '--supports', '--focus', '--context-commit', '--manifest', '--lane']
+const VALUE_FLAGS = ['--security-worker', '--since', '--slices', '--jobs', '--plan', '--close', '--status', '--test-cmd', '--no-tests', '--fix-check', '--dispute', '--reason', '--evidence', '--waive', '--log-grade', '--recheck-of', '--remote', '--family', '--cases', '--timeout', '--repeat', '--supports', '--focus', '--context-commit', '--manifest', '--lane', ...BUILD_FLAGS]
 // Every flag this copy reads. Anything else is refused: an older copy that ignored an unknown flag ran a full review in
 // its place, so a skill asking for a mode this copy lacks gets an error, never a different command.
 const KNOWN_FLAGS = [...VALUE_FLAGS, '--all', '--calibrate', '--code-only', '--deferred', '--eval', '--gate', '--log-outcome', '--noise-report',
@@ -142,9 +143,21 @@ function flagAt(flag) {
 // --log-outcome takes positional values; none of them is a flag.
 const unknownFlag = args.find((a, i) => a.startsWith('--') && !KNOWN_FLAGS.includes(a) && !VALUE_FLAGS.includes(args[i - 1]) && !args.slice(0, i).includes('--log-outcome'))
 if (unknownFlag !== undefined) stop(`unknown flag ${unknownFlag}`)
-// --supports <flag>: exit 0 when this copy reads the flag, 1 when it does not. Skills ask before using a newer mode.
-// Flag pairs a skill needs together, each asked as one --supports value: a copy can know both flags and still refuse the pair.
-const KNOWN_PAIRS = ['--fix-check --focus']
+// Reject combinations that would dispatch to a different command and silently lose the build contract.
+const buildFlag = BUILD_FLAGS.find(hasFlag)
+if (buildFlag) {
+  const compatible = {
+    '--build-judgment': [],
+    '--build-review': ['--plan', '--lane', '--slices', '--jobs', '--focus', '--code-only'],
+    '--build-evidence': ['--close', '--status', '--test-cmd', '--no-tests', '--lane'],
+  }[buildFlag]
+  const others = MODE_ARGS.filter((a) => a.startsWith('--') && a !== buildFlag && !compatible.includes(a))
+  if (others.length) stop(`${buildFlag} cannot be combined with ${others.join(', ')}`)
+  if (buildFlag === '--build-evidence' && !hasFlag('--close')) stop('--build-evidence requires --close')
+  if (MODE_ARGS.filter((a) => a === buildFlag).length > 1) stop(`Supply ${buildFlag} once`)
+}
+// A copy can know both flags and still refuse the pair, so skills can probe a pair as one --supports value.
+const KNOWN_PAIRS = ['--fix-check --focus', '--slices --build-review', '--close --build-evidence']
 if (hasFlag('--supports')) process.exit([...KNOWN_FLAGS, ...KNOWN_PAIRS].includes(args[flagAt('--supports') + 1]) ? 0 : 1)
 // --eval takes only its own flags: with --gate (or any other command) it would run instead of that command.
 const EVAL_FLAGS = ['--eval', '--family', '--cases', '--timeout', '--repeat', '--jobs', '--fresh', '--yes']
@@ -3238,6 +3251,120 @@ function gradeObject(value, keys, label) {
 function gradeText(value, label) {
   if (typeof value !== 'string' || !value.trim()) throw new Error(`${label} must be a nonempty string`)
 }
+const BUILD_MODES = ['always', 'selective', 'off']
+const BUILD_TRIGGERS = ['operator-request', 'irreversible-action', 'migration-integrity', 'critical-inference', 'material-disagreement']
+function buildDecision(kind, triggers) {
+  if (!['full', 'lightweight'].includes(kind)) throw new Error('Build kind must be full or lightweight')
+  gradeObject(triggers, BUILD_TRIGGERS, 'Build trigger')
+  for (const [id, reason] of Object.entries(triggers)) gradeText(reason, `Build trigger ${id} reason`)
+  const mode = homeKey([join(homedir(), '.agent-config-studio', 'review-gate', 'config.json'),
+    join(homedir(), '.claude', 'review-config.json')], 'buildJudgment')
+  if (mode !== undefined && !BUILD_MODES.includes(mode)) throw new Error('Home buildJudgment must be always, selective or off')
+  const effectiveMode = mode ?? 'always'
+  const selective = Object.keys(triggers).length > 0
+  const required = Object.hasOwn(triggers, 'operator-request') || effectiveMode === 'always' && kind === 'full' ||
+    effectiveMode === 'selective' && selective
+  const reason = Object.hasOwn(triggers, 'operator-request') ? 'Explicit operator request' :
+    effectiveMode === 'off' ? 'Off uses participant verification' :
+    effectiveMode === 'always' ? (kind === 'full' ? 'Always grades full builds' : 'Always retains the lightweight exception') :
+    selective ? 'Approved pilot trigger applies' : 'No approved pilot trigger applies'
+  return { kind, mode: effectiveMode, modeSource: mode === undefined ? 'default' : 'home', triggers, selective, required, reason }
+}
+function printBuildDecision(path) {
+  const value = JSON.parse(readFileSync(path, 'utf8'))
+  gradeObject(value, ['kind', 'triggers'], 'Build decision')
+  console.log(JSON.stringify(buildDecision(value.kind, value.triggers), null, 2))
+}
+function buildCriteria(criteria, fields, label) {
+  if (!Array.isArray(criteria) || !criteria.length) throw new Error(`${label} criteria must be a nonempty array`)
+  const keyed = new Map()
+  for (const row of criteria) {
+    gradeObject(row, fields, label)
+    for (const field of fields) if (!['verified', 'verdict'].includes(field)) gradeText(row[field], `${label} ${field}`)
+    if (keyed.has(row.id)) throw new Error(`Duplicate ${label} criterion ${row.id}`)
+    keyed.set(row.id, row)
+  }
+  return keyed
+}
+function matchBuildCriteria(expected, actual, fields, label) {
+  if (expected.length !== actual.size || expected.some((row) => {
+    const other = actual.get(row.id)
+    return !other || fields.some((field) => row[field] !== other[field])
+  })) throw new Error(`${label} must match the declared criterion set exactly`)
+}
+function buildGrade(entries, id, criteria, branch, repoId) {
+  gradeText(id, 'Build Grade ID')
+  const grade = loggedReview(entries, id)
+  if (grade.kind !== 'grade' || grade.branch !== branch || grade.repoId !== repoId)
+    throw new Error('Build Grade must be an original Grade on the same repository and branch')
+  matchBuildCriteria(criteria, new Map((grade.criteria || []).map((row) => [row.id, row])), ['criterion'], 'Build Grade')
+  return grade
+}
+function readBuildReview(path, head, branch) {
+  const value = JSON.parse(readFileSync(path, 'utf8'))
+  gradeObject(value, ['head', 'kind', 'triggers', 'criteria', 'gradeId'], 'Build review')
+  if (value.head !== head) throw new Error('Build declaration must name the exact reviewed HEAD')
+  const decision = buildDecision(value.kind, value.triggers)
+  buildCriteria(value.criteria, ['id', 'criterion', 'expected', 'evidence'], 'Build declaration')
+  if (Object.hasOwn(value, 'gradeId')) {
+    const grade = buildGrade(readLog(), value.gradeId, value.criteria, branch, repoIdentity())
+    if (!isAncestor(grade.head, head) && treeOf(grade.head) !== treeOf(head))
+      throw new Error('Declared Build Grade must reach the reviewed revision by ancestry or identical tree')
+  }
+  return { head, decision, criteria: value.criteria, ...(value.gradeId && { gradeId: value.gradeId }) }
+}
+function buildReviewContext(build) {
+  if (!build) return ''
+  return `Build acceptance bar and owner-supplied evidence at ${build.head}. Challenge whether the proof covers each criterion and supports its expected result:\n` +
+    `${JSON.stringify(build.criteria)}\n`
+}
+function buildAcceptance(entries, review, head) {
+  const path = option('--build-evidence')
+  if (!review.build) {
+    if (path) throw new Error('--build-evidence requires a review declared with --build-review')
+    return null
+  }
+  if (!path) throw new Error('Declared build requires --build-evidence <evidence.json>')
+  if (review.repoId !== repoIdentity() || review.branch !== sh('git', ['rev-parse', '--abbrev-ref', 'HEAD']))
+    throw new Error('Build acceptance must close on the declared repository and branch')
+  const value = JSON.parse(readFileSync(path, 'utf8'))
+  gradeObject(value, ['head', 'triggers', 'criteria', 'gradeId'], 'Build evidence')
+  if (value.head !== head) throw new Error('Build evidence must name the exact closing HEAD')
+  const { build } = review
+  // A direct instruction survives reconsideration even when the caller supplies only newly observed triggers.
+  gradeObject(value.triggers, BUILD_TRIGGERS, 'Build trigger')
+  const priorRequest = build.decision.triggers['operator-request']
+  const decision = buildDecision(build.decision.kind, { ...(priorRequest && { 'operator-request': priorRequest }), ...value.triggers })
+  const criteria = buildCriteria(value.criteria, ['id', 'criterion', 'expected', 'observed', 'verdict', 'evidence', 'verified'], 'Build evidence')
+  matchBuildCriteria(build.criteria, criteria, ['criterion', 'expected'], 'Build evidence')
+  for (const row of criteria.values()) {
+    if (row.verified !== true) throw new Error(`Build criterion ${row.id} requires verified evidence`)
+    if (!['PASS', 'FAIL'].includes(row.verdict)) throw new Error(`Build criterion ${row.id} verdict must be PASS or FAIL`)
+  }
+  if (Object.hasOwn(value, 'gradeId')) gradeText(value.gradeId, 'Build Grade ID')
+  if (build.gradeId && value.gradeId && build.gradeId !== value.gradeId) throw new Error('Build evidence must retain the declared Grade ID')
+  const gradeId = build.gradeId ?? value.gradeId
+  if (!gradeId) {
+    if (decision.required) throw new Error('Build judgment requires a logged Grade')
+    if ([...criteria.values()].some((row) => row.verdict === 'FAIL')) throw new Error('Participant verification has an unmet build criterion')
+    return { head, decision, criteria: value.criteria, invocation: null }
+  }
+  const grade = buildGrade(entries, gradeId, build.criteria, review.branch, review.repoId)
+  if (!build.gradeId && entries.indexOf(grade) < entries.indexOf(review))
+    throw new Error('A Grade logged before review must be selected in the build declaration')
+  const closed = entries.findLast((e) => e.type === 'close' && e.review === grade.id && e.repoId === review.repoId && e.closeHead === head)
+  const recheck = entries.find((e) => e.type === 'review' && e.kind === 'recheck' && e.review === grade.id)
+  if (!closed || closed.recheck !== recheck?.id) throw new Error('Close the Build Grade criteria at the exact closing HEAD first')
+  for (const row of criteria.values()) {
+    const failure = grade.findingDetails.find((finding) => finding.criterionId === row.id)
+    const status = failure && closed.statuses[failure.id]?.status
+    if (failure && !['fixed', 'rejected', 'deferred'].includes(status))
+      throw new Error(`Build Grade criterion ${row.id} needs a valid close status`)
+    const verdict = status === 'deferred' ? 'FAIL' : 'PASS'
+    if (row.verdict !== verdict) throw new Error(`Build criterion ${row.id} evidence must agree with its closed Grade verdict (${verdict})`)
+  }
+  return { head, decision, criteria: value.criteria, invocation: { gradeId, ...(recheck && { recheckId: recheck.id }) } }
+}
 function readGrade(path) {
   const value = JSON.parse(readFileSync(path, 'utf8'))
   gradeObject(value, ['family', 'model', 'vendor', 'effort', 'criteria', 'findings'], 'Grade')
@@ -3654,6 +3781,7 @@ async function closeReview(id) {
     return { from: e, kind: source.kind || 'review', record: source.id, tree }
   })
   if (!at) throw new Error('HEAD is neither the reviewed commit nor a descendant, and its tree is not the exact tree of the review, fix-check or recheck head; a rewritten branch with any other tree needs a fresh review')
+  const acceptance = buildAcceptance(entries, review, head)
   const statusPath = option('--status')
   if (!statusPath) throw new Error('--close requires --status <file.json>')
   const statuses = JSON.parse(readFileSync(statusPath, 'utf8'))
@@ -3706,6 +3834,7 @@ async function closeReview(id) {
   if (headNow() !== head) throw new Error('HEAD changed while tests ran')
   appendLog({ type: 'close', ts: new Date().toISOString(), review: id, closeHead: head, repoId: repoIdentity(), statuses, unseen,
     status: unseen.length ? 'partial' : 'complete', tests, ...(noTests !== null && { noTests }), ...(check && { fixCheck: check.id }), ...(recheck && { recheck: recheck.id }),
+    ...(acceptance && { buildAcceptance: acceptance }),
     ...(carried && { carried }), ...(carriedAlso.length && { carriedAlso }), ...(lane && { lane: lane.lane, laneReasons: lane.reasons }),
     ...(fullSuite && { fullSuite }), ...tier })
   console.log(`✓ Review ${id} closed (${unseen.length ? 'partial' : 'complete'}) at ${head}${paths ? ` for paths ${paths.join(', ')}` : ''}` +
@@ -4351,7 +4480,7 @@ async function fixCheck(id) {
   if (!fix.files.length) throw new Error('No fix diff to check')
   DIFF_BASE = base
   const branch = sh('git', ['rev-parse', '--abbrev-ref', 'HEAD'])
-  CONTEXT = reviewContext(branch)
+  CONTEXT = reviewContext(branch) + buildReviewContext(original.build)
   const fixStats = diffStats(`${original.head}..${head}`, SLICE)
   SELECTION = selectReviewer(fixStats)
   SEL = SELECTION.sel
@@ -5687,6 +5816,7 @@ function startWatch(kind) {
 }
 // ── main ─────────────────────────────────────────────────────────────────────
 ;(async function main() {
+  if (hasFlag('--build-judgment')) return printBuildDecision(option('--build-judgment'))
   if (hasFlag('--rubric')) return console.log(`Rubric version: ${RUBRIC_VERSION}\n${RUBRIC}`)
   if (hasFlag('--calibrate')) return calibrate()
   if (hasFlag('--eval')) {
@@ -5724,11 +5854,13 @@ function startWatch(kind) {
   if (hasFlag('--open-findings')) return printOpenFindings()
   if (hasFlag('--manifest')) return printManifest(option('--manifest'))
   const { branch, sections, head: reviewedHead, baseSha, files: sliceFileList } = getDiff()
+  const buildPath = option('--build-review')
+  const build = buildPath && readBuildReview(buildPath, reviewedHead, branch)
   const lane = setLane(branchLane(baseSha, reviewedHead))
   startWatch('review')
   const diff = diffBlock(sections)
   refuseLinkedReviews()
-  CONTEXT = reviewContext(branch)
+  CONTEXT = reviewContext(branch) + buildReviewContext(build)
   // The branch's open findings reach both reviewers as checks to make; the phase ones are recorded, so a Grade's close
   // can mark them carried to this review. Not on a --code-only run: phase reviews are never closed, so every later
   // phase review would be handed the same findings again.
@@ -5839,6 +5971,7 @@ function startWatch(kind) {
     repoId: repoIdentity(),
     lane: lane.lane,
     laneReasons: lane.reasons,
+    ...(build && { build }),
     ...(SLICE && { paths: SLICE, files: sliceFileList }),
     ...(FOCUS && { focus: FOCUS }),
     ...(open.ids.length && { openFindings: open.ids }),
@@ -5889,6 +6022,7 @@ function startWatch(kind) {
       branch,
       head,
       ...(SLICE && { paths: SLICE }),
+      ...(build && { build }),
       reportPath: `${dir}/code-review.md`,
       diffTruncated,
       verify: VERIFY_RESULT && { cmd: VERIFY_RESULT.cmd, passed: VERIFY_RESULT.passed },

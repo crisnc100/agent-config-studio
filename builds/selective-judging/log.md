@@ -1,0 +1,17 @@
+# Selective judgment runtime
+
+Home preference is the top-level `buildJudgment` field in `~/.agent-config-studio/review-gate/config.json`. The runtime uses `~/.claude/review-config.json` when the primary file is absent. Values are `always`, `selective`, and `off`. An absent setting grades full builds and retains the lightweight exception.
+
+- `--build-judgment <decision.json>` takes `{kind, triggers}`. Use `full` or `lightweight` for `kind`. Each applicable trigger has a nonempty owner-attested reason. The allowed keys are `operator-request`, `irreversible-action`, `migration-integrity`, `critical-inference`, and `material-disagreement`. An empty trigger object records that none applies. The command returns the decision, its reason, and what Selective would require.
+- `--build-review <declaration.json>` takes `{head, kind, triggers, criteria, gradeId?}`. Each criterion has `id`, `criterion`, `expected`, and `evidence`. Use the exact reviewed commit. Supply the real Grade ID if it was logged before the review. The review record and findings output keep the declaration, including in each slice.
+- `--close <review-id> --build-evidence <evidence.json>` takes `{head, triggers, criteria, gradeId?}` in addition to the usual close arguments. Name the exact closing commit and repeat the declared IDs, criterion text and expected results. Each row also needs `observed`, `verdict`, `evidence`, and `verified: true`. The PR owner verifies that the referenced proof establishes each observed result and revisits the triggers. A late Grade uses its logged ID. Close its criteria first at the same commit and carry any eligible findings only after an independent review has received them. The build close records the reconsidered decision, proof and actual Grade reference, if any.
+
+## Sibling check
+
+| Check or output | Entry points and consumers | Disposition |
+| --- | --- | --- |
+| Home decision, triggers and reason | Planning query, initial review and close reconsideration. Review and close records retain the results. | Applied at all three. Ordinary reviews and Grade logging need no preference lookup because they carry no declared build decision. |
+| Build flag dispatch and version check | Review, slices, planning query and close. Each is available through the existing capability check. Eval and incompatible command modes refuse these flags. | Applied. The slice launcher already forwards the declaration flag and value to every child. |
+| Declaration and reviewer challenge | Full review, direct slices, parallel slices, code and security prompts, and fix checks of a declared review. | Applied. A fix check receives the original review's declaration as context. Empty diffs produce no review record. Ordinary plans still supply their existing context. |
+| Exact, complete, verified proof and invocation | Build close before its test command, including slice closes, changes after review, and identical-tree rewrites. The close log holds the result. | Applied. The original review supplies the bar and any already-selected Grade. The existing Grade close, finding carry and recheck validate the real Grade. |
+| Coverage and historical records | Manifest coverage, gate, merge, summary, standalone security, ordinary review and legacy Grade records. | No acceptance-specific coverage input is needed. Existing review and fix-check manifests still establish coverage, and existing Grade deferrals still appear as unmet criteria in the summary. |
