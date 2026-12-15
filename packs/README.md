@@ -7,7 +7,7 @@ what it is, what it does day to day, every file and setting it will change, and 
 | Pack | What it gives you |
 |---|---|
 | `review-gate` | the code-review skill and its shared review script; optional agent guard, push gate and Codex log access |
-| `build` | the /build loop (needs `review-gate` for its Grade and close) |
+| `build` | the /build loop (uses `review-gate` for acceptance, review and close) |
 | `advisor` | an outside verdict on scope and direction from your advisor role |
 | `second-opinion` | other models' views on an answer, side by side |
 | `handoff` | a resume-here file for the next agent session |
@@ -27,6 +27,48 @@ one stops with that line until it is set. Skills read the families from your ACS
 claude, `gpt-…` → codex, `grok-…` → grok, `gemini-…` → agy (Antigravity).
 
 What the packs and the review gate can't do yet, and how likely each limit is to matter: [KNOWN-LIMITS.md](KNOWN-LIMITS.md).
+
+## Update Build judgment on an existing install
+
+1. From the updated ACS installation, run `acs packs update review-gate`
+   followed by `acs packs update build`. Review the previews, including any
+   locally edited files that the updater keeps. Reconcile a kept older skill
+   or script before activation. Start a new agent session so it reads the
+   updated skills.
+2. Run the installed runtime's capability probes. Each should exit 0.
+
+   ```bash
+   script="$HOME/.agent-config-studio/review-gate/review.mjs"
+   node "$script" --supports --build-judgment
+   node "$script" --supports --build-review
+   node "$script" --supports '--slices --build-review'
+   node "$script" --supports '--close --build-evidence'
+   ```
+
+3. Confirm that the unset behavior is Always, with Grade on full builds and
+   participant verification on lightweight builds. To activate the pilot,
+   choose **Selective** in **Packs → Build loop → Settings**, check the
+   preview, then save. From a terminal, the equivalent setting is
+   `"buildJudgment": "selective"` in
+   `~/.agent-config-studio/review-gate/config.json`, or
+   `~/.claude/review-config.json` if that is the existing home config and the
+   primary file is absent. Edit that one key and keep the rest of the file.
+   Repository config and environment overrides do not set this preference.
+4. Verify the setting without running a judge. Save
+   `{"kind":"full","triggers":{}}` as `decision.json` and run
+   `node "$script" --build-judgment decision.json`. Under Selective it returns
+   `mode: "selective"` and `required: false`. Adding a realistic reason for
+   an approved trigger returns `required: true`, including with
+   `"kind":"lightweight"`. On the first declared build, check the independent
+   review record for the bar and the close record for verified criteria and
+   any actual Grade ID.
+
+To roll back the policy, choose **Always** and preview and save, or restore
+the prior `buildJudgment` value in the home file. Remove just that key to
+restore the unset behavior. Use the timestamped preview/apply backup as the
+source for the old value if other settings have changed since activation.
+Keep the updated runtime when finishing in-flight declared builds so their
+evidence and Grade obligations can still be checked.
 
 ## Layout
 

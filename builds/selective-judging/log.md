@@ -33,3 +33,12 @@ The focused regression at `review.judgment.test.mjs:601` reproduced phase 1 C4 b
 | --- | --- | --- |
 | Applicable Grade and recheck finding obligations | Declared coverage for push, summary and merge, including slices, self-carriers and identical-tree carry. | Applied the existing close-status and exact carrier-pair checks to all applicable Grades and their rechecks before combining manifests. Clean sibling PASS Grades need no carrier. |
 | Acceptance authority and ordinary coverage | Declared evidence close, Grade criteria and recheck verdicts, ordinary review and legacy coverage. | No carry changes needed. The selected Grade still supplies acceptance and invocation, and the shared coverage filter applies the additional obligations only to declared reviews. |
+
+## Consumer integration checks
+
+| Check or output | Entry points and consumers | Disposition |
+| --- | --- | --- |
+| Build mode, unset behavior and preview | Build settings panel, pack catalog, shared preview/apply endpoints, primary and legacy home config, and installed runtime decision command. | Applied through the existing allow-list, signature, no-op and backup paths. Invalid stored values show a repair state. The Review gate panel and vendor swap continue to use their own settings. |
+| Planning decision and evidence handoff | Both Build variants, including full and lightweight work, then both PR review variants and the installed runtime. | Applied with capability probes, exact trigger reasons, owner verification and short evidence references. Ordinary `--plan` keeps its existing meaning. |
+| Grade and independent review order | Declared branch review, slices and follow-up slices, late Grade, recheck, fix check, Grade criteria close and final review close. | Applied in both PR review variants. Real Grade criteria close at the tip with the full suite before the declared review closes with targeted tests. Phase records supply findings without coverage. |
+| Installation and rollout | Build and Review gate manifests, Claude/Grok, Codex and Antigravity installs, global review instructions and existing-install guide. | Applied on supported pack paths. The update guide covers probes, Selective activation and policy rollback. Role resolution and live installation need no change. |

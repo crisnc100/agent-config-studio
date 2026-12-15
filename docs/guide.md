@@ -690,6 +690,27 @@ Saving builder selection settings is refused while the installed `model-id`
 is older than this ACS, because it would stop working with them. Describe
 preserves saved builder settings when its proposal omits them.
 
+### When Build uses a separate judge
+
+In **Packs → Build loop → Settings**, choose **Always**, **Selective**, or
+**Off**, then **Preview and save**. Always is the unset default and requires a
+Grade for full builds. Selective is the pilot setting and applies to full and
+lightweight builds. It requires a Grade for a direct request, a credible
+irreversible loss or action, a material migration integrity question left by
+rehearsal and reconciliation, a critical inference executable checks cannot
+establish, or a material acceptance disagreement that survives a targeted
+check. Off uses participant verification. A direct operator request takes
+precedence in every mode. The judge family and its vendor swap still come
+from Models → Roles and the Review gate's Cross-vendor checks setting.
+
+The PR owner records the planning decision, revisits it when proof changes,
+and verifies each declared criterion against the closing commit. The
+independent review challenges the bar and proof, with the configured security
+pass in the same review. When a Grade ran, close its criteria first at that tip
+with the full suite. Then close the declared review or its slices with
+verified evidence and targeted tests. For the home config key and existing
+install rollout, see [Packs](../packs/README.md#update-build-judgment-on-an-existing-install).
+
 **Describe your models** takes a plain-language description and has Claude,
 at the Assist registry's default model and with no tools at all, turn it into
 a proposed `roles.json`. The reply must be exactly one JSON object (one code

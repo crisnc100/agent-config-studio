@@ -1,4 +1,4 @@
-Next action — retain the phase 1 C4 failure and cover the second Grade’s outstanding findings in integration.
+Next action — connect the verified runtime to Build settings, skills and rollout guidance, then grade the integrated result.
 
 Branch co/selective-judgment, base 290631c0b7e1a3d5bddc0507eb6b01a36642cc39. Builder selected. No open PR overlap, gate findings or blockers. Installed gate requires security, has no verifyCmd and uses standard merge policy.
 
@@ -28,3 +28,7 @@ The single [recheck](phase1-recheck.json), recheck-1797375950020-968f82, took 21
 - C4 FAIL. The selected Grade’s outstanding findings block coverage. A second matching Grade that passed every criterion but raised a blocking finding can still have its open carrier ignored. The judge rated this case 24/100 (likelihood 3/10 × impact 8/10). Preserve this phase verdict for handback.
 
 Phase 1 C4 deferred as criterion not met under Grade rule 4. Its one recheck exposed the second Grade case after the first fix round. The architect directed the integration phase to reproduce and address that specific gap before wiring the consumers. The historical FAIL stands. All four independent opinions agreed to apply the existing carrier obligation across matching Grades while retaining a single acceptance selection. The requested Gemini model could not be verified.
+
+## Integration prerequisite at d5d70e4d8fff8bed4fc387b01d6a2c869415612f
+
+The builder reproduced the second matching Grade failure before the correction. The owner ran both second-matching regression tests after the change and inspected the assertions at review.judgment.test.mjs:586–631. Both passed. The open carrier blocked coverage with exit 3, then the resolved carrier restored coverage for both the Grade and its recheck. The builder’s broader suites passed 28 judgment and 20 coverage cases. The phase 1 C4 verdict remains deferred. The integrated Grade and independent review must still assess C4.
