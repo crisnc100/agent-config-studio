@@ -406,3 +406,179 @@ test('a verified deferred Grade failure stays unmet even when the code review is
   assert.equal(result.buildAcceptance.criteria[0].verdict, 'FAIL')
   assert.match(allowed(script(['--summary'])), /Acceptance criteria not met\nc1 criterion C1 not met/)
 })
+
+function fixtureRecord(entry) {
+  writeFileSync(LOG, `${JSON.stringify(entry)}\n`, { flag: 'a' })
+}
+
+test('an ordinary tip slice cannot borrow stale declared coverage, but an identical tree can', () => {
+  mode('off')
+  const declared = reviewed({}, [], { REVIEW_PATHS: 'total.js' })
+  closed(declared.id, evidence())
+  git('commit', '--allow-empty', '-qm', 'identical tree')
+  allowed(script([], { REVIEW_PATHS: 'retry.js' }))
+  closed(records().at(-1).id)
+  assert.match(allowed(script(['--summary'])), /Content coverage: 2 record/)
+  commit({ 'retry.js': 'export const retries = 2\n' })
+  allowed(script([], { REVIEW_PATHS: 'retry.js' }))
+  closed(records().at(-1).id)
+  refused(script(['--summary']), /uncovered: total\.js/)
+  refused(script(['--tier-json']), /uncovered: total\.js/)
+  closed(declared.id, evidence())
+  allowed(script(['--summary']))
+})
+
+test('omitting an earlier applicable Grade requires declaring its ID', () => {
+  mode('off')
+  const earlier = graded('FAIL', BAR)
+  const review = reviewed()
+  refuseClose(review.id, evidence(), /logged before review must be selected/)
+  const selected = reviewed({ gradeId: earlier.id })
+  refuseClose(selected.id, evidence(), /Close the Build Grade criteria/)
+})
+
+test('a matching later FAIL invalidates participant coverage and is discovered without an ID', () => {
+  mode('off')
+  const review = reviewed()
+  closed(review.id, evidence())
+  allowed(script(['--summary']))
+  const late = graded('FAIL', BAR)
+  refused(script(['--summary']), /No complete close covers HEAD/)
+  refuseClose(review.id, evidence(), /Close the Build Grade criteria/)
+  const recheck = graded('PASS', BAR, late.id)
+  const fixed = { c1: { status: 'fixed', response: 'real' }, c2: { status: 'fixed', response: 'real' } }
+  closed(late.id, undefined, fixed)
+  assert.deepEqual(closed(review.id, evidence()).buildAcceptance.invocation, { gradeId: late.id, recheckId: recheck.id })
+  allowed(script(['--summary']))
+})
+
+test('a competing unresolved Grade FAIL cannot hide behind the selected Grade PASS', () => {
+  const selected = graded('PASS', BAR)
+  const review = reviewed({ gradeId: selected.id })
+  closed(selected.id)
+  closed(review.id, evidence())
+  const other = graded('FAIL', BAR)
+  refused(script(['--summary']), /No complete close covers HEAD/)
+  refuseClose(review.id, evidence(), new RegExp(`Competing Build Grade ${other.id} has unresolved failed criteria`))
+  graded('PASS', BAR, other.id)
+  closed(other.id, undefined, { c1: { status: 'fixed', response: 'real' }, c2: { status: 'fixed', response: 'real' } })
+  assert.deepEqual(closed(review.id, evidence()).buildAcceptance.invocation, { gradeId: selected.id })
+  allowed(script(['--summary']))
+})
+
+test('an operator-waived FAIL stays visible and a dispute after its close cannot turn it into PASS', () => {
+  const grade = graded('FAIL', BAR)
+  const review = reviewed({ gradeId: grade.id })
+  graded('FAIL', BAR, grade.id)
+  const statuses = Object.fromEntries(['c1', 'c2'].map((id) => [id, {
+    status: 'rejected', response: 'intentional', reason: 'operator accepted the gap', evidence: 'known failing check',
+  }]))
+  refused(close(grade.id, undefined, statuses), /REFUTED verdict or an operator waiver/)
+  for (const finding of Object.keys(statuses)) {
+    fixtureRecord({ type: 'override', action: 'waive', review: grade.id, finding, reason: 'accepted criterion failure' })
+  }
+  closed(grade.id, undefined, statuses)
+  fixtureRecord({ type: 'dispute', review: grade.id, finding: 'c1', verdict: 'REFUTED', verifier: 'sol' })
+  refuseClose(review.id, evidence(), /closed Grade verdict \(FAIL\)/)
+  const proof = evidence()
+  proof.criteria = proof.criteria.map((row) => ({ ...row, observed: 'Contract still fails', verdict: 'FAIL' }))
+  assert.equal(closed(review.id, proof).status, 'complete')
+  const summary = allowed(script(['--summary']))
+  assert.match(summary, /Acceptance criteria not met\nc1 criterion C1 not met: Preserve the total; Waived: operator accepted the gap/)
+  assert.match(summary, /c2 criterion C2 not met/)
+})
+
+test('an independent refutation referenced in the Grade close can support fresh PASS evidence', () => {
+  const grade = graded('FAIL', BAR)
+  const review = reviewed({ gradeId: grade.id })
+  const other = graded('FAIL', [BAR[0]])
+  fixtureRecord({ type: 'dispute', review: other.id, finding: 'c1', verdict: 'REFUTED', verifier: 'sol' })
+  fixtureRecord({ type: 'dispute', review: grade.id, finding: 'c2', verdict: 'REFUTED', verifier: 'sol' })
+  const rejected = { status: 'rejected', response: 'wrong', reason: 'reviewer refuted the failure', evidence: 'independent result' }
+  closed(grade.id, undefined, { c1: { ...rejected, refutedBy: { review: other.id, finding: 'c1' } }, c2: rejected })
+  assert.equal(closed(review.id, evidence()).status, 'complete')
+  assert.doesNotMatch(allowed(script(['--summary'])), /Acceptance criteria not met/)
+})
+
+const carryFinding = (file, issue) => ({
+  file, line: 1, issue, evidence: 'targeted check needs independent scrutiny',
+  likelihood: 6, impact: 5, protected: false, trigger: 'loading the changed behavior',
+})
+
+test('an open carrier with a blocking finding cannot lend coverage to an earlier build review', () => {
+  mode('off')
+  const initial = reviewed()
+  const grade = graded('PASS', BAR, undefined, [carryFinding('total.js', 'Grade flags total')])
+  const finding = { ...carryFinding('total.js', 'Total is still blocking'), quote: 'export const total = 10' }
+  const carrier = reviewed({ gradeId: grade.id }, [], {
+    REVIEW_PATHS: 'total.js', STUB_FINDINGS: JSON.stringify({ findings: [finding] }),
+  })
+  assert.deepEqual(carrier.openFindings, [{ record: grade.id, id: 'f1' }])
+  closed(grade.id, undefined, { f1: { status: 'carried' } })
+  closed(initial.id, evidence())
+  refused(close(carrier.id, evidence()), /needs a fixed or rejected status/)
+  refused(script(['--summary']), /No complete close covers HEAD/)
+})
+
+test('a closed ordinary carrier must be fresh to discharge a declared build dependency', () => {
+  mode('off')
+  const initial = reviewed()
+  const grade = graded('PASS', BAR, undefined, [carryFinding('total.js', 'Grade flags total')])
+  allowed(script([], { REVIEW_PATHS: 'total.js' }))
+  closed(records().at(-1).id)
+  closed(grade.id, undefined, { f1: { status: 'carried' } })
+  closed(initial.id, evidence())
+  allowed(script(['--summary']))
+  commit({ 'total.js': 'export const total = [7, 3].reduce((sum, item) => sum + item, 0)\n' })
+  allowed(script(['--fix-check', initial.id]))
+  allowed(script([], { REVIEW_PATHS: 'retry.js' }))
+  const fresh = records().at(-1)
+  closed(fresh.id)
+  closed(grade.id, undefined, { f1: { status: 'carried' } })
+  assert.equal(closed(initial.id, evidence()).status, 'complete')
+  refused(script(['--summary']), /uncovered: total\.js/)
+})
+
+for (const paths of [['total.js', 'retry.js'], ['retry.js', 'total.js']]) {
+  test(`declared slices carry the Grade's split findings with ${paths[0]} closed first`, () => {
+    const grade = graded('PASS', BAR, undefined, [
+      carryFinding('total.js', 'Grade flags total'), carryFinding('retry.js', 'Grade flags retry'),
+    ])
+    const reviews = paths.map((path) => reviewed({ gradeId: grade.id }, [], { REVIEW_PATHS: path }))
+    assert.deepEqual(reviews.map(({ openFindings }) => openFindings), paths.map((path) => [
+      { record: grade.id, id: path === 'total.js' ? 'f1' : 'f2' },
+    ]))
+    closed(grade.id, undefined, { f1: { status: 'carried' }, f2: { status: 'carried' } })
+    assert.equal(closed(reviews[0].id, evidence()).status, 'complete')
+    refused(script(['--summary']), /No complete close covers HEAD/)
+    assert.equal(closed(reviews[1].id, evidence()).status, 'complete')
+    const summary = allowed(script(['--summary']))
+    for (const path of paths) assert.ok(summary.includes(`for paths ${path}; covers 1 file(s)`), summary)
+  })
+}
+
+test('a fresh partial declared slice contributes the files its manifest covered', () => {
+  mode('off')
+  const review = reviewed({}, [], { REVIEW_PATHS: 'total.js,retry.js' })
+  commit({ 'retry.js': 'export const retries = 2\n' })
+  const partial = closed(review.id, evidence())
+  assert.equal(partial.status, 'partial')
+  assert.deepEqual(partial.unseen, ['retry.js'])
+  allowed(script([], { REVIEW_PATHS: 'retry.js' }))
+  closed(records().at(-1).id)
+  assert.match(allowed(script(['--summary'])), /Sliced review: 2 slice/)
+})
+
+test('a selected Grade can carry via its recheck on an identical-tree rewrite', () => {
+  const grade = graded('FAIL', BAR)
+  const review = reviewed({ gradeId: grade.id })
+  commit({ 'total.js': 'export const total = [7, 3].reduce((sum, item) => sum + item, 0)\n' })
+  const recheck = graded('PASS', BAR, grade.id)
+  allowed(script(['--fix-check', review.id]))
+  git('reset', '--soft', 'main')
+  git('commit', '-qm', 'squashed fixed tree')
+  const fixed = { c1: { status: 'fixed', response: 'real' }, c2: { status: 'fixed', response: 'real' } }
+  assert.equal(closed(grade.id, undefined, fixed).carried.from, recheck.head)
+  assert.equal(closed(review.id, evidence()).buildAcceptance.invocation.recheckId, recheck.id)
+  allowed(script(['--summary']))
+})
