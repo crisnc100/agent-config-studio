@@ -106,9 +106,22 @@ test('Build installs matching skills and runtime and exposes an isolated preview
   }) });
   const content = () => page.$('content');
   const row = () => content().querySelector('.pk-build-judgment');
+  const checkBuildCopy = async () => {
+    const details = page.text(content().querySelector('.pk-does'));
+    assert.match(details, /A separate judge grades when the Build setting calls for one or you request one/);
+    assert.match(details, /Otherwise participants verify the evidence\. You make the final decision/);
+    assert.doesNotMatch(details, /Another model grades it/);
+    page.navigate('#packs');
+    await settle(10);
+    const grid = content().querySelector('.pk-card[data-pack="build"] .pk-card-line');
+    assert.match(page.text(grid), /checks the result with a separate judge when required/);
+    page.navigate('#packs/build');
+    await settle(10);
+  };
   for (let i = 0; i < 40 && !row(); i++) await settle(5);
   assert.ok(row(), page.text(content()));
   assert.equal(page.text(row().querySelector('[aria-pressed="true"]')), 'Off');
+  await checkBuildCopy();
   const button = (label) => content().querySelectorAll('button').find((b) => page.text(b) === label);
   row().querySelector('[data-level="selective"]').click();
   await settle(5);
@@ -123,6 +136,7 @@ test('Build installs matching skills and runtime and exposes an isolated preview
   await settle(5);
   assert.equal(reviewSettings(m).buildJudgment, 'selective');
   assert.equal(page.text(row().querySelector('[aria-pressed="true"]')), 'Selective');
+  await checkBuildCopy();
   assert.equal(check('full').required, false);
   assert.equal(check('lightweight', { 'migration-integrity': 'Retry left inconsistent balances in rehearsal' }).required, true);
   assert.equal(box.read(rolesPath), rolesBefore);

@@ -38,7 +38,7 @@ const installedAll = (view) => {
 
 const ONE_LINERS = {
   'review-gate': 'Reviews your branch for bugs, fixes them once, and logs the result.',
-  build: 'Plans a change with you, has a builder write it, then grades it.',
+  build: 'Plans a change with you, has a builder write it, and checks the result with a separate judge when required.',
   advisor: 'Gets an outside verdict on scope and direction before you commit.',
   'second-opinion': 'Asks other models for their take and shows the replies side by side.',
   pr: 'Writes a pull request anyone can read in a minute.',
@@ -209,10 +209,11 @@ try {
     ok('no dialog anywhere, and no fold', !page.doc.body.querySelector('.pk-dialog, .pk-scrim') && !c().querySelector('details, summary'));
     page.navigate('#packs/build');
     await settle(10);
-    ok('another pack skips Settings: four sections', JSON.stringify(heads()) === '["What it does","How it runs","Parts","Files and undo"]' && c().querySelectorAll('.pk-jump a').length === 4, heads().join(' | '));
+    ok('Build has five ordered sections and jumps, including Settings', JSON.stringify(heads()) === '["What it does","How it runs","Settings","Parts","Files and undo"]' && c().querySelectorAll('.pk-jump a').map(t).join('|') === heads().join('|'), heads().join(' | '));
     ok('…and no older-install notice outside the review gate', !c().querySelector('.pk-legacy'));
     page.navigate('#packs/handoff');
     await settle(10);
+    ok('Handoff skips Settings: four sections and four jumps', JSON.stringify(heads()) === '["What it does","How it runs","Parts","Files and undo"]' && c().querySelectorAll('.pk-jump a').length === 4, heads().join(' | '));
     ok('a pack with less to say gets fewer tiles, not padding', c().querySelectorAll('.pk-does li').length === 2);
     ok('…and a not-installed pack offers Install (primary), no Uninstall', c().querySelector('.pk-page-actions').querySelectorAll('button').map(t).join('|') === 'Install');
     ok('no page errors', page.errors.length === 0, page.errors.join(' | '));

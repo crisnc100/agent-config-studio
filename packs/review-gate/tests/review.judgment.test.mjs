@@ -643,6 +643,15 @@ test('explicit UNVERIFIED status cannot certify participant or Grade evidence', 
       { evidence: 'UNVERIFIED — targeted check never ran' },
       { evidence: 'Unverified:check never ran' },
       { observed: 'UNVERIFIED - no result' },
+      { observed: '[UNVERIFIED] targeted check never ran' },
+      { evidence: '(Unverified) no result' },
+      { observed: '**UNVERIFIED** pending' },
+      { evidence: '_UNVERIFIED_ pending' },
+      { evidence: '[UNVERIFIED] targeted check never ran' },
+      { observed: 'UNVERIFIED (not run)' },
+      { evidence: 'Unverified. Check never ran' },
+      { observed: 'UNVERIFIED, no result' },
+      { evidence: 'UNVERIFIED\nNo result' },
     ]) {
       refuseClose(review.id, evidence({ criteria: [{ ...first, ...invalid }, second] }), /requires verified evidence/)
     }
@@ -653,8 +662,9 @@ test('explicit UNVERIFIED status cannot certify participant or Grade evidence', 
   }
 })
 
-function gate(source = 'refs/heads/feature', destination = 'refs/heads/feature', tip = head()) {
-  return run(process.execPath, [SCRIPT, '--gate'], {}, `${source} ${tip} ${destination} ${'0'.repeat(tip.length)}\n`)
+function gate(source = 'refs/heads/feature', destination = 'refs/heads/feature', tip = head(), remote) {
+  return run(process.execPath, [SCRIPT, '--gate', ...(remote ? ['--remote', remote] : [])], {},
+    `${source} ${tip} ${destination} ${'0'.repeat(tip.length)}\n`)
 }
 function outstandingGrade(grade, ...pushArgs) {
   const pattern = new RegExp(`declared Build Grade ${grade.id} has outstanding findings or carrier closes`)
@@ -721,3 +731,132 @@ for (const source of ['Grade', 'recheck']) {
     coveredGrade()
   })
 }
+
+function missingAcceptance(review, ...pushArgs) {
+  const pattern = new RegExp(`declared build ${review.id} needs a fresh acceptance close`)
+  refused(script(['--summary']), pattern)
+  const tier = script(['--tier-json'])
+  assert.equal(tier.status, 3, tier.out)
+  assert.match(JSON.parse(tier.stdout).reason, pattern)
+  refused(gate(...pushArgs), pattern)
+}
+
+for (const judgeRequested of [false, true]) {
+  test(`ordinary coverage cannot replace ${judgeRequested ? 'a directly requested Grade and its' : 'participant'} acceptance`, () => {
+    mode('off')
+    allowed(script([]))
+    closed(records().at(-1).id)
+    coveredGrade()
+    const triggers = judgeRequested ? { 'operator-request': 'Driver requested Grade' } : {}
+    const build = reviewed({ triggers })
+    missingAcceptance(build)
+    const proof = evidence()
+    if (judgeRequested) {
+      refuseClose(build.id, proof, /requires a logged Grade/)
+      // An equally scoped replacement with participant evidence cannot discard the earlier direct request.
+      const replacement = reviewed()
+      closed(replacement.id, evidence())
+      missingAcceptance(build)
+    } else {
+      proof.criteria[0].verdict = 'FAIL'
+      refuseClose(build.id, proof, /Participant verification has an unmet build criterion/)
+    }
+    missingAcceptance(build)
+    git('commit', '--amend', '-qm', 'same tree without accepted proof')
+    missingAcceptance(build)
+
+    let grade
+    if (judgeRequested) {
+      grade = graded('PASS', BAR)
+      closed(grade.id)
+      // Both declarations may be satisfied by a later accepted review with the same bar and scope.
+      const corrected = reviewed({ triggers, gradeId: grade.id })
+      closed(corrected.id, evidence({ triggers }))
+    } else {
+      closed(build.id, evidence())
+    }
+    coveredGrade()
+  })
+}
+
+test('a successfully closed correction can replace an omitted pre-existing Grade declaration', () => {
+  const grade = graded('PASS', BAR)
+  const original = reviewed()
+  closed(grade.id)
+  refuseClose(original.id, evidence({ gradeId: grade.id }), /logged before review must be selected/)
+  allowed(script([]))
+  closed(records().at(-1).id)
+  missingAcceptance(original)
+
+  const corrected = reviewed({ gradeId: grade.id })
+  missingAcceptance(original)
+  assert.deepEqual(closed(corrected.id, evidence()).buildAcceptance.invocation, { gradeId: grade.id })
+  coveredGrade()
+})
+
+for (const source of ['Grade', 'recheck']) {
+  test(`a changed descendant with full ordinary coverage still owes evidence and its second ${source} carrier`, () => {
+    const selected = graded('PASS', BAR)
+    const build = reviewed({ gradeId: selected.id })
+    closed(selected.id)
+    const finding = carryFinding('total.js', 'Second Grade flags total')
+    const second = source === 'Grade' ? graded('PASS', BAR, undefined, [finding]) : graded('FAIL', BAR)
+    const recheck = source === 'recheck' ? graded('PASS', BAR, second.id, [finding]) : null
+    allowed(script([], { REVIEW_PATHS: 'total.js' }))
+    const carrier = records().at(-1)
+    assert.deepEqual(carrier.openFindings, [{ record: (recheck ?? second).id, id: recheck ? 'r1' : 'f1' }])
+    const fixed = { status: 'fixed', response: 'real' }
+    const carried = recheck ? { c1: fixed, c2: fixed, r1: { status: 'carried' } } : { f1: { status: 'carried' } }
+    closed(second.id, undefined, carried)
+    const stale = evidence()
+    closed(build.id, stale)
+    outstandingGrade(second)
+
+    commit({ 'retry.js': 'export const retries = 2\n' })
+    allowed(script([]))
+    closed(records().at(-1).id)
+    outstandingGrade(second)
+    missingAcceptance(build)
+    refuseClose(build.id, stale, /exact closing HEAD/)
+
+    closed(selected.id)
+    closed(second.id, undefined, carried)
+    closed(carrier.id)
+    missingAcceptance(build)
+    allowed(script(['--fix-check', build.id]))
+    closed(build.id, evidence())
+    coveredGrade()
+  })
+}
+
+test('an incorporated declaration and acceptance retire on a reused source branch', () => {
+  mode('off')
+  const build = reviewed()
+  closed(build.id, evidence())
+  const accepted = head()
+  commit({ 'retry.js': 'export const retries = 2\n' })
+  allowed(script([]))
+  closed(records().at(-1).id)
+  missingAcceptance(build)
+
+  git('update-ref', 'refs/remotes/origin/main', accepted)
+  git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
+  git('update-ref', 'refs/heads/main', accepted)
+  allowed(script([]))
+  closed(records().at(-1).id)
+  allowed(script(['--summary']))
+  assert.equal(JSON.parse(allowed(script(['--tier-json']))).covered, true)
+  refused(gate(), /needs a fresh acceptance close/)
+  allowed(gate('refs/heads/feature', 'refs/heads/feature', head(), 'origin'))
+})
+
+test('a reused source branch with unrelated history has no obligation from an abandoned declaration', () => {
+  mode('off')
+  const old = reviewed()
+  missingAcceptance(old)
+  git('reset', '--hard', 'main')
+  commit({ 'retry.js': 'export const retries = 3\n' })
+  allowed(script([]))
+  closed(records().at(-1).id)
+  coveredGrade()
+})
