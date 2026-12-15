@@ -365,6 +365,7 @@ async function resolveIncoming(body, { detectFn, sessions, checkSession }) {
 
 const sseClients = new Set();
 let lastSnapshot = snapshotOf(buildRegistry());
+const publishedPaths = () => lastSnapshot;
 
 function broadcast(payload) {
   const frame = `data: ${JSON.stringify(payload)}\n\n`;
@@ -592,7 +593,7 @@ function rootsView() {
  * over roots.json — and the file's identity decides, so a lock file or a
  * seats.json write next to it is not a roots change.
  */
-function watchRoots(onChange, { debounceMs = 150 } = {}) {
+export function watchRoots(onChange, { debounceMs = 150 } = {}) {
   const sig = () => { try { const st = fs.statSync(rootsPath()); return `${st.ino}:${st.mtimeMs}:${st.size}`; } catch { return 'absent'; } };
   let last = sig();
   let timer = null;
@@ -608,6 +609,8 @@ function watchRoots(onChange, { debounceMs = 150 } = {}) {
         onChange();
       }, debounceMs);
     });
+    // An unhandled 'error' would crash the server; roots then apply on the next start.
+    w.on('error', () => { try { w.close(); } catch {} });
   } catch { /* without a watch, roots apply on the next start */ }
   return { close() { clearTimeout(timer); try { w?.close(); } catch {} } };
 }
@@ -1946,7 +1949,7 @@ export async function startStudio({ port = PORT, app = {} } = {}) {
   // history repo is an honest record rather than only of studio-made edits.
   await history.snapshotAll('external changes since last run').catch(() => {});
 
-  let watcher = createWatcher(onFilesChanged);
+  let watcher = createWatcher(onFilesChanged, { known: publishedPaths });
   // roots.json changed: the derived lists already follow it, so re-aim the
   // file watchers at the new folders, diff the registry (revoked files go out
   // as such), then tell every tab to reload what it shows.
@@ -1955,7 +1958,7 @@ export async function startStudio({ port = PORT, app = {} } = {}) {
   // goes to the new one; this rebuild is fromWalk and would not stale the walks.
   onWalkDone(async (rootReal, { indexing } = {}) => {
     const pending = watcher.close();
-    watcher = createWatcher(onFilesChanged, { pending });
+    watcher = createWatcher(onFilesChanged, { pending, known: publishedPaths });
     await onFilesChanged({ fromWalk: true, indexing: indexing ? rootReal : null }).catch(() => {});
   });
   const rootsWatch = watchRoots(async () => {
@@ -1964,7 +1967,7 @@ export async function startStudio({ port = PORT, app = {} } = {}) {
     // The rebuild first: it walks the new folders, and on Linux the watcher
     // is aimed at what that walk found (lib/watch.js).
     await onFilesChanged().catch(() => {});
-    watcher = createWatcher(onFilesChanged);
+    watcher = createWatcher(onFilesChanged, { known: publishedPaths });
     broadcast({ type: 'roots', ...rootsView() });
   });
   const { server, models } = createApp(app);
