@@ -15,7 +15,7 @@ import { isPartial } from './lib/walk-budget.js';
 import { locateBinary } from './lib/harness.js';
 import { probeVersion } from './lib/version-probe.js';
 import { refreshLoginDirs, loginDirs, loginDirsKnown, loginDirsSettled, LOGIN_READ_MS } from './lib/login-path.js';
-import { buildRegistry, scopeChain, onWalkDone, staleLargeWalks, protectedFiles } from './lib/registry.js';
+import { buildRegistry, scopeChain, onWalkDone, staleLargeWalks, resetWalkCooldown, protectedFiles } from './lib/registry.js';
 import { listSkills, resolveSkills, toPublic, readInSkill, parseFrontmatter, SKILL_LIMITS } from './lib/skills.js';
 import { readSkillUsage, attachUsage, USAGE_CAVEAT } from './lib/skill-usage.js';
 import { buildSkillsZip, ZIP_LIMITS } from './lib/zip.js';
@@ -1960,6 +1960,7 @@ export async function startStudio({ port = PORT, app = {} } = {}) {
   });
   const rootsWatch = watchRoots(async () => {
     watcher.close();
+    resetWalkCooldown();
     // The rebuild first: it walks the new folders, and on Linux the watcher
     // is aimed at what that walk found (lib/watch.js).
     await onFilesChanged().catch(() => {});
