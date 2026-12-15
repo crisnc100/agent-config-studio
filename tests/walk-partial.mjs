@@ -51,6 +51,7 @@ const writeRoots = (dirs) => {
 writeRoots([big]);
 
 const reg = await import('../lib/registry.js');
+reg.WALK_COOLDOWN.ms = 0;
 const { WALK_LIMITS, isPartial } = await import('../lib/walk-budget.js');
 const { snapshotOf, diffSnapshots, splitIndexed } = await import('../lib/watch.js');
 const DEFAULT = { ...WALK_LIMITS };
