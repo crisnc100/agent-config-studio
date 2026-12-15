@@ -3323,8 +3323,9 @@ function buildReviewContext(build) {
     `${JSON.stringify(build.criteria)}\n`
 }
 const buildGradeRecheck = (entries, grade) => entries.find((e) => e.type === 'review' && e.kind === 'recheck' && e.review === grade.id)
-function buildGradeClose(entries, grade, head) {
-  const close = entries.findLast((e) => e.type === 'close' && e.review === grade.id && e.repoId === grade.repoId && e.closeHead === head)
+function buildGradeClose(entries, grade, head, equivalentHead) {
+  const close = entries.findLast((e) => e.type === 'close' && e.review === grade.id && e.repoId === grade.repoId &&
+    (e.closeHead === head || equivalentHead?.(e.closeHead)))
   const recheck = buildGradeRecheck(entries, grade)
   return close && close.recheck === recheck?.id ? { close, recheck } : null
 }
@@ -3337,11 +3338,15 @@ function buildGradeVerdict(entries, grade, close, id) {
   if (status?.status === 'rejected' && refuted(entries.slice(0, entries.indexOf(close)), grade, failure, status.refutedBy)) return 'PASS'
   return 'FAIL'
 }
-function selectBuildGrade(entries, review, head, selectedId) {
-  const applicable = entries.filter((e) => e.type === 'review' && e.kind === 'grade' &&
+function applicableBuildGrades(entries, review, head, equivalentHeads = []) {
+  const heads = [head, ...equivalentHeads]
+  return entries.filter((e) => e.type === 'review' && e.kind === 'grade' &&
     e.branch === review.branch && e.repoId === review.repoId &&
     sameBuildCriteria(review.build.criteria, gradeCriteria(e), ['criterion']) &&
-    (e.head === head || isAncestor(e.head, head) || treeOf(e.head) === treeOf(head) || buildGradeClose(entries, e, head)))
+    heads.some((at) => e.head === at || isAncestor(e.head, at) || treeOf(e.head) === treeOf(at) || buildGradeClose(entries, e, at)))
+}
+function selectBuildGrade(entries, review, head, selectedId) {
+  const applicable = applicableBuildGrades(entries, review, head)
   const declaredAt = entries.indexOf(review)
   const grade = selectedId ? applicable.find((e) => e.id === selectedId) : applicable.length === 1 ? applicable[0] : null
   if (!grade && (selectedId || applicable.length > 1)) return { error: 'Select an applicable Build Grade ID' }
@@ -3376,7 +3381,8 @@ function buildAcceptance(entries, review, head) {
   const criteria = buildCriteria(value.criteria, ['id', 'criterion', 'expected', 'observed', 'verdict', 'evidence', 'verified'], 'Build evidence')
   matchBuildCriteria(build.criteria, criteria, ['criterion', 'expected'], 'Build evidence')
   for (const row of criteria.values()) {
-    if (row.verified !== true) throw new Error(`Build criterion ${row.id} requires verified evidence`)
+    const unverified = [row.observed, row.evidence].some((value) => /^unverified(?:$|\s*[:—–]|\s+-|-\s)/i.test(value.trim()))
+    if (row.verified !== true || unverified) throw new Error(`Build criterion ${row.id} requires verified evidence`)
     if (!['PASS', 'FAIL'].includes(row.verdict)) throw new Error(`Build criterion ${row.id} verdict must be PASS or FAIL`)
   }
   if (Object.hasOwn(value, 'gradeId')) gradeText(value.gradeId, 'Build Grade ID')
@@ -5009,10 +5015,23 @@ function judge(changes, evidence) {
   }
   return out
 }
-function buildCoverageCloses(entries, closes, tip) {
+function buildCarrierRequirements(entries, grade, resolved) {
+  const recheck = resolved ? resolved.recheck : buildGradeRecheck(entries, grade)
+  const carried = []
+  for (const source of [grade, recheck].filter(Boolean)) {
+    for (const finding of source.findingDetails) {
+      if (!resolved && resolutionRules(source, finding).status) return null
+      if (resolved?.close.statuses[finding.id]?.status === 'carried')
+        carried.push({ grade, sourceId: source.id, findingId: finding.id })
+    }
+  }
+  return carried
+}
+const freshCarrierCloses = (closes, fresh) => closes.filter(({ close, head }) => close.status === 'complete' && fresh(head))
+const buildCarriersResolved = (requirements, carriers) => requirements.every(({ grade, sourceId, findingId }) =>
+  carriers.some(({ review }) => gradeFindingCarrier(review, grade, sourceId, findingId)))
+function buildCoverageCloses(entries, closes, fresh) {
   if (!closes.some(({ review }) => review.build)) return closes
-  let tipTree
-  const fresh = (head) => head === tip || treeOf(head) === (tipTree ??= treeOf(tip))
   const dependencies = new Map()
   let eligible = closes.filter((candidate) => {
     const { review, close, head } = candidate
@@ -5029,30 +5048,51 @@ function buildCoverageCloses(entries, closes, tip) {
     const carried = []
     for (const matching of applicable) {
       const resolved = matching === grade ? result : buildGradeClose(entries, matching, head)
-      const recheck = resolved ? resolved.recheck : buildGradeRecheck(entries, matching)
-      for (const source of [matching, recheck].filter(Boolean)) {
-        for (const finding of source.findingDetails) {
-          if (!resolved && resolutionRules(source, finding).status) return false
-          if (resolved?.close.statuses[finding.id]?.status === 'carried')
-            carried.push({ grade: matching, sourceId: source.id, findingId: finding.id })
-        }
-      }
+      const requirements = buildCarrierRequirements(entries, matching, resolved)
+      if (!requirements) return false
+      carried.push(...requirements)
     }
     if (carried.length) dependencies.set(candidate, carried)
     return true
   })
   // Compute carrier eligibility together so a close can carry its own finding and split carriers can close in either order.
   while (dependencies.size) {
-    const carriers = eligible.filter(({ close, head }) => close.status === 'complete' && fresh(head))
+    const carriers = freshCarrierCloses(eligible, fresh)
     const next = eligible.filter((candidate) => {
       const carried = dependencies.get(candidate)
-      return !carried || carried.every(({ grade, sourceId, findingId }) =>
-        carriers.some(({ review }) => gradeFindingCarrier(review, grade, sourceId, findingId)))
+      return !carried || buildCarriersResolved(carried, carriers)
     })
     if (next.length === eligible.length) break
     eligible = next
   }
   return eligible
+}
+// Bind obligations to the declared branch and reviewed tree, even when an ordinary close could supply every manifest.
+function outstandingBuildGrade(entries, eligible, repoId, branch, tip, fresh) {
+  const declarations = entries.filter((e) => e.type === 'review' && e.build && e.repoId === repoId && e.branch === branch)
+  if (!declarations.length) return null
+  const grades = new Set()
+  for (const review of declarations) {
+    const equivalentHeads = entries.filter((e) => e.type === 'close' && e.review === review.id &&
+      e.repoId === repoId && e.buildAcceptance?.head === e.closeHead && fresh(e.closeHead)).map((e) => e.closeHead)
+    if (fresh(review.head)) equivalentHeads.push(review.head)
+    if (equivalentHeads.length)
+      for (const grade of applicableBuildGrades(entries, review, tip, equivalentHeads)) grades.add(grade)
+  }
+  const carriers = freshCarrierCloses(eligible, fresh)
+  for (const grade of grades) {
+    const resolved = buildGradeClose(entries, grade, tip) ?? buildGradeClose(entries, grade, tip, fresh)
+    const requirements = buildCarrierRequirements(entries, grade, resolved)
+    if (!requirements || !buildCarriersResolved(requirements, carriers)) return grade.id
+  }
+  return null
+}
+function coverageClosesAt(entries, tip, repoId) {
+  return completeCloses(entries, tip, true).flatMap((close) => {
+    const review = entries.find((e) => e.type === 'review' && e.id === close.review)
+    return review && close.repoId === repoId && review.repoId === repoId
+      ? [{ close, review, head: close.closeHead, records: chainOf(entries, close) }] : []
+  })
 }
 // Coverage needs a close at the tip or one followed only by builds/ and qualifying text changes. The latter use
 // the close's file states for manifest lookups. That close's review gives the coverage base. Every close of this
@@ -5060,17 +5100,13 @@ function buildCoverageCloses(entries, closes, tip) {
 // gives a base. The used closes read a covered file or were made at the selected close's head.
 // checkedTip: the commit being judged. A carried rewrite passes its own tip, so its change list is measured from its
 // own base (the closes still come from the logged history at tip).
-function manifestCover(entries, tip, checkedTip = tip) {
+function manifestCover(entries, tip, branch, checkedTip = tip) {
   const repoId = repoIdentity()
-  const closes = []
-  for (const close of completeCloses(entries, tip, true)) {
-    const review = entries.find((e) => e.type === 'review' && e.id === close.review)
-    if (review && close.repoId === repoId && review.repoId === repoId) closes.push({ close, review, head: close.closeHead, records: chainOf(entries, close) })
-  }
+  const closes = coverageClosesAt(entries, tip, repoId)
   let rootHistory
-  const based = (r) => fullObjectId(r.review.baseSha) && (isEmptyTree(r.review.baseSha)
+  const based = (r, at) => fullObjectId(r.review.baseSha) && (isEmptyTree(r.review.baseSha)
     ? (rootHistory ??= unpublishedHistory(tip) && (checkedTip === tip || unpublishedHistory(checkedTip)))
-    : isAncestor(r.review.baseSha, tip))
+    : isAncestor(r.review.baseSha, at))
   const near = new Map()
   const atTip = (r) => {
     if (!near.has(r.head)) near.set(r.head, { paths: followupPaths(r.head, tip) })
@@ -5080,8 +5116,22 @@ function manifestCover(entries, tip, checkedTip = tip) {
     return followup.ok ??= !followup.paths.some((path) => matchesAny(path, RISK_PATHS)) &&
       checkCommitRange(r.head, tip, followup.paths).ok
   }
-  const usable = buildCoverageCloses(entries, closes.filter(based), checkedTip)
-  if (!usable.length) return null
+  let tipTree
+  const freshRevisions = new Map([[checkedTip, true]])
+  const fresh = (head) => {
+    if (!freshRevisions.has(head))
+      freshRevisions.set(head, fullObjectId(head) && treeOf(head) === (tipTree ??= treeOf(checkedTip)))
+    return freshRevisions.get(head)
+  }
+  const scoped = closes.filter((r) => based(r, tip))
+  // At a rewritten tip, a fresh close can resolve a carrier even when the manifests come from the carried history.
+  const extraCarriers = checkedTip !== tip && entries.some((e) => e.build && e.repoId === repoId && e.branch === branch)
+    ? coverageClosesAt(entries, checkedTip, repoId).filter((r) => fresh(r.head) && based(r, checkedTip))
+    : []
+  const eligible = buildCoverageCloses(entries, [...scoped, ...extraCarriers], fresh)
+  const usable = extraCarriers.length ? eligible.filter((r) => scoped.includes(r)) : eligible
+  const outstanding = outstandingBuildGrade(entries, eligible, repoId, branch, checkedTip, fresh)
+  if (!usable.length) return outstanding ? { covered: false, outstanding } : null
   const evidence = chainEvidence(usable.flatMap((r) => r.records))
   const assess = (tipClose) => {
     const anchor = tipClose || usable[0]
@@ -5112,7 +5162,7 @@ function manifestCover(entries, tip, checkedTip = tip) {
     used.set(r, [...(used.get(r) || []), p])
   }
   const usedList = [...used].map(([r, files]) => ({ ...r, files }))
-  return { ...result, failed: [...new Set(usedList.flatMap((r) => chainEvidence(r.records).failed))], covered: !!tipClose && !result.unseen.length,
+  return { ...result, failed: [...new Set(usedList.flatMap((r) => chainEvidence(r.records).failed))], covered: !outstanding && !!tipClose && !result.unseen.length, outstanding,
     base, tipClose, anchor, textOnly, used: usedList, legacy: usable.filter((r) => r.records.some(predatesManifests)) }
 }
 // The PR body for a covered tip: one unsliced close keeps the single-close summary, slices closed together at one head
@@ -5150,12 +5200,12 @@ function coveredBy(entries, result, tip, carry) {
 // A rewritten tip (squash, split, rebase) is covered when it does not descend from a logged head (a close, review,
 // Grade, fix-check or recheck head) whose tree is exactly its own, and that head is covered: the review carries over.
 // Only an identical tree carries; any other rewrite needs a fresh review.
-function carriedCover(entries, tip) {
+function carriedCover(entries, tip, branch) {
   const heads = entries.flatMap((e) => e.type === 'close' ? [e.closeHead] : e.type === 'review' ? [e.head] : []).reverse()
   const trees = treesOf(heads), tree = treeOf(tip)
   for (const [from, own] of trees) {
     if (own !== tree || from === tip || isAncestor(from, tip)) continue
-    const result = manifestCover(entries, from, tip)
+    const result = manifestCover(entries, from, branch, tip)
     if (result?.covered) return { from, tree, result }
   }
   return null
@@ -5163,6 +5213,8 @@ function carriedCover(entries, tip) {
 // Names the uncovered files, so the agent reviews just those as a slice.
 function uncoveredNote(result) {
   if (!result || result.covered) return ''
+  const outstanding = result.outstanding ? `; declared Build Grade ${result.outstanding} has outstanding findings or carrier closes` : ''
+  if (outstanding && !result.unseen?.length) return outstanding
   const exempt = result.exempt.length ? `; exempt (not reviewed): ${result.exempt.join(', ')}` : ''
   if (!result.unseen.length)
     return `; every changed file is covered, but no close is at the tip: close a review at the tip so the tests run there${exempt}`
@@ -5172,13 +5224,14 @@ function uncoveredNote(result) {
   const where = tipClose ? `the closes at ${tipClose.head} leave` : 'no close this tip descends from has a manifest that read the tip state of'
   const legacy = result.legacy.map((r) => `; the close of review ${r.review.id} predates prompt manifests; run one fresh review at the tip`)
   return `; ${where} ${unseen.length} file(s) uncovered: ${shown}${more} — review them as a slice (REVIEW_PATHS=${unseen.join(',')}) and close it at the tip` +
-    `${[...new Set(legacy)].join('')}${exempt}`
+    `${[...new Set(legacy)].join('')}${exempt}${outstanding}`
 }
 // The summary for HEAD: its own coverage, then a carried tip. An uncovered tip keeps its coverage result for display.
 function headSummary(entries, head) {
-  const result = manifestCover(entries, head)
+  const branch = sh('git', ['rev-parse', '--abbrev-ref', 'HEAD'])
+  const result = manifestCover(entries, head, branch)
   if (result?.covered) return { summary: coverSummary(entries, result, head) }
-  const carry = carriedCover(entries, head)
+  const carry = carriedCover(entries, head, branch)
   if (!carry) return { result, reason: `No complete close covers HEAD${uncoveredNote(result)}` }
   return { summary: coverSummary(entries, carry.result, head, carry) }
 }
@@ -5231,6 +5284,11 @@ function pushRefs(input) {
   })
 }
 const exemptRef = (ref) => zeroObjectId(ref.localSha) || ref.remoteRef.startsWith('refs/tags/')
+const pushBranch = ({ localRef, remoteRef }) => {
+  const branch = (ref) => ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : null
+  if (localRef === 'HEAD') return sh('git', ['rev-parse', '--abbrev-ref', 'HEAD'])
+  return branch(localRef) ?? branch(remoteRef)
+}
 const pushedRange = (ref) => zeroObjectId(ref.remoteSha) ? [ref.localSha, '--not', '--remotes'] : [`${ref.remoteSha}..${ref.localSha}`]
 function pushGate() {
   let input = '', refs = [], entries = [], failure
@@ -5251,8 +5309,9 @@ function pushGate() {
       try {
         const tip = sh('git', ['rev-parse', '--verify', `${ref.localSha}^{commit}`])
         if (tip !== ref.localSha) throw new Error(`Pushed tip is not a full commit: ${ref.localSha}`)
-        const result = manifestCover(entries, tip)
-        const carry = result?.covered ? null : carriedCover(entries, tip)
+        const branch = pushBranch(ref)
+        const result = manifestCover(entries, tip, branch)
+        const carry = result?.covered ? null : carriedCover(entries, tip, branch)
         if (!result?.covered && !carry) {
           uncovered.push(ref)
           throw new Error(`No complete close covers tip ${tip}${uncoveredNote(result)}`)

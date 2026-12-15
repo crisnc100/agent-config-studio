@@ -267,6 +267,10 @@ Write a decision input with `kind` set to `full` or `lightweight` and `triggers`
 
 ```bash
 REVIEW_SCRIPT="$HOME/.agent-config-studio/review-gate/review.mjs"
+grep -q -- --supports "$REVIEW_SCRIPT" 2>/dev/null || {
+  echo "Update Review gate and Build loop with acs packs update review-gate and acs packs update build." >&2
+  exit 1
+}
 for capability in --build-judgment --build-review '--slices --build-review' '--close --build-evidence'; do
   node "$REVIEW_SCRIPT" --supports "$capability" || {
     echo "Update Review gate and Build loop with acs packs update review-gate and acs packs update build." >&2
@@ -278,7 +282,7 @@ node "$REVIEW_SCRIPT" --build-judgment "$DECISION"
 
 Set `DECISION` to the decision input JSON. Run this at planning, before the Grade decision, and whenever evidence or disagreement changes. Follow `required` and keep the returned decision, reason and `selective` answer separately from whether a Grade ran. When a Grade is required, use the existing Roles and grader swap. Give it the original requirements, relevant decisions, proof and the precise risk. A judge cannot supply missing proof or decide an unspecified product rule. If a required Grade cannot run, report the blocker. When participants verify, retain all approval, code review, security, fix check and test requirements and record the verified outcomes without a Grade ID or judge credit.
 
-Hand the PR owner the decision, exact criterion set and proof. In the full build keep that handoff in the build folder’s `status.md`. In lightweight mode keep the bar, decision and evidence in the existing brief or handoff, with the JSON inputs in a writable location. Record in the same artifact the actual Grade ID if any, wait time, tokens if known, unique findings and human questions. Count each actual Grade once, including a required phase Grade. Use short evidence references such as a test name and result location or file and line. Missing proof is unverified and cannot earn PASS.
+Hand the PR owner the decision, exact criterion set and proof. In the full build keep that handoff in the build folder’s `status.md`. In lightweight mode keep the bar, decision and evidence in the existing brief or handoff, with the JSON inputs in a writable location. Record in the same artifact the actual Grade ID if any, the reason for invocation, any missed requirements, wait time, tokens if known, unique findings and human questions. Count each actual Grade once, including a required phase Grade. Use short evidence references such as a test name and result location or file and line. Missing proof is unverified and cannot earn PASS.
 
 ## Record and close (orchestrator only)
 
@@ -300,7 +304,7 @@ Skip recheck when there were no failed criteria. It needs no close of its own. A
 
 One review per phase. Run `--fix-check` after the one fix round. A close accepts a fixed blocking or protected finding only when the fix check was asked about it and read its files. Defer fix-check findings with a reason. Only a HIGH introduced by the fix gets one more look under code-review rule 3. At most two review passes per phase, or three for risk-area /build work (Grade, /code-review, fix check). Risk-area work still gets /code-review. Use the judgment decision to determine whether Grade is required. Stop before exceeding the limit.
 
-**Hand-off to the PR.** Give pr-review the declared build handoff for either path. The orchestrator can call the context pass before review. The independent code review and any required security pass share one record. After the fix round and fix check, close any applicable Grade criteria first at the tip, with the full suite. Then close the declared review or each slice at that HEAD with verified build evidence and targeted tests. For a lightweight PR, this single declared review also supplies the lightweight code review. If the agreed handoff has no PR, use the same declared review and close commands and stop at that handoff. Push and write the PR description only on the PR path and within the existing approvals and pass limits.
+**Hand-off to the PR.** Give pr-review the declared build handoff for either path and carry the driver’s original Judge verdict, or mark it pending when the result is still awaiting that decision. Use the existing Judge step to obtain a pending decision before agent merge. An existing yes applies to the result the driver judged. The orchestrator can call the context pass before review. The independent code review and any required security pass share one record. After the fix round and fix check, close any applicable Grade criteria first at the tip, with the full suite. Then close the declared review or each slice at that HEAD with verified build evidence and targeted tests. For a lightweight PR, this single declared review also supplies the lightweight code review. If the agreed handoff has no PR, use the same declared review and close commands and stop at that handoff. Push and write the PR description only on the PR path and within the existing approvals and pass limits.
 
 ## Hard rules
 

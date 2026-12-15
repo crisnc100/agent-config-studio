@@ -35,14 +35,20 @@ What the packs and the review gate can't do yet, and how likely each limit is to
    locally edited files that the updater keeps. Reconcile a kept older skill
    or script before activation. Start a new agent session so it reads the
    updated skills.
-2. Run the installed runtime's capability probes. Each should exit 0.
+2. Run the preflight and capability probes together. The read-only check keeps legacy runtimes from treating an unknown flag as a review request. The block should exit 0.
 
    ```bash
    script="$HOME/.agent-config-studio/review-gate/review.mjs"
-   node "$script" --supports --build-judgment
-   node "$script" --supports --build-review
-   node "$script" --supports '--slices --build-review'
-   node "$script" --supports '--close --build-evidence'
+   (
+     grep -q -- --supports "$script" 2>/dev/null || {
+       echo "Update the Review gate and Build loop before probing." >&2
+       exit 1
+     }
+     node "$script" --supports --build-judgment &&
+     node "$script" --supports --build-review &&
+     node "$script" --supports '--slices --build-review' &&
+     node "$script" --supports '--close --build-evidence'
+   )
    ```
 
 3. Confirm that the unset behavior is Always, with Grade on full builds and

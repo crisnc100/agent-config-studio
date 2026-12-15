@@ -51,7 +51,22 @@ Drop `--plan` when there is no plan; pass `REVIEW_AUTHOR=<family or vendor that 
 
 **Declared builds, full or lightweight.** The Build handoff supplies the approved criterion IDs, exact text and expected results, the decision and reasons, short proof references and any recorded Grade. The PR owner verifies the proof and asks the independent reviewer to challenge it. Keep ordinary PRs on the command above. A plan alone carries general review context.
 
-For a build, confirm that the installed gate supports `--build-judgment`, `--build-review`, `--slices --build-review` and `--close --build-evidence`. Probe each with `node "$SCRIPT" --supports '<flag or pair>'`. If any probe fails, update Review gate and Build loop together before continuing. Create a declaration JSON with `head` set to the exact reviewed commit, `kind` (`full` or `lightweight`), `triggers` (the Build decision input's reason map), and `criteria` (each with `id`, `criterion`, `expected`, `evidence`). Include `gradeId` if the selected Grade already ran. Set `DECLARATION` to this file.
+For a build, check the installed runtime before any capability probe. Older runtimes may interpret an unknown flag as a request to review.
+
+```bash
+grep -q -- --supports "$SCRIPT" 2>/dev/null || {
+  echo "Update Review gate and Build loop with acs packs update review-gate and acs packs update build." >&2
+  exit 1
+}
+for capability in --build-judgment --build-review '--slices --build-review' '--close --build-evidence'; do
+  node "$SCRIPT" --supports "$capability" || {
+    echo "Update Review gate and Build loop with acs packs update review-gate and acs packs update build." >&2
+    exit 1
+  }
+done
+```
+
+Create a declaration JSON with `head` set to the exact reviewed commit, `kind` (`full` or `lightweight`), `triggers` (the Build decision input's reason map), and `criteria` (each with `id`, `criterion`, `expected`, `evidence`). Include `gradeId` if the selected Grade already ran. Set `DECLARATION` to this file.
 
 ```bash
 node "$SCRIPT" --build-review "$DECLARATION" "$REVIEW_INTENT"
@@ -60,7 +75,7 @@ node "$SCRIPT" --slices 'src/;tests/' --build-review "$DECLARATION" "$REVIEW_INT
 
 Use the first command for an unsliced review, or the second with the actual paths when slicing. Add `--plan "$PLAN_FILE"` when a plan exists and pass the normal author and lane options. Declare follow-up slices as well, refreshing the declaration head and evidence for their reviewed commit. Each slice gets its own review, including the usual security policy.
 
-Reconsider the decision before close and whenever evidence changes with `node "$SCRIPT" --build-judgment "$DECISION"` (the Build skill's `{kind, triggers}` input). Follow its `required` result. Record the updated decision and actual invocation in the handoff. If a late Grade raises a finding to carry, an independent review must receive that exact finding. Use a relevant slice where possible, or an unsliced review for a finding with no path. Resolve and close the actual carrier. Keep the review and fix check limits. If the allowed passes cannot supply the challenge, stop and report the blocker to the architect.
+Reconsider the decision before close and whenever evidence changes with `node "$SCRIPT" --build-judgment "$DECISION"` (the Build skill's `{kind, triggers}` input). Follow its `required` result. Record the updated decision and actual invocation in the existing handoff. For a late Grade, record its ID once with the reason for invocation, any missed requirements, wait time, tokens if known, unique findings and human questions. If a late Grade raises a finding to carry, an independent review must receive that exact finding. Use a relevant slice where possible, or an unsliced review for a finding with no path. Resolve and close the actual carrier. Keep the review and fix check limits. If the allowed passes cannot supply the challenge, stop and report the blocker to the architect.
 
 After all fixes and the fix check, close any Grade supplying acceptance at the exact tip **before** closing the declared build review. Use the Grade's own statuses and an explicit full-suite command unless verifyCmd already runs the whole suite. A Grade close may be partial because it grants no diff coverage. The recorded carrier review must exist before closing a Grade with a carried finding. A carrier may itself be a declared review that closes after the Grade. Also resolve applicable matching Grades and their carried findings as required by the gate. Use the existing one recheck of original failed criteria. A deferred or operator-waived unmet criterion stays visible. When no Grade ran, use participant evidence without judge provenance.
 
@@ -90,6 +105,8 @@ The close is the last gate step. Qualifying docs and JS or TS comment edits can 
 ## Step 5 — push, then the PR description
 
 Before a reviewed push, `node "$SCRIPT" --summary` must succeed at the tip. For an operator override, the summary records the reason and uncovered files after the push. The PR body carries the `--summary` reviewer lines (`Reviewer:` and `Security:`) and its **Deferred findings** section, plus any unmet criteria and the paths of changed existing tests. Push the branch; a push-gate refusal names the uncovered files, so follow the code-review skill's slice rule. Only after the operator says “skip review” for the change may you provide the one-line push override command for the operator to run. Write the description with the pr skill when it is installed (it reads the docs table at `builds/<slug>/docs-table.json`; pass `--docs-table` to pr-facts when it lives elsewhere); otherwise open the PR with `gh pr create`, putting the `--summary` reviewer lines, its **Deferred findings** section and disclose unmet criteria and changed existing tests in the body.
+
+For a declared build, check the driver’s original Judge verdict for this result before the agent merge step. Reuse an existing yes. If the verdict is pending, obtain it through the existing Build Judge step. A no or pending verdict means stop before agent merge. The yes still leaves the configured merge policy and required checks in force.
 
 Agent merge: read the merge policy from `--tier-json`; unless it is `off`, run `node ~/.agent-config-studio/review-gate/merge.mjs` once, as rule 5 of the review policy says, and report the one line it prints. merge.mjs always reads the tier from the installed runtime, `~/.agent-config-studio/review-gate/review.mjs`, never from a script in the checkout, and refuses when that runtime is missing. A runtime whose `--tier-json` has no `policy` field counts as not off, and merge.mjs decides. Agents merge only through merge.mjs, which follows the review gate's merge policy (default off: the operator merges). Never gh pr merge, auto-merge or the merge button.
 ```bash

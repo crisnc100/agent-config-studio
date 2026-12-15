@@ -1,4 +1,4 @@
-Next action — connect the verified runtime to Build settings, skills and rollout guidance, then grade the integrated result.
+Next action — correct integrated C3–C5 and the mixed-version capability probe, then run the one phase 2 recheck.
 
 Branch co/selective-judgment, base 290631c0b7e1a3d5bddc0507eb6b01a36642cc39. Builder selected. No open PR overlap, gate findings or blockers. Installed gate requires security, has no verifyCmd and uses standard merge policy.
 
@@ -32,3 +32,15 @@ Phase 1 C4 deferred as criterion not met under Grade rule 4. Its one recheck exp
 ## Integration prerequisite at d5d70e4d8fff8bed4fc387b01d6a2c869415612f
 
 The builder reproduced the second matching Grade failure before the correction. The owner ran both second-matching regression tests after the change and inspected the assertions at review.judgment.test.mjs:586–631. Both passed. The open carrier blocked coverage with exit 3, then the resolved carrier restored coverage for both the Grade and its recheck. The builder’s broader suites passed 28 judgment and 20 coverage cases. The phase 1 C4 verdict remains deferred. The integrated Grade and independent review must still assess C4.
+
+## Integration at 44b880984fbfd121ab63f2cccf2c28b599992792
+
+[Grade](phase2-grade.json) grade-1797376938937-9c82d4, Sol xhigh in a separate context, ran under the installed full-build requirement. Trigger 4 still applies to the independent challenge and approval handoff. Wait 315 s, tokens unknown. The owner reproduced 3 config/install, 135 settings, 111 workflow, 38 builder skill, 33 suite coverage and 28 runtime judgment tests. UI checks use the project’s isolated page harness. No live rollout or manual browser check.
+
+- C1 PASS. Expected and observed round trips, preview, backup, role preservation and validation in tests/build-judgment.mjs.
+- C2 PASS. Every trigger and the empty map have the expected effects under both build kinds in review.judgment.test.mjs. The skills call for planning and reconsideration.
+- C3 FAIL. Explicit UNVERIFIED text is accepted despite the bar when paired with a true boolean.
+- C4 FAIL. Prior ordinary coverage of the same HEAD can hide unresolved carriers in an otherwise correctly guarded declared build.
+- C5 FAIL. Instructions for a late Grade omit metrics and the PR handoff leaves room to miss an explicit approval. The owner also identified that the new probes lack the existing preflight for runtimes predating --supports.
+
+The advisor confirmed the integration fix boundaries. Apply the explicit proof marker check to both paths, use the checked branch for declared obligations independently of manifest selection, retain the original approval once and guard mixed-version probes.

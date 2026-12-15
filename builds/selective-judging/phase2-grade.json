@@ -1,0 +1,37 @@
+{
+  "family": "sol",
+  "model": "gpt-6.2-sol",
+  "criteria": [
+    {
+      "id": "C1",
+      "criterion": "Build settings persist Always, Selective and Off through ACS, reject invalid input, disclose the unset behavior and leave model choices in Roles. Verify with isolated config round trips and the UI.",
+      "verdict": "PASS",
+      "evidence": "The reported 3/3 run at 44b8809 covers primary and legacy home config round trips, invalid inputs, and unchanged Roles in tests/build-judgment.mjs:22–59,93–128. I independently exercised the unset disclosure and preview/save for all three selections in the UI with writes stubbed. The temporary-directory sandbox blocked a disk-backed rerun, and the escalation request failed."
+    },
+    {
+      "id": "C2",
+      "criterion": "The installed runtime and both Build skill sources implement the three modes and the five approved triggers, including a planning decision and reconsideration when evidence changes. Verify each trigger and a no-trigger case, including the lightweight path.",
+      "verdict": "PASS",
+      "evidence": "The runtime passed 48 in-memory decisions covering unset and all three modes, each trigger and no trigger, on both build paths. The four capability probes passed. Both skills direct planning and evidence-change decisions at packs/build/skills/claude/build/SKILL.md:277–298 and packs/build/skills/codex/build/SKILL.md:258–279. The reported runtime suite also covers a late lightweight decision at packs/review-gate/tests/review.judgment.test.mjs:309–332."
+    },
+    {
+      "id": "C3",
+      "criterion": "Every declared build records the decision and reason plus criterion, expectation, observed result, PASS or FAIL and evidence at the reviewed revision. Verify that missing, stale, failed or explicitly unverified proof cannot pass, including when no judge runs.",
+      "verdict": "FAIL",
+      "evidence": "An in-memory call to the committed buildAcceptance accepted a same-HEAD Off-mode row with observed set to 'UNVERIFIED' and evidence set to 'UNVERIFIED — targeted check never ran' when verified was true and verdict was PASS. packs/review-gate/runtime/review.mjs:3278–3286,3370–3391 validates text presence and the boolean separately, then returns that row as participant acceptance with invocation null. Missing fields, stale HEAD, verified false and an explicit FAIL were refused."
+    },
+    {
+      "id": "C4",
+      "criterion": "No-judge acceptance claims no judge provenance or review coverage. Verify that actual Grades retain one failed-criterion recheck, legacy records and ordinary PRs work, and review, security, close, test and merge safeguards remain intact.",
+      "verdict": "FAIL",
+      "evidence": "The historical phase 1 FAIL stands. The integrated controls at packs/review-gate/tests/review.judgment.test.mjs:586–631 now correctly block declared coverage until the second Grade or recheck carrier closes. In both cases, running the committed manifestCover against in-memory records returned covered:true when a prior ordinary close already covered the same HEAD and the carrier was still open. packs/review-gate/runtime/review.mjs:5017–5052 applies carrier dependencies only to declared closes. An earlier ordinary close can therefore let summary, push and merge coverage succeed while the late independent challenge remains unresolved. The one-recheck and ordinary-record controls are present at review.judgment.test.mjs:234–247,378–387."
+    },
+    {
+      "id": "C5",
+      "criterion": "Installed Build and PR review instructions and pack descriptions agree on ownership, specific unresolved escalations, retained approvals and pilot metrics. Verify supported install paths and document existing-install rollout without changing live settings.",
+      "verdict": "FAIL",
+      "evidence": "The supplied install tests cover Claude, Codex, Antigravity and Grok-only, and packs/README.md:31–71 documents activation, verification and rollback. The handoff still disagrees on approval and metrics. Build gives the driver the final yes/no, while the declared PR workflow can reach its agent-merge step without checking that decision. Compare packs/build/pack.json:59–63 and packs/build/skills/claude/build/SKILL.md:322–329 with packs/review-gate/skills/claude/pr-review/SKILL.md:91–104. Both Build skills require wait, tokens when known, unique findings and human questions, while both PR review skills’ late-Grade handoff asks only for the decision and invocation. No live settings were changed."
+    }
+  ],
+  "findings": []
+}
