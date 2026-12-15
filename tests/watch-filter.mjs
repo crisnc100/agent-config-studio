@@ -10,8 +10,12 @@
  *   - a watch that errors is closed alone; the others keep working
  *   - a change still in the debounce when the watcher closes is carried over
  *   - reviews/ is never walked for registry files
+ *   - a large root's off-path walks start at most once per cooldown: a change
+ *     inside it gets exactly one trailing walk, on a timer that does not keep
+ *     the process alive, and a roots.json change lets the next walk start at once
  */
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { snapshotRealHomes, assertRealHomesUnchanged } from './real-home.mjs';
 import { tempDir } from './fixtures/cleanup.mjs';
@@ -44,10 +48,16 @@ const hooks = path.join(home, '.claude', 'hooks');
 put(path.join(hooks, 'guard.sh'), '#!/bin/sh\n');
 const memory = path.join(home, '.claude', 'projects', '-code-proj', 'memory');
 put(path.join(memory, 'MEMORY.md'), '- fact\n');
-fs.mkdirSync(path.join(home, '.agent-config-studio'), { recursive: true });
-fs.writeFileSync(path.join(home, '.agent-config-studio', 'roots.json'), JSON.stringify({
-  version: 1, roots: [{ id: 'proj', path: proj, label: 'proj', access: 'edit' }],
-}));
+// 30 repos with a CLAUDE.md each: large once the entry cap is set below that.
+const big = path.join(home, 'code', 'big');
+for (let i = 0; i < 30; i++) put(path.join(big, `r${String(i).padStart(2, '0')}`, 'CLAUDE.md'), `# ${i}\n`);
+const writeRoots = (dirs) => {
+  fs.mkdirSync(path.join(home, '.agent-config-studio'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.agent-config-studio', 'roots.json'), JSON.stringify({
+    version: 1, roots: dirs.map((p) => ({ id: path.basename(p), path: p, label: path.basename(p), access: 'edit' })),
+  }));
+};
+writeRoots([proj]);
 
 // Every fs.watch the watcher makes, with the listener it was given. lib/watch.js
 // calls fs.watch on the same module object, so this sees them all.
@@ -139,6 +149,63 @@ b.close(); c.close();
 const listed = [...(await import('../lib/watch.js')).snapshotOf(reg.buildRegistry()).keys()];
 ok('7 the project CLAUDE.md is listed', listed.includes(path.join(proj, 'app', 'CLAUDE.md')), listed.join(', '));
 ok('7 a CLAUDE.md under reviews/ is not', !listed.some((p) => p.includes(`${path.sep}reviews${path.sep}`)), listed.join(', '));
+
+// 4. Off-path walks of a large root, under a 1 s cooldown.
+const { WALK_LIMITS } = await import('../lib/walk-budget.js');
+const ENTRY_CAP = WALK_LIMITS.maxEntries;
+const COOLDOWN = 1000;
+reg.WALK_COOLDOWN.ms = COOLDOWN;
+WALK_LIMITS.maxEntries = 10;
+writeRoots([proj, big]);
+const walksDone = [];
+reg.onWalkDone((root) => { if (root === big) walksDone.push(Date.now()); });
+const until = async (cond, ms) => { const t = Date.now(); while (!cond() && Date.now() - t < ms) await wait(20); return cond(); };
+const change = () => { reg.staleLargeWalks(); reg.buildRegistry(); };
+
+const t0 = Date.now();
+reg.buildRegistry();
+ok('4 the first walk of a large root is not delayed', await until(() => walksDone.length === 1, COOLDOWN / 2) && walksDone[0] - t0 < COOLDOWN / 2,
+   String(walksDone.map((t) => t - t0)));
+change();
+change();
+change();
+await wait(COOLDOWN / 4);
+ok('4 a change inside the cooldown starts no walk yet', walksDone.length === 1, String(walksDone.length));
+await until(() => walksDone.length >= 2, COOLDOWN * 2);
+ok('4 …it gets a walk when the cooldown ends', walksDone.length === 2 && walksDone[1] - t0 >= COOLDOWN, String(walksDone.map((t) => t - t0)));
+await wait(COOLDOWN * 1.5);
+ok('4 …exactly one, for three changes', walksDone.length === 2, String(walksDone.length));
+
+change();
+ok('4 a change after the cooldown has run out walks at once', await until(() => walksDone.length === 3, COOLDOWN / 2), String(walksDone.length));
+change();
+await wait(COOLDOWN / 4);
+ok('4 the next change waits out the cooldown again', walksDone.length === 3, String(walksDone.length));
+const t1 = Date.now();
+reg.resetWalkCooldown();
+reg.buildRegistry();
+ok('4 after a roots reset the walk starts at once', await until(() => walksDone.length === 4, COOLDOWN / 2) && walksDone[3] - t1 < COOLDOWN / 2,
+   String(walksDone.map((t) => t - t1)));
+await wait(COOLDOWN * 1.5);
+ok('4 …and the cancelled trailing walk does not run as well', walksDone.length === 4, String(walksDone.length));
+WALK_LIMITS.maxEntries = ENTRY_CAP;
+
+// The trailing walk's timer must not keep a process alive: one that has
+// nothing left but a 60 s deferral exits at once.
+const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+  const reg = await import(${JSON.stringify(new URL('../lib/registry.js', import.meta.url).href)});
+  const { WALK_LIMITS } = await import(${JSON.stringify(new URL('../lib/walk-budget.js', import.meta.url).href)});
+  reg.WALK_COOLDOWN.ms = 60_000;
+  WALK_LIMITS.maxEntries = 10;
+  const first = new Promise((r) => reg.onWalkDone(r));
+  reg.buildRegistry();
+  await first;
+  reg.staleLargeWalks();
+  reg.buildRegistry();
+  console.log('deferred');
+`], { env: { ...process.env, HOME: home }, encoding: 'utf8', timeout: 20_000 });
+ok('4 a pending trailing walk does not keep the process alive', child.status === 0 && child.stdout.includes('deferred') && !child.error,
+   `${child.status} ${child.error?.code || ''} ${child.stderr.slice(-300)}`);
 
 fs.watch = realWatch;
 for (const m of made) { try { m.handle.close(); } catch {} }
