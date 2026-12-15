@@ -1,0 +1,30 @@
+{
+  "family": "sol",
+  "model": "gpt-6.2-sol",
+  "criteria": [
+    {
+      "id": "C3",
+      "criterion": "Every declared build records the decision and reason plus criterion, expectation, observed result, PASS or FAIL and evidence at the reviewed revision. Verify that missing, stale, failed or explicitly unverified proof cannot pass, including when no judge runs.",
+      "verdict": "FAIL",
+      "evidence": "Direct closes validate the exact HEAD, declared criteria, and verified proof at packs/review-gate/runtime/review.mjs:3321–3350. A read-only check showed that manifestCover still accepts an ordinary tip slice combined with a declared slice whose acceptance proof is from an earlier commit. Both push and merge eligibility use that coverage result (4965–5018, 5109–5119, 5156–5161). Separately, line 3363 forces PASS when a still-failing Grade criterion was closed as rejected. The existing waiver test at packs/review-gate/tests/review.close.test.mjs:908–917 confirms that an operator can legitimately reject a criterion whose recheck still says FAIL."
+    },
+    {
+      "id": "C4",
+      "criterion": "No-judge acceptance claims no judge provenance or review coverage. Verify that actual Grades retain one failed-criterion recheck, legacy records and ordinary PRs work, and review, security, close, test and merge safeguards remain intact.",
+      "verdict": "FAIL",
+      "evidence": "The ordinary, no-judge, and linked Grade paths have regression coverage at packs/review-gate/tests/review.judgment.test.mjs:234–287 and 378–386. A read-only check showed that omitting gradeId records invocation:null even when a matching late Grade has a FAIL at the same HEAD (packs/review-gate/runtime/review.mjs:3344–3354). A second check showed that Grade carry accepts an unclosed carrier with a blocking finding (3491–3498). The late-Grade test closes the earlier build review before the carrier (review.judgment.test.mjs:319–331), and that earlier close validates only its own review chain (review.mjs:3797–3808). A blocking finding confirmed by the carrier can therefore remain unresolved while the earlier review supplies complete coverage."
+    }
+  ],
+  "findings": [
+    {
+      "likelihood": 2,
+      "impact": 4,
+      "protected": false,
+      "trigger": "Run --build-review with full test logs pasted into the declaration evidence and Codex selected as reviewer.",
+      "issue": "A valid declaration can make the reviewer process fail to start because the entire evidence payload is appended to one command-line argument.",
+      "file": "packs/review-gate/runtime/review.mjs",
+      "line": "3319",
+      "evidence": "The declaration validator accepted the fixture, and buildReviewContext produced 1,500,220 bytes. Passing that string as one argument to /usr/bin/true returned E2BIG on this Mac. The Codex launcher passes the full prompt as one argument at line 2147."
+    }
+  ]
+}

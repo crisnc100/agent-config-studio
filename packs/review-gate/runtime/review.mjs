@@ -3286,18 +3286,22 @@ function buildCriteria(criteria, fields, label) {
   }
   return keyed
 }
-function matchBuildCriteria(expected, actual, fields, label) {
-  if (expected.length !== actual.size || expected.some((row) => {
+function sameBuildCriteria(expected, actual, fields) {
+  return expected.length === actual.size && expected.every((row) => {
     const other = actual.get(row.id)
-    return !other || fields.some((field) => row[field] !== other[field])
-  })) throw new Error(`${label} must match the declared criterion set exactly`)
+    return other && fields.every((field) => row[field] === other[field])
+  })
 }
+function matchBuildCriteria(expected, actual, fields, label) {
+  if (!sameBuildCriteria(expected, actual, fields)) throw new Error(`${label} must match the declared criterion set exactly`)
+}
+const gradeCriteria = (grade) => new Map((grade.criteria || []).map((row) => [row.id, row]))
 function buildGrade(entries, id, criteria, branch, repoId) {
   gradeText(id, 'Build Grade ID')
   const grade = loggedReview(entries, id)
   if (grade.kind !== 'grade' || grade.branch !== branch || grade.repoId !== repoId)
     throw new Error('Build Grade must be an original Grade on the same repository and branch')
-  matchBuildCriteria(criteria, new Map((grade.criteria || []).map((row) => [row.id, row])), ['criterion'], 'Build Grade')
+  matchBuildCriteria(criteria, gradeCriteria(grade), ['criterion'], 'Build Grade')
   return grade
 }
 function readBuildReview(path, head, branch) {
@@ -3317,6 +3321,39 @@ function buildReviewContext(build) {
   if (!build) return ''
   return `Build acceptance bar and owner-supplied evidence at ${build.head}. Challenge whether the proof covers each criterion and supports its expected result:\n` +
     `${JSON.stringify(build.criteria)}\n`
+}
+function buildGradeClose(entries, grade, head) {
+  const close = entries.findLast((e) => e.type === 'close' && e.review === grade.id && e.repoId === grade.repoId && e.closeHead === head)
+  const recheck = entries.find((e) => e.type === 'review' && e.kind === 'recheck' && e.review === grade.id)
+  return close && close.recheck === recheck?.id ? { close, recheck } : null
+}
+function buildGradeVerdict(entries, grade, close, id) {
+  const failure = grade.findingDetails.find((finding) => finding.criterionId === id)
+  if (!failure) return 'PASS'
+  const status = close.statuses[failure.id]
+  if (status?.status === 'fixed') return 'PASS'
+  // A waiver resolves the close status. Only an independent refutation available at that close overturns the FAIL.
+  if (status?.status === 'rejected' && refuted(entries.slice(0, entries.indexOf(close)), grade, failure, status.refutedBy)) return 'PASS'
+  return 'FAIL'
+}
+function selectBuildGrade(entries, review, head, selectedId) {
+  const applicable = entries.filter((e) => e.type === 'review' && e.kind === 'grade' &&
+    e.branch === review.branch && e.repoId === review.repoId &&
+    sameBuildCriteria(review.build.criteria, gradeCriteria(e), ['criterion']) &&
+    (e.head === head || isAncestor(e.head, head) || treeOf(e.head) === treeOf(head) || buildGradeClose(entries, e, head)))
+  const declaredAt = entries.indexOf(review)
+  const grade = selectedId ? applicable.find((e) => e.id === selectedId) : applicable.length === 1 ? applicable[0] : null
+  if (!grade && (selectedId || applicable.length > 1)) return { error: 'Select an applicable Build Grade ID' }
+  if (!grade) return {}
+  if (!review.build.gradeId && entries.indexOf(grade) < declaredAt)
+    return { error: 'A Grade logged before review must be selected in the build declaration' }
+  for (const other of applicable) {
+    if (other === grade || other.criteria.every((row) => row.verdict === 'PASS')) continue
+    const result = buildGradeClose(entries, other, head)
+    if (!result || other.criteria.some((row) => buildGradeVerdict(entries, other, result.close, row.id) === 'FAIL'))
+      return { error: `Competing Build Grade ${other.id} has unresolved failed criteria` }
+  }
+  return { grade }
 }
 function buildAcceptance(entries, review, head) {
   const path = option('--build-evidence')
@@ -3343,27 +3380,23 @@ function buildAcceptance(entries, review, head) {
   }
   if (Object.hasOwn(value, 'gradeId')) gradeText(value.gradeId, 'Build Grade ID')
   if (build.gradeId && value.gradeId && build.gradeId !== value.gradeId) throw new Error('Build evidence must retain the declared Grade ID')
-  const gradeId = build.gradeId ?? value.gradeId
-  if (!gradeId) {
+  const selectedId = build.gradeId ?? value.gradeId
+  if (selectedId) buildGrade(entries, selectedId, build.criteria, review.branch, review.repoId)
+  const { grade, error } = selectBuildGrade(entries, review, head, selectedId)
+  if (error) throw new Error(error)
+  if (!grade) {
     if (decision.required) throw new Error('Build judgment requires a logged Grade')
     if ([...criteria.values()].some((row) => row.verdict === 'FAIL')) throw new Error('Participant verification has an unmet build criterion')
     return { head, decision, criteria: value.criteria, invocation: null }
   }
-  const grade = buildGrade(entries, gradeId, build.criteria, review.branch, review.repoId)
-  if (!build.gradeId && entries.indexOf(grade) < entries.indexOf(review))
-    throw new Error('A Grade logged before review must be selected in the build declaration')
-  const closed = entries.findLast((e) => e.type === 'close' && e.review === grade.id && e.repoId === review.repoId && e.closeHead === head)
-  const recheck = entries.find((e) => e.type === 'review' && e.kind === 'recheck' && e.review === grade.id)
-  if (!closed || closed.recheck !== recheck?.id) throw new Error('Close the Build Grade criteria at the exact closing HEAD first')
+  const result = buildGradeClose(entries, grade, head)
+  if (!result) throw new Error('Close the Build Grade criteria at the exact closing HEAD first')
+  const { close, recheck } = result
   for (const row of criteria.values()) {
-    const failure = grade.findingDetails.find((finding) => finding.criterionId === row.id)
-    const status = failure && closed.statuses[failure.id]?.status
-    if (failure && !['fixed', 'rejected', 'deferred'].includes(status))
-      throw new Error(`Build Grade criterion ${row.id} needs a valid close status`)
-    const verdict = status === 'deferred' ? 'FAIL' : 'PASS'
+    const verdict = buildGradeVerdict(entries, grade, close, row.id)
     if (row.verdict !== verdict) throw new Error(`Build criterion ${row.id} evidence must agree with its closed Grade verdict (${verdict})`)
   }
-  return { head, decision, criteria: value.criteria, invocation: { gradeId, ...(recheck && { recheckId: recheck.id }) } }
+  return { head, decision, criteria: value.criteria, invocation: { gradeId: grade.id, ...(recheck && { recheckId: recheck.id }) } }
 }
 function readGrade(path) {
   const value = JSON.parse(readFileSync(path, 'utf8'))
@@ -3488,13 +3521,17 @@ function validateDeferral(entries, review, f, status) {
 }
 // carried: a Grade's (or its recheck's) finding is judged by the tip review, never at the Grade's close. Valid only when a
 // review on this branch and repository, whose head descends from the Grade's, recorded it among its openFindings.
+function gradeFindingCarrier(carrier, grade, sourceId, findingId) {
+  return carrier.kind === 'review' && carrier.branch === grade.branch && carrier.repoId === grade.repoId &&
+    Array.isArray(carrier.openFindings) && carrier.openFindings.some((o) => o?.record === sourceId && o?.id === findingId) &&
+    isAncestor(grade.head, carrier.head)
+}
 function validateCarried(entries, review, f, status) {
   if (!['grade', 'recheck'].includes(review.kind) || f.criterionId)
     throw new Error(`Finding ${f.id} cannot be carried: only a Grade's findings (not its criteria) are carried to the tip review`)
   if (Object.keys(status).some((key) => !['status', 'reason'].includes(key))) throw new Error(`Unknown status field for ${f.id}; reviewer severity cannot be changed`)
-  const gradeHead = review.kind === 'grade' ? review.head : entries.find((e) => e.type === 'review' && e.id === review.review)?.head
-  const carrier = gradeHead && entries.find((e) => e.type === 'review' && e.kind === 'review' && e.branch === review.branch && e.repoId === review.repoId &&
-    Array.isArray(e.openFindings) && e.openFindings.some((o) => o?.record === review.id && o?.id === f.id) && isAncestor(gradeHead, e.head))
+  const grade = review.kind === 'grade' ? review : entries.find((e) => e.type === 'review' && e.id === review.review)
+  const carrier = grade?.head && entries.some((e) => e.type === 'review' && gradeFindingCarrier(e, grade, review.id, f.id))
   if (!carrier) throw new Error(`Carried ${f.id} needs a review after the Grade that lists it among its open findings: run the tip review (it reads the branch's open findings) first`)
 }
 // A fixed status's optional `test`: a nonempty relative path that stays inside the repository.
@@ -4661,10 +4698,25 @@ const coverOf = (closes, tip, carry) => ({ closes, bases: [tip, ...(carry ? [car
 // The branch's deferred items, split for the PR body: criteria not met, and every other deferred or filed finding.
 // The covering closes' own fix-check and recheck records count whatever branch name they were logged under.
 function deferredLines(entries, review, cover) {
-  const linked = new Set(cover.closes.flatMap((c) => [c.review, c.fixCheck, c.recheck]).filter(Boolean))
+  const linked = new Set(cover.closes.flatMap((c) => [c.review, c.fixCheck, c.recheck, c.buildAcceptance?.invocation?.gradeId]).filter(Boolean))
   const records = entries.filter((r) => r.type === 'review' && (r.repoId === review.repoId && r.branch === review.branch || linked.has(r.id)))
   const items = deferredOrder(records.flatMap((r) => deferredFindings(entries, r, cover)))
   const criteria = items.filter((f) => f.criterionId).map(deferredLine)
+  const waived = new Set()
+  for (const close of cover.closes) {
+    const acceptance = close.buildAcceptance
+    const grade = acceptance?.invocation && records.find((r) => r.id === acceptance.invocation.gradeId)
+    const result = grade && buildGradeClose(entries, grade, close.closeHead)
+    if (!result) continue
+    for (const row of acceptance.criteria) {
+      if (row.verdict !== 'FAIL') continue
+      const finding = grade.findingDetails.find((f) => f.criterionId === row.id)
+      const status = finding && result.close.statuses[finding.id]
+      if (status?.status === 'rejected')
+        waived.add(oneLine(`${finding.id} criterion ${row.id} not met: ${row.criterion}; Waived: ${status.reason}`))
+    }
+  }
+  criteria.push(...waived)
   const findings = items.filter((f) => !f.criterionId).map(deferredLine)
   // Pre-existing findings left unfixed, apart from the deferred ones: protected first, as "Pre-existing HIGH". Only when any.
   const old = deferredOrder(records.flatMap((r) => preExistingFindings(entries, r, cover)))
@@ -4956,6 +5008,42 @@ function judge(changes, evidence) {
   }
   return out
 }
+function buildCoverageCloses(entries, closes, tip) {
+  if (!closes.some(({ review }) => review.build)) return closes
+  let tipTree
+  const fresh = (head) => head === tip || treeOf(head) === (tipTree ??= treeOf(tip))
+  const dependencies = new Map()
+  let eligible = closes.filter((candidate) => {
+    const { review, close, head } = candidate
+    if (!review.build) return true
+    const acceptance = close.buildAcceptance
+    if (acceptance?.head !== head || !fresh(head)) return false
+    const invocation = acceptance.invocation
+    const { grade, error } = selectBuildGrade(entries, review, head, invocation?.gradeId)
+    if (error || grade?.id !== invocation?.gradeId) return false
+    if (!grade) return true
+    const result = buildGradeClose(entries, grade, head)
+    if (!result || result.recheck?.id !== invocation.recheckId ||
+      acceptance.criteria.some((row) => row.verdict !== buildGradeVerdict(entries, grade, result.close, row.id))) return false
+    const carried = [grade, result.recheck].filter(Boolean).flatMap((source) =>
+      source.findingDetails.filter((f) => result.close.statuses[f.id]?.status === 'carried')
+        .map((f) => ({ sourceId: source.id, findingId: f.id })))
+    if (carried.length) dependencies.set(candidate, { grade, carried })
+    return true
+  })
+  // Compute carrier eligibility together so a close can carry its own finding and split carriers can close in either order.
+  while (dependencies.size) {
+    const carriers = eligible.filter(({ close, head }) => close.status === 'complete' && fresh(head))
+    const next = eligible.filter((candidate) => {
+      const dependency = dependencies.get(candidate)
+      return !dependency || dependency.carried.every(({ sourceId, findingId }) =>
+        carriers.some(({ review }) => gradeFindingCarrier(review, dependency.grade, sourceId, findingId)))
+    })
+    if (next.length === eligible.length) break
+    eligible = next
+  }
+  return eligible
+}
 // Coverage needs a close at the tip or one followed only by builds/ and qualifying text changes. The latter use
 // the close's file states for manifest lookups. That close's review gives the coverage base. Every close of this
 // repository at an ancestor of the tip adds its chain's manifests, whatever its status. Returns null when no close
@@ -4982,7 +5070,7 @@ function manifestCover(entries, tip, checkedTip = tip) {
     return followup.ok ??= !followup.paths.some((path) => matchesAny(path, RISK_PATHS)) &&
       checkCommitRange(r.head, tip, followup.paths).ok
   }
-  const usable = closes.filter(based)
+  const usable = buildCoverageCloses(entries, closes.filter(based), checkedTip)
   if (!usable.length) return null
   const evidence = chainEvidence(usable.flatMap((r) => r.records))
   const assess = (tipClose) => {

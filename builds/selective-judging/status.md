@@ -1,4 +1,4 @@
-Next action — implement phase 1 and run the isolated gate tests before the installed Grade.
+Next action — correct phase 1 C3/C4 failures before the single Grade recheck.
 
 Branch co/selective-judgment, base 290631c0b7e1a3d5bddc0507eb6b01a36642cc39. Builder selected. No open PR overlap, gate findings or blockers. Installed gate requires security, has no verifyCmd and uses standard merge policy.
 
@@ -9,3 +9,13 @@ Pilot decision — yes, trigger 4. A false PASS on C4/C5 could let a PR owner tr
 Astra advisor and Bounce completed. The independent check called for a declared criterion set, close-time evidence refresh and explicit handling of late Grades. C1–C5 remain the approved bar.
 
 Astra confirmed the builder’s proposal. Close a real Grade’s criteria after the independent review and fix check, then close the build review at that same HEAD. A partial Grade cannot stand in for review coverage. A remaining deferred FAIL stays unmet. Cristian authorized ./verify.sh on this Mac at final Grade close. The Mini lacks the real backup required by tests/models-backup.mjs. The Mac passed that preflight 12/12.
+
+## Phase 1 at cdeb048b815dc1118dd3fe6b6ede9fb38577accb
+
+The owner reproduced 14/14 judgment tests at this revision. The builder also reported records 12/12 and suite coverage 33/33. Installed Grade grade-1797375264765-222962 ran as Sol xhigh in a separate context (same vendor, no cross-vendor advisor alternate). Mandatory phase checkpoint. Wait 237 s, tokens unknown. See [verdict](phase1-grade.json).
+
+- C3 FAIL. Expected fresh proof and no false PASS. Combining a stale declared slice with an ordinary tip close can reuse old proof. Rejecting a waived failure can force a PASS.
+- C4 FAIL. Expected real Grade and independent review obligations to survive. A matching late Grade can be omitted. A review carrying a finding can remain unresolved while another supplies coverage.
+- Filed f3 LOW 8/100 (likelihood 2/10 × impact 4/10). Oversized inline evidence may exceed the reviewer process argument limit. Use short proof references in instructions.
+
+The advisor confirmed stale-slice and waiver corrections, required discovery of omitted earlier and later Grades, and retained an explicitly selected Grade when a second PASS exists. Coverage must honor unresolved carrier findings independently of slice close order.
