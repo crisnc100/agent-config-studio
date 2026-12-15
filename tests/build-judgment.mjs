@@ -138,3 +138,39 @@ test('a Grok-only install gets the updated shared Claude skill and PR handoff', 
   }
   assert.equal(fs.existsSync(box.env.CODEX_HOME), false);
 });
+
+test('all shipped judgment probes stop without invoking a legacy runtime', (t) => {
+  const box = sandbox('build-judgment-legacy', { modelId: false });
+  t.after(box.cleanup);
+  const m = machine(box.env);
+  const script = path.join(m.runtime, 'review.mjs');
+  const marker = path.join(box.root, 'legacy-invoked');
+  fs.mkdirSync(m.runtime, { recursive: true });
+  fs.writeFileSync(script, 'import { writeFileSync } from "node:fs"; writeFileSync(process.env.PROBE_MARKER, "legacy review dispatched");\n');
+  const sources = ['packs/README.md'];
+  for (const vendor of ['claude', 'codex']) {
+    sources.push(`packs/build/skills/${vendor}/build/SKILL.md`, `packs/review-gate/skills/${vendor}/pr-review/SKILL.md`);
+  }
+  for (const source of sources) {
+    const text = fs.readFileSync(new URL(`../${source}`, import.meta.url), 'utf8');
+    const blocks = [...text.matchAll(/^[ \t]*```bash\n([\s\S]*?)\n[ \t]*```/gm)].map((m) => m[1]);
+    const probe = blocks.find((block) => block.includes('for capability in --build-judgment') || block.includes('--supports --build-judgment'));
+    assert.ok(probe, source);
+    const r = box.run('/bin/bash', ['-c', probe], { extra: { SCRIPT: script, PROBE_MARKER: marker } });
+    assert.equal(r.code, 1, `${source}: ${r.out}`);
+    assert.match(r.out, /Update Review gate and Build loop|Update the Review gate and Build loop/, source);
+    assert.equal(fs.existsSync(marker), false, `${source} invoked a runtime that does not support capability checks`);
+  }
+});
+
+test('both Build handoffs reuse the original driver decision and record late Grade metrics', () => {
+  for (const vendor of ['claude', 'codex']) {
+    const build = fs.readFileSync(new URL(`../packs/build/skills/${vendor}/build/SKILL.md`, import.meta.url), 'utf8');
+    const review = fs.readFileSync(new URL(`../packs/review-gate/skills/${vendor}/pr-review/SKILL.md`, import.meta.url), 'utf8');
+    for (const text of [build, review]) {
+      assert.match(text, /original Judge verdict/, vendor);
+      assert.match(text, /reason for invocation, any missed requirements, wait time, tokens if known, unique findings and human questions/, vendor);
+    }
+    assert.match(review, /Reuse an existing yes.*pending.*existing Build Judge step.*before agent merge/, vendor);
+  }
+});

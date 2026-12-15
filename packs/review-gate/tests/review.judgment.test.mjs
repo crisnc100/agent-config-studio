@@ -48,9 +48,10 @@ stub('codex', model)
 stub('claude', model)
 after(() => rmSync(ROOT, { recursive: true, force: true }))
 
-function run(command, args, extra = {}) {
+function run(command, args, extra = {}, input) {
   const result = spawnSync(command, args, {
     cwd: REPO, encoding: 'utf8', timeout: 30_000,
+    input,
     env: {
       HOME, CODEX_HOME: join(HOME, '.codex'), TMPDIR: ROOT, PATH: [BIN, '/usr/bin', '/bin'].join(':'),
       GIT_CONFIG_GLOBAL: join(HOME, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1',
@@ -629,3 +630,94 @@ test('a second matching Grade also needs a closed carrier for its recheck findin
   closed(carrier.id, evidence())
   assert.equal(JSON.parse(allowed(script(['--tier-json']))).covered, true)
 })
+
+test('explicit UNVERIFIED status cannot certify participant or Grade evidence', () => {
+  mode('off')
+  for (const kind of ['participant', 'grade']) {
+    const grade = kind === 'grade' ? graded('PASS', BAR) : null
+    const review = reviewed(grade ? { gradeId: grade.id } : {})
+    if (grade) closed(grade.id)
+    const [first, second] = evidence().criteria
+    for (const invalid of [
+      { observed: '  unverified  ' },
+      { evidence: 'UNVERIFIED — targeted check never ran' },
+      { evidence: 'Unverified:check never ran' },
+      { observed: 'UNVERIFIED - no result' },
+    ]) {
+      refuseClose(review.id, evidence({ criteria: [{ ...first, ...invalid }, second] }), /requires verified evidence/)
+    }
+    const negativeProof = {
+      ...first, observed: 'UNVERIFIED inputs were rejected as expected', evidence: 'Negative test logs unverified inputs and confirms rejection',
+    }
+    assert.equal(closed(review.id, evidence({ criteria: [negativeProof, second] })).buildAcceptance.criteria[0].verified, true)
+  }
+})
+
+function gate(source = 'refs/heads/feature', destination = 'refs/heads/feature', tip = head()) {
+  return run(process.execPath, [SCRIPT, '--gate'], {}, `${source} ${tip} ${destination} ${'0'.repeat(tip.length)}\n`)
+}
+function outstandingGrade(grade, ...pushArgs) {
+  const pattern = new RegExp(`declared Build Grade ${grade.id} has outstanding findings or carrier closes`)
+  refused(script(['--summary']), pattern)
+  const tier = script(['--tier-json'])
+  assert.equal(tier.status, 3, tier.out)
+  const decision = JSON.parse(tier.stdout)
+  assert.equal(decision.covered, false)
+  assert.match(decision.reason, pattern)
+  refused(gate(...pushArgs), pattern)
+}
+function coveredGrade(...pushArgs) {
+  allowed(script(['--summary']))
+  assert.equal(JSON.parse(allowed(script(['--tier-json']))).covered, true)
+  allowed(gate(...pushArgs))
+}
+
+for (const source of ['Grade', 'recheck']) {
+  test(`prior ordinary coverage cannot hide an open ${source} carrier on a declared build`, () => {
+    allowed(script([]))
+    closed(records().at(-1).id)
+    coveredGrade()
+
+    const selected = graded('PASS', BAR)
+    const build = reviewed({ gradeId: selected.id })
+    closed(selected.id)
+    const finding = carryFinding('total.js', 'Second Grade flags total')
+    const second = source === 'Grade' ? graded('PASS', BAR, undefined, [finding]) : graded('FAIL', BAR)
+    const recheck = source === 'recheck' ? graded('PASS', BAR, second.id, [finding]) : null
+    const confirmed = { ...finding, quote: 'export const total = 10', issue: 'Carrier confirms total issue' }
+    allowed(script([], { REVIEW_PATHS: 'total.js', STUB_FINDINGS: JSON.stringify({ findings: [confirmed] }) }))
+    const carrier = records().at(-1)
+    assert.deepEqual(carrier.openFindings, [{ record: (recheck ?? second).id, id: recheck ? 'r1' : 'f1' }])
+    const fixed = { status: 'fixed', response: 'real' }
+    closed(second.id, undefined, recheck ? { c1: fixed, c2: fixed, r1: { status: 'carried' } } : { f1: { status: 'carried' } })
+    outstandingGrade(second)
+    closed(build.id, evidence())
+    outstandingGrade(second, 'HEAD')
+
+    const original = head()
+    git('checkout', '-qb', 'unrelated')
+    allowed(script([]))
+    closed(records().at(-1).id)
+    coveredGrade('refs/heads/unrelated', 'refs/heads/feature')
+    allowed(gate('HEAD', 'refs/heads/feature'))
+    refused(gate('refs/heads/feature', 'refs/heads/renamed', original), /outstanding findings or carrier closes/)
+    refused(gate(original, 'refs/heads/feature', original), /outstanding findings or carrier closes/)
+    git('checkout', '-q', 'feature')
+    git('commit', '--amend', '-qm', 'identical reviewed tree')
+    assert.notEqual(head(), original)
+    assert.equal(git('rev-parse', 'HEAD^{tree}'), git('rev-parse', `${original}^{tree}`))
+    outstandingGrade(second)
+    if (source === 'Grade') {
+      allowed(script([], { REVIEW_PATHS: 'retry.js' }))
+      closed(records().at(-1).id)
+      outstandingGrade(second)
+    }
+
+    const blocking = carrier.findingDetails[0]
+    fixtureRecord({ type: 'dispute', review: carrier.id, finding: blocking.id, verdict: 'REFUTED', verifier: 'opus' })
+    closed(carrier.id, undefined, {
+      [blocking.id]: { status: 'rejected', response: 'wrong', reason: 'Independent check refuted the issue', evidence: 'total check' },
+    })
+    coveredGrade()
+  })
+}
