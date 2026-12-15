@@ -1951,10 +1951,11 @@ export async function startStudio({ port = PORT, app = {} } = {}) {
   // file watchers at the new folders, diff the registry (revoked files go out
   // as such), then tell every tab to reload what it shows.
   // A large root's off-path walk finished: re-aim the watchers at what it
-  // found and tell the tabs.
+  // found and tell the tabs. A change still in the old watcher's debounce
+  // goes to the new one; this rebuild is fromWalk and would not stale the walks.
   onWalkDone(async (rootReal, { indexing } = {}) => {
-    watcher.close();
-    watcher = createWatcher(onFilesChanged);
+    const pending = watcher.close();
+    watcher = createWatcher(onFilesChanged, { pending });
     await onFilesChanged({ fromWalk: true, indexing: indexing ? rootReal : null }).catch(() => {});
   });
   const rootsWatch = watchRoots(async () => {
