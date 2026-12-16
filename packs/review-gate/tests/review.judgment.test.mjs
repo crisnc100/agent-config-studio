@@ -661,6 +661,10 @@ test('explicit UNVERIFIED status cannot certify participant or Grade evidence', 
     ]) {
       refuseClose(review.id, evidence({ criteria: [{ ...first, ...invalid }, second] }), /requires verified evidence/)
     }
+    for (const marker of ['**[UNVERIFIED]** — checks never ran', '[**UNVERIFIED**] pending', '**_UNVERIFIED_**', '[UNVERIFIED\n] pending', '[[UNVERIFIED]]', '( (UNVERIFIED) )']) {
+      for (const field of ['observed', 'evidence'])
+        refuseClose(review.id, evidence({ criteria: [{ ...first, [field]: marker }, second] }), /requires verified evidence/)
+    }
     const negativeProof = {
       ...first, observed: 'UNVERIFIED inputs were rejected as expected', evidence: 'Negative test logs unverified inputs and confirms rejection',
     }
@@ -915,7 +919,7 @@ test('a linked fix check keeps declared obligations through a squash before acce
   coveredGrade()
 })
 
-test('an unrelated review’s fix check cannot anchor a declared build after a squash', () => {
+test('an ordinary review and its fix check cannot bypass a declaration in carried ancestry', () => {
   mode('off')
   const build = reviewed({ triggers: { 'operator-request': 'Driver requested a Grade' } })
   allowed(script([]))
@@ -930,5 +934,117 @@ test('an unrelated review’s fix check cannot anchor a declared build after a s
   git('commit', '-qm', 'squashed unrelated check')
   assert.notEqual(head(), fixedTip)
   assert.equal(git('rev-parse', 'HEAD^{tree}'), git('rev-parse', `${fixedTip}^{tree}`))
+  missingAcceptance(build)
+})
+
+test('ordinary coverage carries across a squash of history unrelated to the declaration', () => {
+  mode('off')
+  reviewed({ triggers: { 'operator-request': 'Driver requested a Grade' } })
+  git('reset', '--hard', 'main')
+  commit({ 'retry.js': 'export const retries = 7\n' })
+  allowed(script([]))
+  const ordinary = records().at(-1)
+  const fixedTip = commit({ 'retry.js': 'export const retries = 8\n' })
+  allowed(script(['--fix-check', ordinary.id]))
+  closed(ordinary.id)
+  git('reset', '--soft', 'main')
+  git('commit', '-qm', 'squashed unrelated history')
+  assert.equal(git('rev-parse', 'HEAD^{tree}'), git('rev-parse', `${fixedTip}^{tree}`))
   coveredGrade()
+})
+
+test('a late Grade with a deferred FAIL still governs evidence after a checked squash', () => {
+  mode('off')
+  const build = reviewed()
+  const grade = graded('FAIL', BAR)
+  commit({ 'retry.js': 'export const retries = 2\n' })
+  allowed(script(['--fix-check', build.id]))
+  const recheck = graded('FAIL', BAR, grade.id)
+  const deferred = { status: 'deferred', reason: 'Criterion remains unmet' }
+  closed(grade.id, undefined, { c1: deferred, c2: deferred })
+  refuseClose(build.id, evidence(), /closed Grade verdict \(FAIL\)/)
+
+  git('reset', '--soft', 'main')
+  git('commit', '-qm', 'squash before acceptance')
+  refuseClose(build.id, evidence(), /Close the Build Grade criteria at the exact closing HEAD first/)
+  assert.equal(closed(grade.id, undefined, { c1: deferred, c2: deferred }).carried.from, recheck.head)
+  refuseClose(build.id, evidence(), /closed Grade verdict \(FAIL\)/)
+  const proof = evidence()
+  proof.criteria = proof.criteria.map((row) => ({ ...row, verdict: 'FAIL', observed: 'Targeted check returned a failing result' }))
+  const accepted = closed(build.id, proof)
+  assert.deepEqual(accepted.buildAcceptance.invocation, { gradeId: grade.id, recheckId: recheck.id })
+  assert.match(allowed(script(['--summary'])), /Acceptance criteria not met\nc1 criterion C1 not met/)
+  assert.equal(JSON.parse(allowed(script(['--tier-json']))).covered, true)
+  const pushed = gate()
+  allowed(pushed)
+  assert.match(pushed.out, /criterion C1 not met/)
+})
+
+test('a declaration can be corrected using a Grade closed through its recheck at the squash', () => {
+  const grade = graded('FAIL', BAR)
+  const original = reviewed()
+  commit({ 'retry.js': 'export const retries = 2\n' })
+  allowed(script(['--fix-check', original.id]))
+  const recheck = graded('PASS', BAR, grade.id)
+  const fixed = { status: 'fixed', response: 'real' }
+
+  git('reset', '--soft', 'main')
+  git('commit', '-qm', 'squash rechecked fix')
+  assert.equal(closed(grade.id, undefined, { c1: fixed, c2: fixed }).carried.from, recheck.head)
+  refuseClose(original.id, evidence({ gradeId: grade.id }), /logged before review must be selected/)
+  const corrected = reviewed({ gradeId: grade.id })
+  missingAcceptance(original)
+  const accepted = closed(corrected.id, evidence())
+  assert.deepEqual(accepted.buildAcceptance.invocation, { gradeId: grade.id, recheckId: recheck.id })
+  coveredGrade()
+})
+
+test('a logged equivalent squash keeps acceptance and carriers owed on a changed descendant', () => {
+  mode('off')
+  const triggers = { 'operator-request': 'Driver requested a Grade' }
+  const build = reviewed({ triggers })
+  const fixedTip = commit({ 'retry.js': 'export const retries = 2\n' })
+  allowed(script(['--fix-check', build.id]))
+  git('reset', '--soft', 'main')
+  git('commit', '-qm', 'squash with ordinary review')
+  assert.equal(git('rev-parse', 'HEAD^{tree}'), git('rev-parse', `${fixedTip}^{tree}`))
+  allowed(script([]))
+  closed(records().at(-1).id)
+  missingAcceptance(build)
+
+  const grade = graded('PASS', BAR, undefined, [carryFinding('total.js', 'Grade flags total')])
+  allowed(script([], { REVIEW_PATHS: 'total.js' }))
+  const carrier = records().at(-1)
+  const carried = { f1: { status: 'carried' } }
+  closed(grade.id, undefined, carried)
+  commit({ 'retry.js': 'export const retries = 3\n' })
+  allowed(script([]))
+  closed(records().at(-1).id)
+  outstandingGrade(grade)
+  missingAcceptance(build)
+
+  closed(grade.id, undefined, carried)
+  const corrected = reviewed({ triggers, gradeId: grade.id })
+  closed(corrected.id, evidence({ triggers }))
+  outstandingGrade(grade)
+  closed(carrier.id)
+  coveredGrade()
+})
+
+test('a carried manifest from another checkout retains the declared branch’s acceptance diagnostic', () => {
+  mode('off')
+  const build = reviewed({ triggers: { 'operator-request': 'Driver requested a Grade' } })
+  git('checkout', '-qb', 'ordinary-checkout')
+  const ordinaryTip = commit({ 'retry.js': 'export const retries = 2\n' })
+  allowed(script([]))
+  closed(records().at(-1).id)
+  coveredGrade('refs/heads/ordinary-checkout', 'refs/heads/ordinary-checkout')
+
+  git('checkout', '-q', 'feature')
+  git('merge', '--ff-only', 'ordinary-checkout')
+  missingAcceptance(build)
+  git('reset', '--soft', 'main')
+  git('commit', '-qm', 'squash carried descendant from another checkout')
+  assert.equal(git('rev-parse', 'HEAD^{tree}'), git('rev-parse', `${ordinaryTip}^{tree}`))
+  missingAcceptance(build)
 })
