@@ -1126,7 +1126,7 @@ shows one line for the option picked:
   for your own paths (`merge.alwaysHuman`), one per line.
 - **Cross-vendor checks** (`crossFamily`): Prefer another vendor (the
   default; never a blocker) or Off (any reviewer in your roles may check any
-  work). The Build pack's Grade follows it.
+  work). When the Build pack calls a dedicated judge, its Grade follows this setting.
 - **Watch reviews** (`watch`): Sidebar (the default), Sidebar and pane
   (`pane`), or Off. See [Watching reviews](#watching-reviews).
 

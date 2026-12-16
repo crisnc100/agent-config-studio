@@ -7,7 +7,7 @@ what it is, what it does day to day, every file and setting it will change, and 
 | Pack | What it gives you |
 |---|---|
 | `review-gate` | the code-review skill and its shared review script; optional agent guard, push gate and Codex log access |
-| `build` | the /build loop (needs `review-gate` for its Grade and close) |
+| `build` | the /build loop with acceptance checks and a dedicated Grade when required (needs `review-gate` for the close and any Grade) |
 | `advisor` | an outside verdict on scope and direction from your advisor role |
 | `second-opinion` | other models' views on an answer, side by side |
 | `handoff` | a resume-here file for the next agent session |
