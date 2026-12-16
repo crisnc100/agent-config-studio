@@ -7,7 +7,7 @@
     "what": "The pr skill writes the description a person reads before merging: what this does and why in plain words, whether it matched the plan's goal, the files changed grouped by purpose, how to try it, the review highlights, the deferred findings in plain words, docs and context, and the agent's one-line take. A small helper, pr-facts.mjs, gathers the facts (the branch's files and commits against its base, the plan's Outcome and Out of scope, the review gate's summary and merge tier when the review gate is installed) and runs no model.",
     "does": "When an agent opens or updates a PR it runs the helper, writes the description in your style, runs the helper's check (the sections in your order, each deferred finding in Deferred findings with its id and exact score, nothing deferred above the first section, the raw review record folded, no commit, finding id or file path that is not in the facts), and then gh pr create, or gh pr edit when the PR already exists. Your style lives in ~/.agent-config-studio/pr/style.json: which sections appear, their order and titles, plain or technical tone, emoji on or off, and an optional list of GIF URLs. It is created from the shipped example the first time the helper runs; edit it by hand. The skill needs the GitHub CLI (gh) to open the PR; without it, it says so and writes nothing.",
     "changes": [
-      "~/.claude/skills/pr/, ~/.codex/skills/pr/ and ~/.gemini/config/skills/pr/ (the skill, its helper pr-facts.mjs and style.example.json, for the CLIs you have)",
+      "~/.claude/skills/pr/, ~/.codex/skills/pr/ and ~/.gemini/config/skills/pr/ (the skill, its fact helper, the style example and the GitHub communication guide, for the CLIs you have)",
       "~/.agent-config-studio/pr/style.json (created by the helper's first run, from the example; never overwritten)",
       "~/.claude/CLAUDE.md and ~/.codex/AGENTS.md: one marked block of PR rules, only if you turn on the instructions part (the rest of each file is untouched)",
       "anything an optional part lists, only if you turn that part on"
@@ -81,11 +81,14 @@
         "packs/pr/skills/codex/pr/pr-facts.mjs",
         "packs/pr/skills/codex/pr/style.example.json"
       ],
+      "skillReferences": {
+        "pr": ["packs/shared/github-communication.md"]
+      },
       "explain": {
         "changes": [
-          "~/.claude/skills/pr/SKILL.md, pr-facts.mjs and style.example.json (Claude Code; Grok reads this folder too)",
-          "~/.codex/skills/pr/SKILL.md, pr-facts.mjs and style.example.json (Codex)",
-          "~/.gemini/config/skills/pr/SKILL.md, pr-facts.mjs and style.example.json (Antigravity)",
+          "~/.claude/skills/pr/SKILL.md, pr-facts.mjs, style.example.json and github-communication.md (Claude Code; Grok reads this folder too)",
+          "~/.codex/skills/pr/SKILL.md, pr-facts.mjs, style.example.json and github-communication.md (Codex)",
+          "~/.gemini/config/skills/pr/SKILL.md, pr-facts.mjs, style.example.json and github-communication.md (Antigravity)",
           "~/.agent-config-studio/pr/style.json (created by the helper's first run, never overwritten)"
         ]
       }

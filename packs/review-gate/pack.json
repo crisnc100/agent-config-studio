@@ -143,11 +143,15 @@
         "packs/review-gate/runtime/eval/examples/off-by-one/head/README.md",
         "packs/review-gate/runtime/eval/examples/off-by-one/head/src/list.js"
       ],
+      "skillReferences": {
+        "pr-review": ["packs/shared/github-communication.md"]
+      },
       "explain": {
         "changes": [
           "~/.claude/skills/code-review/, security-check/, pr-review/ and context-pass/ (Claude Code; Grok reads this folder too)",
           "~/.codex/skills/code-review/, security-check/, pr-review/ and context-pass/ (Codex)",
           "~/.gemini/config/skills/code-review/, security-check/, pr-review/ and context-pass/ (Antigravity)",
+          "github-communication.md in each installed pr-review/ folder",
           "~/.agent-config-studio/review-gate/review.mjs, merge.mjs, context-pass.mjs, calibration.md and review-config.example.json (one shared copy for every CLI), and eval/examples/ (two example eval cases to copy)",
           "~/.agent-config-studio/review-log/review-log.jsonl (created by the first review; one line per review, dispute, waiver and close)",
           "~/.agent-config-studio/review-log/security-log.jsonl (created by the first /security-check; the review gate never reads it)",
