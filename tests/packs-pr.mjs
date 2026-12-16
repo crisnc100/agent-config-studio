@@ -94,6 +94,46 @@ console.log('\npr: one harness');
   ok('a Codex-only machine gets only the Codex skill folder', r.code === 0 && fs.existsSync(path.join(sb.env.CODEX_HOME, 'skills/pr/pr-facts.mjs')) && !fs.existsSync(path.join(sb.home, '.claude/skills/pr')), r.out);
 }
 
+console.log('\npr and pr-review: shared GitHub communication guide');
+{
+  const canonical = fs.readFileSync(path.join(ROOT, 'packs/shared/github-communication.md'));
+  for (const harness of ['claude', 'codex', 'agy', 'grok']) {
+    const sb = box(`pr-guide-${harness}`, { clis: [harness] });
+    const codexHome = path.join(sb.home, 'custom-codex');
+    const extra = harness === 'codex' ? { CODEX_HOME: codexHome } : {};
+    const skills = path.join(sb.home, {
+      claude: '.claude/skills', grok: '.claude/skills', codex: 'custom-codex/skills', agy: '.gemini/config/skills',
+    }[harness]);
+    const packs = {
+      pr: { part: 'pr', skill: 'pr' },
+      'review-gate': { part: 'code-review', skill: 'pr-review' },
+    };
+    const install = (id) => sb.packs(['install', id, '--part', packs[id].part, '--harness', harness, '--yes'], extra);
+    const uninstall = (id) => sb.packs(['uninstall', id, '--yes'], extra);
+    const guide = (id) => path.join(skills, packs[id].skill, 'github-communication.md');
+    const resolves = (id) => {
+      const { part, skill } = packs[id];
+      const entry = path.join(skills, skill, 'SKILL.md');
+      const link = sb.read(entry)?.match(/\]\((\.\/github-communication\.md)\)/)?.[1];
+      if (!link) return false;
+      const dest = path.resolve(path.dirname(entry), link);
+      return Object.hasOwn(sb.state().packs[id].parts[part].files, dest)
+        && fs.existsSync(dest) && fs.readFileSync(dest).equals(canonical);
+    };
+    for (const [id, other] of [['pr', 'review-gate'], ['review-gate', 'pr']]) {
+      const solo = install(id);
+      ok(`${harness}: ${id} alone owns a byte-identical guide beside its skill`,
+        solo.code === 0 && !sb.state().packs[other] && resolves(id), solo.out);
+      const together = install(other);
+      const removed = uninstall(other);
+      ok(`${harness}: removing ${other} leaves ${id}'s guide resolvable`,
+        together.code === 0 && removed.code === 0 && !fs.existsSync(guide(other)) && resolves(id), together.out + removed.out);
+      const clean = uninstall(id);
+      ok(`${harness}: removing ${id} removes its own guide`, clean.code === 0 && !fs.existsSync(guide(id)), clean.out);
+    }
+  }
+}
+
 console.log('\npr: the instructions part (opt-in marked block in CLAUDE.md and AGENTS.md)');
 {
   const shipped = path.join(ROOT, 'packs/pr/instructions/pr.md');

@@ -6,6 +6,8 @@ allowed-tools: Bash, Read, Edit, Write, Grep, Glob, AskUserQuestion
 
 # /pr-review — from a finished branch to an open PR
 
+Read [the GitHub communication guide](./github-communication.md) beside this SKILL.md before drafting a PR description or writing a PR comment or review reply.
+
 This skill owns the order. Each step below runs once, in this order, and never per build phase:
 
 ```
@@ -72,7 +74,7 @@ The close is the last gate step. Qualifying docs and JS or TS comment edits can 
 
 1. Before a reviewed push, `node "$SCRIPT" --summary` must succeed at the tip. For an operator override, the summary records the reason and uncovered files after the push. The PR body carries the `--summary` reviewer lines (`Reviewer:` and `Security:`) and its **Deferred findings** section, plus any unmet criteria and the paths of changed existing tests.
 2. Push the branch. With the push gate installed, a refusal names the uncovered files: follow the code-review skill's slice rule. Only after the operator says “skip review” for the change may you provide the one-line push override command for the operator to run.
-3. Run `/pr` to write the description from the close; it reads the docs table at `builds/<slug>/docs-table.json` (pass `--docs-table` to pr-facts when the table lives elsewhere). Without the pr skill, open the PR with `gh pr create`, putting the `--summary` reviewer lines, its **Deferred findings** section and disclose unmet criteria and changed existing tests in the body.
+3. Run `/pr` to write the description from the close; it reads the docs table at `builds/<slug>/docs-table.json` (pass `--docs-table` to pr-facts when the table lives elsewhere). Without the pr skill, follow the GitHub communication guide to write the body and open the PR with `gh pr create`. Include the `--summary` reviewer and security lines, its **Deferred findings** section, any unmet criteria, and the paths of changed existing tests.
 4. Agent merge: read the merge policy from `--tier-json`; unless it is `off`, run `node ~/.agent-config-studio/review-gate/merge.mjs` once, as rule 5 of the review policy says, and report the one line it prints. merge.mjs always reads the tier from the installed runtime, `~/.agent-config-studio/review-gate/review.mjs`, never from a script in the checkout, and refuses when that runtime is missing. A runtime whose `--tier-json` has no `policy` field counts as not off, and merge.mjs decides. Agents merge only through merge.mjs, which follows the review gate's merge policy (default off: the operator merges). Never gh pr merge, auto-merge or the merge button.
    ```bash
    POLICY=$(node "$SCRIPT" --tier-json 2>/dev/null | jq -r '.policy // "unknown"')

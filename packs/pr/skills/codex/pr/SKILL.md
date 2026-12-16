@@ -5,6 +5,8 @@ description: "Write a pull request description a person can read in a minute, in
 
 # /pr — the PR description, in your style
 
+Read [the GitHub communication guide](./github-communication.md) beside this SKILL.md before drafting a PR description or writing a PR comment or review reply.
+
 The description is for a person deciding whether to merge. Every fact in it comes from the helper; your job is the
 plain words around those facts. The helper never writes anything but the style file the first time it runs, and it
 calls no model.
