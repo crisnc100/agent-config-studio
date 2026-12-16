@@ -1245,6 +1245,8 @@ function connectEvents() {
 
 async function handleFileEvent(d) {
   await refreshRegistry().catch(() => {});
+  if (isSkillsView() && !SK.moving && [d.addedPaths, d.removedPaths, d.changedPaths, d.revokedPaths]
+    .some((paths) => paths?.some((p) => p.includes('/skills/')))) void reloadSkills().catch(() => {});
   const openPath = S.file?.path;
   const plan = fileEventPlan(d, { openPath, dirty: isDirty() });
 
@@ -1808,8 +1810,15 @@ async function openTrash() {
 const SK = {
   rows: [],
   usage: null,
-  selected: new Set(),   // ids only — the client never holds a path
+  selected: new Set(),
+  load: 0,
+  loading: false,
+  selection: 0,
+  preview: null,
+  previewing: false,
+  moving: false,
 };
+const isSkillsView = () => S.view === 'tools' && TL.section === 'skills';
 
 const SOURCE_LABELS = {
   'global-claude': 'Claude — global',
@@ -1852,10 +1861,7 @@ async function handleRootsEvent(d) {
   else if (S.view === 'context') {
     try { CX.data = await api('GET', '/api/context'); } catch { return; }
     paintContext();
-  } else if (S.view === 'tools' && TL.section === 'skills') {
-    try { const data = await api('GET', '/api/skills'); SK.rows = data.skills; SK.usage = data.usage; } catch { return; }
-    if (S.view === 'tools' && TL.section === 'skills') paintSkills();
-  }
+  } else if (isSkillsView()) await reloadSkills().catch(() => {});
 }
 
 const fmtSize = (n) => (n >= 1024 * 1024
@@ -1936,24 +1942,42 @@ async function openSkills() {
   if (!enterTools('skills')) return;
   const c = $('content');
   c.innerHTML = '<div class="scope"><div class="scope-sub"><span class="spinner"></span></div></div>';
-  try {
-    const [data] = await Promise.all([api('GET', '/api/skills'), loadFolders()]);
-    SK.rows = data.skills;
-    SK.usage = data.usage;
-    // Ids can disappear between opens (a skill edited changes its bundle hash),
-    // so drop anything selected that no longer exists rather than exporting it.
-    const live = new Set(SK.rows.map((r) => r.id));
-    for (const id of [...SK.selected]) if (!live.has(id)) SK.selected.delete(id);
-  } catch (e) {
-    if (S.view !== 'tools' || TL.section !== 'skills') return;
+  try { await reloadSkills(true); }
+  catch (e) {
     c.innerHTML = '';
     c.appendChild(toolsHead());
     const box = el('div', 'scope');
     box.appendChild(el('div', 'notice error', e.message));
     c.appendChild(box);
-    return;
   }
-  if (S.view === 'tools' && TL.section === 'skills') paintSkills();
+}
+
+async function reloadSkills(withFolders = false) {
+  const load = ++SK.load;
+  const nav = S.navs;
+  const current = () => isSkillsView() && SK.load === load && S.navs === nav;
+  SK.loading = true;
+  SK.preview = null;
+  paintSkillTrashPreview();
+  syncSkillSelectionUI();
+  try {
+    const [data] = await Promise.all([api('GET', '/api/skills'), withFolders ? loadFolders() : null]);
+    if (!current()) return;
+    const live = new Map(data.skills.filter((row) => !row.broken).map((row) => [row.id, row]));
+    for (const row of SK.rows) {
+      if (!live.has(row.id) || live.get(row.id).trashRevision !== row.trashRevision) SK.selected.delete(row.id);
+    }
+    SK.rows = data.skills;
+    SK.usage = data.usage;
+    paintSkills();
+  } catch (e) {
+    if (current()) throw e;
+  } finally {
+    if (SK.load === load) {
+      SK.loading = false;
+      syncSkillSelectionUI();
+    }
+  }
 }
 
 function paintSkills() {
@@ -1974,8 +1998,18 @@ function paintSkills() {
   if (SK.usage?.available === false) {
     box.appendChild(el('div', 'notice warn sk-usage-error', `Usage could not be read (${SK.usage.reason || 'unknown error'}), so no row below carries a count.`));
   }
-  const bar = selectionBar();
-  box.appendChild(bar);
+  const all = el('button', 'btn ghost sk-all', 'Select all');
+  all.id = 'sk-select-all';
+  all.setAttribute('aria-label', 'Select all skills');
+  all.onclick = () => changeSkillSelection(() => {
+    for (const row of SK.rows) if (!row.broken) SK.selected.add(row.id);
+  });
+  box.appendChild(all);
+  box.appendChild(selectionBar());
+  const preview = el('div', 'sk-trash-preview');
+  preview.id = 'sk-trash-preview';
+  preview.hidden = true;
+  box.appendChild(preview);
 
   const groups = new Map();
   for (const r of SK.rows) {
@@ -2006,11 +2040,13 @@ function paintSkills() {
 
   c.appendChild(box);
   syncSkillSelectionUI();
+  paintSkillTrashPreview();
 }
 
 function selectionBar() {
   const bar = el('div', 'sk-bar');
   bar.id = 'sk-bar';
+  bar.hidden = true;
 
   const summary = el('div', 'sk-bar-summary');
   summary.id = 'sk-summary';
@@ -2018,13 +2054,17 @@ function selectionBar() {
 
   const clear = el('button', 'btn ghost sk-bar-clear', 'Clear');
   clear.id = 'sk-clear';
-  clear.onclick = () => { SK.selected.clear(); syncSkillSelectionUI(); };
+  clear.onclick = () => changeSkillSelection(() => SK.selected.clear());
   bar.appendChild(clear);
 
   const dl = el('button', 'btn primary', 'Download');
   dl.id = 'sk-download';
   dl.onclick = downloadSelectedSkills;
   bar.appendChild(dl);
+  const trash = el('button', 'btn danger', 'Move to Trash…');
+  trash.id = 'sk-trash';
+  trash.onclick = previewSelectedSkillTrash;
+  bar.appendChild(trash);
   return bar;
 }
 
@@ -2055,12 +2095,12 @@ function skillGroup(source, rows) {
 
   const all = el('button', 'btn ghost sk-group-act', 'Select all');
   all.disabled = !selectable.length;
-  all.onclick = () => { selectable.forEach((r) => SK.selected.add(r.id)); syncSkillSelectionUI(); };
+  all.onclick = () => changeSkillSelection(() => selectable.forEach((r) => SK.selected.add(r.id)));
   head.appendChild(all);
 
   const none = el('button', 'btn ghost sk-group-act', 'None');
   none.disabled = !selectable.length;
-  none.onclick = () => { selectable.forEach((r) => SK.selected.delete(r.id)); syncSkillSelectionUI(); };
+  none.onclick = () => changeSkillSelection(() => selectable.forEach((r) => SK.selected.delete(r.id)));
   head.appendChild(none);
 
   wrap.appendChild(head);
@@ -2093,10 +2133,9 @@ function skillRow(r) {
   // exported — disabled rather than hidden, with the reason attached, because
   // "where did find-skills go" is a worse question than a greyed-out row.
   cb.disabled = !!r.broken;
-  cb.onchange = () => {
+  cb.onchange = () => changeSkillSelection(() => {
     if (cb.checked) SK.selected.add(r.id); else SK.selected.delete(r.id);
-    syncSkillSelectionUI();
-  };
+  });
   row.appendChild(cb);
 
   const body = el('div', 'sk-body');
@@ -2162,17 +2201,28 @@ function usageLine(r) {
   return line;
 }
 
-/**
- * Repaint only what selection changes — checkboxes, the running total, and the
- * Download button — so toggling a row does not rebuild 124 rows of DOM.
- */
+function changeSkillSelection(change) {
+  change();
+  SK.selection++;
+  SK.preview = null;
+  syncSkillSelectionUI();
+  paintSkillTrashPreview();
+}
+
+const selectedSkillRows = () => SK.rows.filter((row) => !row.broken && SK.selected.has(row.id));
+
+/** Repaint the selection controls without rebuilding the list. */
 function syncSkillSelectionUI() {
-  const byId = new Map(SK.rows.map((r) => [r.id, r]));
+  const chosen = selectedSkillRows();
+  const ids = new Set(chosen.map((r) => r.id));
   for (const cb of document.querySelectorAll('.sk-row .sk-check')) {
-    cb.checked = SK.selected.has(cb.parentElement.dataset.id);
+    cb.checked = ids.has(cb.parentElement.dataset.id);
   }
-  const chosen = [...SK.selected].map((id) => byId.get(id)).filter(Boolean);
   const bytes = chosen.reduce((n, r) => n + r.totalBytes, 0);
+  const bar = $('sk-bar');
+  if (bar) bar.hidden = !chosen.length;
+  const all = $('sk-select-all');
+  if (all) all.disabled = !SK.rows.some((r) => !r.broken && !ids.has(r.id));
 
   const summary = $('sk-summary');
   if (summary) {
@@ -2185,6 +2235,98 @@ function syncSkillSelectionUI() {
   if (dl) { dl.disabled = chosen.length === 0; dl.title = dl.disabled ? 'Select a skill to download first' : ''; }
   const clear = $('sk-clear');
   if (clear) { clear.disabled = chosen.length === 0; clear.title = clear.disabled ? 'Nothing selected to clear' : ''; }
+  const trash = $('sk-trash');
+  if (trash) {
+    trash.disabled = !chosen.length || SK.loading || SK.previewing || SK.moving || !!SK.preview;
+    trash.title = !chosen.length ? 'Select a skill to move to Trash' : '';
+  }
+}
+
+async function previewSelectedSkillTrash() {
+  const rows = selectedSkillRows();
+  if (!rows.length || SK.loading || SK.previewing || SK.moving || SK.preview) return;
+  const nav = S.navs, load = SK.load, selection = SK.selection;
+  const current = () => isSkillsView() && S.navs === nav && SK.load === load && SK.selection === selection;
+  const skills = rows.map(({ id, trashRevision: revision }) => ({ id, revision }));
+  SK.previewing = true;
+  syncSkillSelectionUI();
+  try {
+    const plan = await api('POST', '/api/skills/trash/preview', { skills });
+    if (current()) {
+      SK.preview = { ...plan, skills, current };
+      paintSkillTrashPreview(true);
+    }
+  } catch (e) {
+    if (current()) {
+      if (e.status === 409) await reloadSkills().catch(() => {});
+      if (isSkillsView() && S.navs === nav) notice('error', e.message, null, true);
+    }
+  } finally {
+    SK.previewing = false;
+    syncSkillSelectionUI();
+  }
+}
+
+function paintSkillTrashPreview(focus = false) {
+  const box = $('sk-trash-preview');
+  if (!box) return;
+  const preview = SK.preview;
+  box.innerHTML = '';
+  box.hidden = !preview?.current();
+  if (box.hidden) return;
+  const { moves, skipped } = preview;
+  box.appendChild(el('h3', 'mem-h3', moves.length ? `Move ${plural(moves.length, 'skill folder')} to Trash?` : 'No skill folders can be moved'));
+  const details = el('div', 'sk-trash-locations');
+  for (const [title, locations] of [['Will move to Trash', moves], ['Will stay in place', skipped]]) {
+    if (!locations.length) continue;
+    details.appendChild(el('h4', '', title));
+    const list = el('ul');
+    for (const { name, display, reason } of locations) {
+      list.appendChild(el('li', '', `${name} · ${display}${reason ? ` — ${reason}` : ''}`));
+    }
+    details.appendChild(list);
+  }
+  box.appendChild(details);
+  const actions = el('div', 'sk-trash-actions');
+  const cancel = el('button', 'btn ghost', moves.length ? 'Cancel' : 'Close');
+  cancel.onclick = () => {
+    SK.preview = null;
+    paintSkillTrashPreview();
+    syncSkillSelectionUI();
+    $('sk-trash')?.focus();
+  };
+  actions.appendChild(cancel);
+  if (moves.length) {
+    const move = el('button', 'btn danger sk-trash-confirm', 'Move to Trash');
+    move.onclick = () => moveSelectedSkills(preview);
+    actions.appendChild(move);
+  }
+  box.appendChild(actions);
+  if (focus) cancel.focus();
+}
+
+async function moveSelectedSkills(preview) {
+  if (SK.moving || SK.preview !== preview || !preview.current()) return;
+  SK.moving = true;
+  SK.preview = null;
+  paintSkillTrashPreview();
+  syncSkillSelectionUI();
+  const extra = [];
+  let result, failure;
+  try {
+    result = await api('POST', '/api/skills/trash', { skills: preview.skills, receipt: preview.receipt });
+    for (const { id } of preview.skills) SK.selected.delete(id);
+    closeEditorOn(result.results.filter((x) => x.status === 'trashed' || x.status === 'moved-but-unfinished'));
+  } catch (e) {
+    failure = e;
+  } finally {
+    await refreshRegistry().catch((e) => extra.push(`The file list could not be refreshed (${e.message}).`));
+    if (isSkillsView()) await reloadSkills().catch((e) => extra.push(`Skills could not be refreshed (${e.message}).`));
+    SK.moving = false;
+    syncSkillSelectionUI();
+  }
+  if (result) batchNotice(result, extra, 'skill folder');
+  else if (failure) notice('error', failure.message, extra, true);
 }
 
 /**
@@ -2197,7 +2339,8 @@ function syncSkillSelectionUI() {
  * from the server's content-disposition; `download` is only the save hint.
  */
 function downloadSelectedSkills() {
-  const ids = [...SK.selected];
+  const live = new Set(selectedSkillRows().map((r) => r.id));
+  const ids = [...SK.selected].filter((id) => live.has(id));
   if (!ids.length) return;
   const a = el('a');
   a.href = `/api/skills/export?ids=${ids.map(encodeURIComponent).join(',')}`;
@@ -3191,7 +3334,7 @@ async function deleteContextSelection(paths) {
   batchNotice(r, extra);
 }
 
-function batchNotice(r, extra) {
+function batchNotice(r, extra, noun = 'file') {
   const done = r.results.filter((x) => x.status === 'trashed').length;
   const lines = [];
   for (const x of r.results) {
@@ -3202,7 +3345,7 @@ function batchNotice(r, extra) {
   for (const w of r.historyWarnings) lines.push(`${w.display}: history not recorded — ${w.error}`);
   lines.push(...extra);
   notice(lines.length ? 'warn' : 'ok',
-    `Moved ${plural(done, 'file')} to Trash. Restore ${done === 1 ? 'it' : 'them'} from there.`, lines, true);
+    `Moved ${plural(done, noun)} to Trash. Restore ${done === 1 ? 'it' : 'them'} from there.`, lines, true);
 }
 
 function contextScope(s) {

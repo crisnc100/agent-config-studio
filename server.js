@@ -17,6 +17,7 @@ import { probeVersion } from './lib/version-probe.js';
 import { refreshLoginDirs, loginDirs, loginDirsKnown, loginDirsSettled, LOGIN_READ_MS } from './lib/login-path.js';
 import { buildRegistry, scopeChain, onWalkDone, staleLargeWalks, resetWalkCooldown, protectedFiles } from './lib/registry.js';
 import { listSkills, resolveSkills, toPublic, readInSkill, parseFrontmatter, SKILL_LIMITS } from './lib/skills.js';
+import { previewSkillTrash, trashSkills } from './lib/skill-trash.js';
 import { readSkillUsage, attachUsage, USAGE_CAVEAT } from './lib/skill-usage.js';
 import { buildSkillsZip, ZIP_LIMITS } from './lib/zip.js';
 import { contentDisposition, assertSelectionFits } from './lib/download.js';
@@ -1162,6 +1163,14 @@ export function createApp(opts = {}) {
     // filesystem path, and a test asserts exactly that.
     const { root, ...stats } = usage.stats;
     return { skills: attachUsage(rows, usage), usage: { available: true, caveat: USAGE_CAVEAT, stats } };
+  },
+  'POST /api/skills/trash/preview': async (req) => {
+    requireStrict(req);
+    return previewSkillTrash(await objectBody(req, 1024 * 1024));
+  },
+  'POST /api/skills/trash': async (req) => {
+    requireStrict(req);
+    return trashSkills(await objectBody(req, 1024 * 1024));
   },
 
   /**
