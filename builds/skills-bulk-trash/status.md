@@ -1,12 +1,18 @@
 # Skills bulk Trash
 
-Next action is the orchestrator's fix check for review `2026-12-16-19-27-16-f614ad`. Finding f1 (MEDIUM 20/100) is addressed by the shared Trash plan.
+Next action is CI and human merge review. The installed gate closed review `2026-12-16-19-27-16-f614ad` at `0581951`. The shared Trash plan protects linked targets discovered through writable paths, resolving f1 MEDIUM 20/100 (likelihood 5/10 × impact 4/10). The independent fix check and security recheck found no further issues.
 
 One PR covers the Skills action bar, Trash preview, and fixture tests. The branch is `co/skills-bulk-delete`, based on `b6095b4`. Sol medium implemented the change.
 
 Skills resolves each selected row's opaque revision against the current bundle and its copy locations. A linked, read-only, or unavailable discovery protects its real folder and skill folders within it, including those found through writable spellings. A parent stays in place if moving it would carry a protected skill. Confirmation rebuilds the same plan. The batch owns its protections, limits, history, and per-folder results. Skills also checks the directory before the batch hands it to Trash and immediately before the move. Cross-volume moves fail for Skills.
 
-Syntax and whitespace checks, Skills discovery and page tests, all three batch suites, UI wording, all six guard files, and both fixture suites pass. The destructive cases ran against fixtures. The review fix check is pending.
+Syntax and whitespace checks, Skills discovery and page tests, all three batch suites, single-item Trash, shell, folder UI, wording, all six guard files, and both fixture suites passed at close. The destructive cases ran against fixtures.
+
+The review filed three low-risk findings.
+
+- f2 LOW 8/100 (likelihood 2/10 × impact 4/10) A cross-volume move can stop a batch after preview.
+- f3 LOW 6/100 (likelihood 2/10 × impact 3/10) Case or Unicode differences can make a configured folder appear linked.
+- s1 LOW 6/100 (likelihood 2/10 × impact 3/10) A skill disappearing during discovery can expose its absolute path in a local error response.
 
 Sibling paths checked
 
