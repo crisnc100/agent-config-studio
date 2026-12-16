@@ -74,3 +74,14 @@ The targeted fix-round checks all exited 0. Runtime syntax, Packs view syntax an
 | Other fix-check findings | Runtime x3 and x4, workflow x1, and filed LOWs. | Not handled in this exception. Their original dispositions are preserved. |
 
 All exception checks exited 0. Runtime syntax and diff whitespace passed. Judgment passed 40 cases and coverage passed 20. The three focused cases also passed, including the cross-branch linked check, recovery with the requested Grade and a same-scope replacement, and the unrelated-check control.
+
+## Corrective slice fix round
+
+| Check or output | Entry points and consumers | Disposition |
+| --- | --- | --- |
+| Build ancestry and matching Grade | Declaration selection, acceptance close, coverage replay, and replacement scope. Summary, tier and push use the checked branch and include the carried-from revision. | Applied through same-branch logged equivalent revisions and validated linked fix checks. Applicability does not refresh evidence or supply a manifest. Trusted upstream retirement and same-scope replacement requirements still apply. |
+| Grade verdict and carriers | Grade criteria close, declared acceptance, and coverage eligibility before summary, tier and push. | Applied with existing exact-tip close and recheck checks. Deferred FAIL remains visible in the summary. A carrier still needs an eligible close at the checked tree. |
+| Carry refusal diagnostics | Summary and tier use head coverage and its carried fallback. Push uses the same fallback per ref. | Applied so a carried candidate with an unmet declaration reports that obligation. The authorized descendant control now expects missing acceptance, and unrelated coverage still passes. |
+| Nested explicit proof status | Participant and Grade acceptance, plus replay of recorded acceptance. | Applied to balanced leading spans and whitespace in either proof field. Negative observations remain eligible. The filed s2 normalization expansion was not handled. |
+
+The corrective-slice targeted checks all exited 0. Runtime syntax and diff whitespace passed. Judgment passed 45 cases and coverage passed 20. The carried-refusal and deferred-verdict controls check summary, tier and push. An initial focused assertion read the push summary from stdout. The corrected assertion checks the combined fixture output because the gate writes its summary to stderr.

@@ -1,4 +1,4 @@
-Next action — verify the two rule 3 HIGH corrections, then hand back to the PR owner for the final Grade criteria close and tip coverage.
+Next action — the PR owner runs the corrective slice’s single fix check. Stop the corrective round after that check and proceed through the existing close workflow.
 
 Branch co/selective-judgment, base 290631c0b7e1a3d5bddc0507eb6b01a36642cc39. Builder selected. No open PR overlap, gate findings or blockers. Installed gate requires security, has no verifyCmd and uses standard merge policy.
 
@@ -89,3 +89,16 @@ At `cedce702ef236ee759e52de336cd700ad8922a5f`, the runtime slice review `2026-12
 - Runtime x4 MEDIUM 14/100 (likelihood 2/10 × impact 7/10). Deferred. Grade discovery can match an earlier integrated Grade on a reused branch.
 - Runtime x5 protected LOW 7/100 (likelihood 1/10 × impact 7/10). Filed and recorded as deferred. An alternate push ref can lose the declaration.
 - Workflow x1 MEDIUM 14/100 (likelihood 2/10 × impact 7/10). Deferred. A documentation change can leave a previously complete carrier partial, and a separate docs slice cannot restore it.
+
+## Corrective slice at 03403694003ac12f818b22a58d2c1a7f3aac5900
+
+Astra reviewed corrective slice `2026-12-16-00-08-41-ae4e0b` and Mythos ran its security pass. The original runtime and workflow closes at `cedce70` remain complete, with their historical deferrals retained.
+
+- f1 HIGH 24/100 (likelihood 3/10 × impact 8/10). Fix round. Nested leading status formatting and whitespace can hide unverified evidence.
+- f2 MEDIUM 16/100 (likelihood 2/10 × impact 8/10). Fix round. A checked squash can hide a matching Grade and its unresolved FAIL.
+- f3 MEDIUM 16/100 (likelihood 2/10 × impact 8/10). Fix round. A tree-changing descendant can drop acceptance and carrier obligations after a logged equivalent squash.
+- f4 MEDIUM 14/100 (likelihood 2/10 × impact 7/10). Fix round. A corrective declaration cannot select a Grade closed at a squashed tip through its linked recheck.
+- s1 MEDIUM 14/100 (likelihood 2/10 × impact 7/10). Fix round. Ordinary coverage carried from a declared descendant must preserve the declaration's obligations.
+- s2 LOW 7/100 (likelihood 1/10 × impact 7/10). Filed. Broader status normalization remains outside the fix round.
+
+Four independent opinions agreed on logged equivalent ancestry and nested leading marker handling. The requested Gemini model was unverified. The correction preserves exact-tip acceptance and complete carrier requirements.
