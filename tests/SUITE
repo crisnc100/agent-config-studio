@@ -75,6 +75,7 @@ tests/roots-builtins.mjs                              ci:offline
 tests/roots-resolver.mjs                              ci:offline
 tests/roots-live.mjs                                  ci:offline serial             # wall clock: waits a fixed 600 ms for re-aimed file watchers; under load an edit lands before they settle
 tests/skills.mjs                                      ci:offline
+tests/skill-trash.mjs                                 ci:offline
 # verify.sh runs it live; CI sets ACS_SUITE=offline, which skips every check that needs a harness or the network.
 tests/phase1.mjs                                      ci:offline
 # Assist containment, fail-closed: fake CLIs, a real server, temp HOME.
@@ -208,6 +209,7 @@ tests/mcp-route.mjs                                   ci:offline
 tests/mcp-ui.mjs                                      ci:offline
 # The Skills page with skills on it: the usage caveat in its closed fold, a path-only monospace subtitle (stubbed routes).
 tests/skills-page.mjs                                 ci:offline
+tests/skill-trash-ui.mjs                              ci:offline
 # The skill-pack installer (acs packs): temp HOMEs, stub CLIs, a copy of the package for updates, the packed tarball.
 tests/packs-catalog.mjs                               ci:offline
 tests/packs-cursor.mjs                                ci:offline
