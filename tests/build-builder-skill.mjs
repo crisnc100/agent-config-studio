@@ -113,8 +113,52 @@ const picks = (f) => f.calls('model-id').filter(({ args }) => args[0] === '--pic
 const flag = (argv, name) => argv[argv.indexOf(name) + 1];
 const modelIdFixtures = (responses) => ({ MODEL_ID_FIXTURES: JSON.stringify(responses) });
 
+function acceptanceInstructions(skill) {
+  const section = skill.match(/^## Acceptance and dedicated Grade\n([\s\S]+?)(?=^## )/m);
+  assert.ok(section, 'the skill includes its own acceptance instructions');
+  return section[1].trim();
+}
+
+test('Build seats have the same acceptance policy', () => {
+  assert.equal(acceptanceInstructions(source('claude')), acceptanceInstructions(source('codex')));
+});
+
+test('Build requires acceptance on the no-Grade path and keeps independent gates', () => {
+  const instructions = acceptanceInstructions(source('codex'));
+  assert.match(instructions, /consequences of a mistake.*reversed.*what tests can prove.*builder has demonstrated.*record the path and one reason/i);
+  assert.match(instructions, /must judge acceptance on every path.*relevant failure paths/);
+  assert.match(instructions, /expected and observed results, evidence, and PASS or FAIL.*Missing proof is unverified and cannot pass/);
+  assert.match(instructions, /Refresh affected checks and evidence after fixes/);
+  assert.match(instructions, /Task size, review lane, and migration alone are insufficient/);
+  assert.match(instructions, /skip Grade entirely, including model resolution and calls, artifacts, logs, recheck, criteria close, and Grade-only dependencies/);
+  assert.match(instructions, /Applicable code review, security, and the normal close still proceed/);
+});
+
+test('Build requires Grade on any of the five scoped triggers and revisits the decision', () => {
+  const instructions = acceptanceInstructions(source('codex'));
+  assert.match(instructions, /Use a dedicated judge if any of these five conditions applies/);
+  const triggers = [...instructions.matchAll(/^\d+\. (.+)$/gm)].map((match) => match[1]);
+  assert.equal(triggers.length, 5);
+  assert.match(triggers[0], /operator explicitly asks/);
+  assert.match(triggers[1], /credible failure.*irreversibly lose or corrupt.*consequential action/);
+  assert.match(triggers[2], /interruption, retry, or rollback.*rehearsal and reconciliation.*material integrity question/);
+  assert.match(triggers[3], /Executable checks alone cannot establish a critical requirement/);
+  assert.match(triggers[4], /reviewer and PR owner still disagree on a material acceptance verdict after a targeted evidence check/);
+  assert.match(instructions, /judge yes\/no and why at planning.*before the final tip review.*after independent review.*before handback, including after fixes/);
+  assert.match(instructions, /original requirements, relevant decisions, evidence, and precise risk/);
+});
+
 for (const harness of ['codex', 'claude']) {
   const skill = source(harness);
+  test(`${harness}: a late Grade uses existing close rules and waits when a carrier is owed`, () => {
+    assert.match(skill, /trigger surfaces after review or fixes, run the required Grade against the current committed tip/);
+    assert.match(skill, /findings requiring a carrier needs a later regular review that lists them/);
+    assert.match(skill, /remaining permitted review pass.*If none remains, leave acceptance pending.*architect/);
+    assert.match(skill, /A fix check cannot carry those findings/);
+    assert.match(skill, /no findings requiring a carrier, follow the ordinary Grade close rules without creating a phase or rerunning review/);
+    assert.match(skill, /Skip (?:the )?recheck(?: command)? when there were no failed criteria/);
+    assert.match(skill, /at most two review passes.*also uses Grade has at most three passes/);
+  });
   const pick = snippet(skill, 'builder_lineup_state() {');
   const override = snippet(skill, 'BUILDER_RECORD=$(jq -ce --arg effort');
   const restore = snippet(skill, 'BUILDER=$(jq -er');

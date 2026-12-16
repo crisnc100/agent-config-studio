@@ -38,7 +38,7 @@ const installedAll = (view) => {
 
 const ONE_LINERS = {
   'review-gate': 'Reviews your branch for bugs, fixes them once, and logs the result.',
-  build: 'Plans a change with you, has a builder write it, then grades it.',
+  build: 'Plans a change with you, verifies the result, and calls a judge when required.',
   advisor: 'Gets an outside verdict on scope and direction before you commit.',
   'second-opinion': 'Asks other models for their take and shows the replies side by side.',
   pr: 'Writes a pull request anyone can read in a minute.',
