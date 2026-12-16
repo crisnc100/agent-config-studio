@@ -3361,7 +3361,14 @@ function selectBuildGrade(entries, review, head, selectedId) {
   }
   return { grade, applicable }
 }
-const unverifiedBuildStatus = (value) => /^(?:\[\s*unverified\s*\]|\(\s*unverified\s*\)|\*\*unverified\*\*|__unverified__|\*unverified\*|_unverified_|unverified(?:$|[ \t]*[\r\n:—–.,;!?()[\]]|[ \t]+-|-[ \t]))/i.test(value.trim())
+function unverifiedBuildStatus(value) {
+  const text = value.trim()
+  const marker = /^unverified(?:$|\s*[\r\n\u2028\u2029:—–.,;!?()[\]]|\s+-|-\s)/i
+  if (marker.test(text)) return true
+  // Only the first balanced span can declare a status. Formatting elsewhere may be part of the evidence.
+  const wrapped = /^(?:\[([^\]\r\n]*)\]|\(([^)\r\n]*)\)|(\*{1,3}|_{1,3}|`+)([^\r\n]*?)\3(?![*_`]))/.exec(text)
+  return !!wrapped && marker.test((wrapped[1] ?? wrapped[2] ?? wrapped[4]).trim())
+}
 const verifiedBuildRow = (row) => row?.verified === true && [row.observed, row.evidence].every((value) =>
   typeof value === 'string' && value.trim() && !unverifiedBuildStatus(value))
 function buildAcceptance(entries, review, head) {
@@ -5089,8 +5096,11 @@ function buildObligations(entries, eligible, repoId, branch, tip, fresh) {
   const carriers = freshCarrierCloses(eligible, fresh)
   let missingAcceptance
   for (const review of declarations) {
+    const check = entries.find((e) => e.type === 'review' && e.kind === 'fix-check' && e.review === review.id &&
+      e.repoId === repoId && fullObjectId(e.head) && isAncestor(review.head, e.head))
+    const reviewedHeads = check ? [review.head, check.head] : [review.head]
     const ownCloses = evidenceCloses.filter((close) => close.review === review.id && reaches(close.closeHead))
-    if (!reaches(review.head) && !ownCloses.length) continue
+    if (!reviewedHeads.some(reaches) && !ownCloses.length) continue
     const prior = ownCloses.at(-1)?.buildAcceptance
     const gradeId = review.build.gradeId ?? prior?.invocation?.gradeId
     const requested = review.build.decision.triggers['operator-request'] || prior?.decision.triggers['operator-request']
@@ -5099,7 +5109,7 @@ function buildObligations(entries, eligible, repoId, branch, tip, fresh) {
       return (!gradeId || acceptance.invocation?.gradeId === gradeId) &&
         (!requested || acceptance.invocation && acceptance.decision.triggers['operator-request']) &&
         (candidate.id === review.id || position.get(candidate.id) > position.get(review.id) && sameBuildScope(review, candidate) &&
-          (isAncestor(review.head, candidate.head) || treeOf(review.head) === treeOf(candidate.head)))
+          reviewedHeads.some((head) => isAncestor(head, candidate.head) || treeOf(head) === treeOf(candidate.head)))
     }
     if (upstream && isAncestor(review.head, upstream) && evidenceCloses.some((close) => {
       const candidate = declarations[position.get(close.review)]
@@ -5107,7 +5117,7 @@ function buildObligations(entries, eligible, repoId, branch, tip, fresh) {
     })) continue
     if (!eligible.some((candidate) => candidate.review.repoId === repoId && candidate.review.branch === branch &&
       candidate.review.build && satisfies(candidate.review, candidate.close))) missingAcceptance ??= review.id
-    const equivalentHeads = [review.head, ...ownCloses.map((close) => close.closeHead)].filter(fresh)
+    const equivalentHeads = [...reviewedHeads, ...ownCloses.map((close) => close.closeHead)].filter(fresh)
     for (const grade of applicableBuildGrades(entries, review, tip, equivalentHeads)) grades.add(grade)
   }
   for (const grade of grades) {

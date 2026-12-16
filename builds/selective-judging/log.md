@@ -64,3 +64,13 @@ The focused regression at `review.judgment.test.mjs:601` reproduced phase 1 C4 b
 | Filed workflow findings | Earlier PR preflight f2 (LOW 10/100) and lightweight Claude prompt f3 (LOW 9/100). | Not handled in this round. The recorded findings remain filed. |
 
 The targeted fix-round checks all exited 0. Runtime syntax, Packs view syntax and diff whitespace passed. Judgment passed 38 cases, coverage 20, Build judgment 5, Packs Pages 82 and workflow 111. The first retirement fixture needed a fresh ordinary review after the trusted upstream moved the coverage base. The corrected fixture verifies retirement with a fresh manifest and tests the origin-only trust boundary.
+
+## Rule 3 exception checks
+
+| Check or output | Entry points and consumers | Disposition |
+| --- | --- | --- |
+| Linked fix-check revision | Declared obligations in summary, merge tier, push and identical-tree carry. The same revision can establish ancestry or equivalent tree for a later same-scope declaration and matching Grade discovery. | Applied when the review ID, repository and ancestry link the fix-check record to the declaration. A different checkout branch can still contain the legitimate linked fix check. An unrelated check supplies no anchor. Close-time linking and manifest coverage keep their existing rules. |
+| Formatted UNVERIFIED status | Shared proof validator for observed and evidence text, participant closes, Grade-backed closes and replay of recorded acceptance in coverage. | Applied to the leading status within a bounded formatting span and to Unicode whitespace around explicit separators. Negative evidence and formatting within ordinary prose remain valid. |
+| Other fix-check findings | Runtime x3 and x4, workflow x1, and filed LOWs. | Not handled in this exception. Their original dispositions are preserved. |
+
+All exception checks exited 0. Runtime syntax and diff whitespace passed. Judgment passed 40 cases and coverage passed 20. The three focused cases also passed, including the cross-branch linked check, recovery with the requested Grade and a same-scope replacement, and the unrelated-check control.

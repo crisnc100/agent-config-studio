@@ -1,4 +1,4 @@
-Next action — run the fix check for each affected slice, then close at the tip.
+Next action — verify the two rule 3 HIGH corrections, then hand back to the PR owner for the final Grade criteria close and tip coverage.
 
 Branch co/selective-judgment, base 290631c0b7e1a3d5bddc0507eb6b01a36642cc39. Builder selected. No open PR overlap, gate findings or blockers. Installed gate requires security, has no verifyCmd and uses standard merge policy.
 
@@ -78,3 +78,14 @@ Review 2026-12-15-23-41-36-04becb
 
 
 The advisor confirmed independent acceptance checks. A corrected declaration can replace an invalid one only after a successful close on the same approved bar and scope, retaining explicit judge and carrier obligations. The page grid’s exact-match expectation follows the corrected Build description. Keep the old four-section assertion on Handoff. After this round, check the test changes independently, check each affected slice once and close with the approved suite on this Mac.
+
+## Fix checks and rule 3 exception
+
+At `cedce702ef236ee759e52de336cd700ad8922a5f`, the runtime slice review `2026-12-15-23-42-25-0bfb05` and workflow slice review `2026-12-15-23-41-36-04becb` both closed complete with targeted tests. The following dispositions were recorded at those closes.
+
+- Runtime x1 HIGH 24/100 (likelihood 3/10 × impact 8/10). Deferred at the original close because a checked squash could lose the declared obligation. Corrected under rule 3.
+- Runtime x2 HIGH 24/100 (likelihood 3/10 × impact 8/10). Deferred at the original close because formatting could disguise unverified proof. Corrected under rule 3.
+- Runtime x3 MEDIUM 21/100 (likelihood 3/10 × impact 7/10). Deferred. A partial carrier can prevent recovery through a follow-up slice.
+- Runtime x4 MEDIUM 14/100 (likelihood 2/10 × impact 7/10). Deferred. Grade discovery can match an earlier integrated Grade on a reused branch.
+- Runtime x5 protected LOW 7/100 (likelihood 1/10 × impact 7/10). Filed and recorded as deferred. An alternate push ref can lose the declaration.
+- Workflow x1 MEDIUM 14/100 (likelihood 2/10 × impact 7/10). Deferred. A documentation change can leave a previously complete carrier partial, and a separate docs slice cannot restore it.
