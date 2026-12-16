@@ -652,6 +652,12 @@ test('explicit UNVERIFIED status cannot certify participant or Grade evidence', 
       { evidence: 'Unverified. Check never ran' },
       { observed: 'UNVERIFIED, no result' },
       { evidence: 'UNVERIFIED\nNo result' },
+      { observed: '**UNVERIFIED:** check never ran' },
+      { evidence: '__UNVERIFIED:__ check never ran' },
+      { observed: '`UNVERIFIED` check never ran' },
+      { evidence: '`UNVERIFIED:` check never ran' },
+      { observed: 'UNVERIFIED\u00a0— no result' },
+      { evidence: 'UNVERIFIED\u202f- no result' },
     ]) {
       refuseClose(review.id, evidence({ criteria: [{ ...first, ...invalid }, second] }), /requires verified evidence/)
     }
@@ -659,6 +665,8 @@ test('explicit UNVERIFIED status cannot certify participant or Grade evidence', 
       ...first, observed: 'UNVERIFIED inputs were rejected as expected', evidence: 'Negative test logs unverified inputs and confirms rejection',
     }
     assert.equal(closed(review.id, evidence({ criteria: [negativeProof, second] })).buildAcceptance.criteria[0].verified, true)
+    const formattedProof = { ...negativeProof, observed: '**UNVERIFIED inputs were rejected as expected**' }
+    assert.equal(closed(review.id, evidence({ criteria: [formattedProof, second] })).buildAcceptance.criteria[0].verdict, 'PASS')
   }
 })
 
@@ -858,5 +866,69 @@ test('a reused source branch with unrelated history has no obligation from an ab
   commit({ 'retry.js': 'export const retries = 3\n' })
   allowed(script([]))
   closed(records().at(-1).id)
+  coveredGrade()
+})
+
+test('a linked fix check keeps declared obligations through a squash before acceptance', () => {
+  mode('off')
+  const triggers = { 'operator-request': 'Driver requested a Grade' }
+  const build = reviewed({ triggers })
+  const fixedTip = commit({ 'retry.js': 'export const retries = 2\n' })
+  git('checkout', '-qb', 'fix-check-checkout')
+  allowed(script(['--fix-check', build.id]))
+  const check = records().at(-1)
+  assert.equal(check.review, build.id)
+  assert.equal(check.head, fixedTip)
+  assert.notEqual(check.branch, build.branch)
+  git('checkout', '-q', 'feature')
+
+  allowed(script([]))
+  closed(records().at(-1).id)
+  missingAcceptance(build)
+  const grade = graded('PASS', BAR, undefined, [carryFinding('total.js', 'Grade flags total')])
+  allowed(script([], { REVIEW_PATHS: 'total.js' }))
+  const carrier = records().at(-1)
+  assert.deepEqual(carrier.openFindings, [{ record: grade.id, id: 'f1' }])
+  const carried = { f1: { status: 'carried' } }
+  closed(grade.id, undefined, carried)
+  outstandingGrade(grade)
+
+  git('reset', '--soft', 'main')
+  git('commit', '-qm', 'squashed checked fix')
+  assert.notEqual(head(), fixedTip)
+  assert.equal(git('rev-parse', 'HEAD^{tree}'), git('rev-parse', `${fixedTip}^{tree}`))
+  missingAcceptance(build)
+  outstandingGrade(grade)
+
+  closed(grade.id, undefined, carried)
+  const replacement = reviewed({ gradeId: grade.id })
+  closed(replacement.id, evidence())
+  outstandingGrade(grade)
+  closed(carrier.id)
+  missingAcceptance(build)
+
+  const correct = reviewed({ triggers, gradeId: grade.id })
+  missingAcceptance(build)
+  const accepted = closed(correct.id, evidence({ triggers }))
+  assert.deepEqual(accepted.buildAcceptance.invocation, { gradeId: grade.id })
+  assert.deepEqual(accepted.buildAcceptance.decision.triggers, triggers)
+  coveredGrade()
+})
+
+test('an unrelated review’s fix check cannot anchor a declared build after a squash', () => {
+  mode('off')
+  const build = reviewed({ triggers: { 'operator-request': 'Driver requested a Grade' } })
+  allowed(script([]))
+  const ordinary = records().at(-1)
+  const fixedTip = commit({ 'retry.js': 'export const retries = 2\n' })
+  allowed(script(['--fix-check', ordinary.id]))
+  assert.equal(records().at(-1).review, ordinary.id)
+  closed(ordinary.id)
+  missingAcceptance(build)
+
+  git('reset', '--soft', 'main')
+  git('commit', '-qm', 'squashed unrelated check')
+  assert.notEqual(head(), fixedTip)
+  assert.equal(git('rev-parse', 'HEAD^{tree}'), git('rev-parse', `${fixedTip}^{tree}`))
   coveredGrade()
 })
