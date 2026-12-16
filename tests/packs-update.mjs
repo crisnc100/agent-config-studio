@@ -32,6 +32,58 @@ function copyPackage(sb) {
 
 const STATUS = (st, pack, part) => st.data.packs.find((p) => p.id === pack).parts.find((p) => p.id === part);
 
+console.log('\npr and pr-review: existing installs pick up the Markdown reference');
+{
+  const sb = box('pr-guide-update', { clis: ['claude', 'codex', 'agy'] });
+  const pkg = copyPackage(sb);
+  const codexHome = path.join(sb.home, 'custom-codex');
+  const extra = { CODEX_HOME: codexHome };
+  const skills = {
+    claude: path.join(sb.home, '.claude/skills'),
+    codex: path.join(codexHome, 'skills'),
+    agy: path.join(sb.home, '.gemini/config/skills'),
+  };
+  const style = path.join(sb.home, '.agent-config-studio/pr/style.json');
+  fs.mkdirSync(path.dirname(style), { recursive: true });
+  fs.writeFileSync(style, '{"tone":"technical"}\n');
+  const canonical = fs.readFileSync(path.join(ROOT, 'packs/shared/github-communication.md'));
+
+  for (const [id, part, skill] of [['pr', 'pr', 'pr'], ['review-gate', 'code-review', 'pr-review']]) {
+    const manifest = `packs/${id}/pack.json`;
+    const old = JSON.parse(sb.read(path.join(pkg.dest, manifest)));
+    delete old.parts.find((p) => p.id === part).skillReferences;
+    fs.writeFileSync(path.join(pkg.dest, manifest), JSON.stringify(old));
+    const sources = ['claude', 'codex'].map((h) => `packs/${id}/skills/${h}/${skill}/SKILL.md`);
+    for (const source of sources) {
+      const file = path.join(pkg.dest, source);
+      fs.writeFileSync(file, sb.read(file).replace(/^Read \[the GitHub communication guide\].*\n\n/m, ''));
+    }
+    const installed = Object.values(skills).map((root) => path.join(root, skill));
+    const guide = (dir) => path.join(dir, 'github-communication.md');
+    const start = pkg.run(['install', id, '--part', part, '--yes'], extra);
+    ok(`${id}: legacy skill installs without the guide`, start.code === 0 && installed.every((dir) =>
+      fs.existsSync(path.join(dir, 'SKILL.md')) && !fs.existsSync(guide(dir))), start.out);
+    for (const source of [manifest, ...sources]) fs.copyFileSync(path.join(ROOT, source), path.join(pkg.dest, source));
+    const st = pkg.json(['status', '--no-trust-check'], extra);
+    ok(`${id}: the guide is detected as an available update`, st.code === 0 && STATUS(st, id, part).statuses.includes('update available'), st.out);
+    const update = pkg.run(['update', id, '--yes'], extra);
+    ok(`${id}: update installs the guide and the link in all recorded harnesses`, update.code === 0
+      && installed.every((dir) => sb.read(path.join(dir, 'SKILL.md'))?.includes('](./github-communication.md)')
+        && fs.existsSync(guide(dir)) && fs.readFileSync(guide(dir)).equals(canonical)), update.out);
+  }
+  const edited = path.join(skills.claude, 'pr/github-communication.md');
+  fs.writeFileSync(edited, 'My communication guide.\n');
+  const shipped = path.join(pkg.dest, 'packs/shared/github-communication.md');
+  fs.appendFileSync(shipped, '\nA new line in the guide.\n');
+  const update = pkg.json(['update', '--yes'], extra);
+  ok('updating the shared source keeps an edited copy and refreshes other copies',
+    update.code === 0 && update.data?.kept.some((entry) => entry.path === edited)
+    && sb.read(edited) === 'My communication guide.\n'
+    && ['pr', 'pr-review'].every((skill) => sb.read(path.join(skills.codex, skill, 'github-communication.md')) === sb.read(shipped)),
+    update.out);
+  ok('updating both packs preserves the saved PR style', sb.read(style) === '{"tone":"technical"}\n');
+}
+
 console.log('\nC7 update: untouched files are updated, edited ones kept, --replace backs up then replaces');
 {
   const sb = box('c7', { clis: ['claude'] });
