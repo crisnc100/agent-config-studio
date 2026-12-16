@@ -200,14 +200,9 @@ fi
 
 Verdict comes back on **stdout**; ask-model's one status line goes to **stderr**. Capture stdout. A role that does not resolve exits 64 — stop and fix the role in ACS → Models → Roles rather than running something else.
 
-**The gate command** — read-only, headless, never an in-session subagent (which may run on a different model). Write the gate's prompt (below) to its file first:
+**The gate command** — read-only, headless, never an in-session subagent (which may run on a different model). Write the gate's prompt to its file first. Run only the matching command and use Grade only when required.
 ```
 ask-model --role advisor --prompt-file builds/<slug>/bounce-prompt.md     # Bounce
-```
-
-For a required Grade, use the installed schema.
-
-```
 ask-model --role judge --prompt-file builds/<slug>/grade-prompt.md --schema "$HOME/.claude/skills/build/grade.schema.json"        # Grade
 ```
 The Grade on the advisor role's second opinion, when the grader swap picks it:
@@ -289,7 +284,9 @@ For each review, attribute the work to the family that authored it. Log each pha
 REVIEW_AUTHOR="$BUILDER" node "$REVIEW_SCRIPT" --plan "$PLAN_FILE" "$REVIEW_INTENT"
 ```
 
-For a required Grade, save its JSON to `builds/<slug>/grade.json` and log it against the committed HEAD the grader saw. Commit fixes before the one failed-criterion recheck, then log its JSON. Phase records grant no coverage and stay open mid-build. At the tip, close the last Grade's criteria once. When findings require carrying, first record the tip review that lists them as open findings.
+For a required Grade, save its JSON to `builds/<slug>/grade.json` and log it against the committed HEAD the grader saw. Commit fixes before the one failed-criterion recheck, then log its JSON. Phase records grant no coverage and stay open mid-build, including the last phase's review. Close once, at the tip.
+
+For a Grade recorded before the tip review, use the normal order. The last phase's Grade gets a criteria close at the tip, after the tip review is recorded: its findings are `carried` to that review when it lists them as open findings.
 
 If the trigger surfaces after review or fixes, run the required Grade against the current committed tip. A late Grade or recheck with findings requiring a carrier needs a later regular review that lists them. Use a remaining permitted review pass when available. If none remains, leave acceptance pending and take the exact disposition to the architect. Keep the existing pass limits. A fix check cannot carry those findings. When there are no findings requiring a carrier, follow the ordinary Grade close rules without creating a phase or rerunning review solely for Grade.
 
@@ -301,7 +298,7 @@ node "$REVIEW_SCRIPT" --log-grade builds/<slug>/recheck.json --recheck-of <grade
 
 Skip the recheck command when there were no failed criteria. A recheck needs no close of its own. A criterion needs a recheck PASS to be fixed; a remaining FAIL is disputed, or deferred as criterion not met with a reason (rule 4), never waived on request. Use the code-review skill's status-file shape and resolution commands. The one close at the tip (`--close <grade-id> --status builds/<slug>/status.json`) runs the whole test suite, even for a clean Grade: configure verifyCmd, pass --test-cmd, or give --no-tests a reason when there are no tests. Its --summary output goes in the PR body.
 
-**Pass limits.** One code review per phase and one fix check after the one fix round, for at most two review passes. A phase that also uses Grade has at most three passes (Grade, code review, fix check). Recheck failed Grade criteria once. A close accepts a fixed blocking or protected finding only when the fix check was asked about it and read its files. Defer fix-check findings with a reason. Only a HIGH introduced by the fix gets one more look under code-review rule 3. Stop at those limits.
+**Pass limits.** One code review per phase and one fix check after the one fix round, for at most two review passes per phase. A phase that also uses Grade has at most three passes (Grade, code review, fix check). Recheck failed Grade criteria once. A close accepts a fixed blocking or protected finding only when the fix check was asked about it and read its files. Defer fix-check findings with a reason. Only a HIGH introduced by the fix gets one more look under code-review rule 3. Stop at those limits.
 
 **Hand-off to the PR.** Hand the finished tip to `/pr-review` with nothing closed. The orchestrator calls the optional context pass before review. The code review and any security pass required by `security.run` share one record. Follow with the one fix round, a fix check if fixes were committed, and the normal close at the tip. When Grade ran, complete its criteria close at the tip and carry findings as described above. Finish acceptance before push and the PR description.
 
