@@ -31,23 +31,33 @@ const c = (...parts) => H('.claude', 'skills', ...parts);
 const direct = skill(c('synced', 'one', 'same'), 'Selected');
 const identical = skill(H('work', 'app', '.claude', 'skills', 'copy'), 'Selected');
 const readOnly = skill(H('client', 'app', '.claude', 'skills', 'copy'), 'Selected');
+const linkedTarget = skill(c('linked-source', 'same'), 'Selected');
 const sameName = skill(c('same'), 'Distinct bundle');
 const broken = c('broken');
 fs.symlinkSync(c('missing'), broken);
 const directAlias = H('.agents', 'skills', 'selected-link');
 fs.mkdirSync(path.dirname(directAlias), { recursive: true });
-fs.symlinkSync(direct, directAlias);
+fs.symlinkSync(linkedTarget, directAlias);
 const linkedSubtree = H('.agents', 'skills', 'selected-tree');
-fs.symlinkSync(path.dirname(direct), linkedSubtree);
-const linkedRootTarget = skill(H('work', 'shared', 'copy'), 'Root link only');
+const linkedSubtreeCopy = path.join(linkedSubtree, 'same');
+fs.symlinkSync(path.dirname(linkedTarget), linkedSubtree);
+const readTarget = skill(c('read-target'), 'Selected');
+const readAlias = H('client', 'app', '.claude', 'skills', 'read-link');
+fs.symlinkSync(readTarget, readAlias);
+const linkedRootTarget = skill(c('shared', 'copy'), 'Linked root target');
 fs.mkdirSync(H('work', 'app', '.codex'));
-fs.symlinkSync(path.dirname(linkedRootTarget), H('work', 'app', '.codex', 'skills'));
+const linkedRoot = H('work', 'app', '.codex', 'skills');
+fs.symlinkSync(path.dirname(linkedRootTarget), linkedRoot);
 const configuredTarget = skill(path.join(rootTarget, 'app', '.claude', 'skills', 'copy'), 'Configured root link only');
 fs.symlinkSync(rootTarget, configuredLink);
 const parent = skill(c('parent'), 'Parent');
 const child = skill(path.join(parent, 'child'), 'Child');
 fs.mkdirSync(H('.codex'));
 fs.symlinkSync(parent, H('.codex', 'skills'));
+const linkedParent = skill(H('work', 'app', 'linked-parent'), 'Linked parent');
+const directChild = skill(path.join(linkedParent, '.claude', 'skills', 'inner'), 'Direct child');
+const linkedParentAlias = H('.agents', 'skills', 'parent-link');
+fs.symlinkSync(linkedParent, linkedParentAlias);
 const protectedDir = skill(c('protected'), 'Protected fixture');
 put(path.join(protectedDir, 'auth.json'), 'credential fixture');
 const linkedContents = skill(c('linked-contents'), 'Linked contents');
@@ -98,33 +108,71 @@ try {
     assert.equal((await move(selected, '0'.repeat(64), { origin: 'https://other.example' })).status, 403);
     assert.equal((await move(selected, '0'.repeat(64))).status, 409);
   });
-  await check('preview names every real copy once, including skips for a read copy and both ways of following a link', async () => {
+  await check('preview moves independent copies and explains skips for read-only and linked locations and their direct spellings', async () => {
     const { status, body } = await preview(selected);
     assert.equal(status, 200);
     assert.deepEqual(body.moves.map((copy) => copy.display).sort(), [direct, identical].map(label).sort());
     const skipped = new Map(body.skipped.map((copy) => [copy.display, copy.reason]));
-    assert.equal(skipped.size, 3);
+    assert.equal(body.skipped.length, 6);
+    assert.equal(skipped.size, body.skipped.length);
     assert.match(skipped.get(label(readOnly)), /read-only/i);
+    assert.match(skipped.get(label(readAlias)), /read-only/i);
+    assert.match(skipped.get(label(readTarget)), /also reached.*read-link.*read-only/i);
     assert.match(skipped.get(label(directAlias)), /linked/);
-    assert.match(skipped.get(label(path.join(linkedSubtree, 'same'))), /linked/);
+    assert.match(skipped.get(label(linkedSubtreeCopy)), /linked/);
+    assert.match(skipped.get(label(linkedTarget)), /also reached.*linked/i);
     assert.deepEqual(await preview(selected), { status, body });
     assert.equal((await mutate.listTrash()).length, 0);
-    for (const dir of [direct, identical, readOnly, sameName]) assert.ok(fs.existsSync(markdown(dir)));
+    for (const dir of [direct, identical, readOnly, readAlias, readTarget, sameName, linkedTarget, directAlias, linkedSubtreeCopy]) {
+      assert.ok(fs.existsSync(markdown(dir)), dir);
+    }
   });
   await check('linked roots, protected content, internal links, and a parent containing another discovered skill are skipped', async () => {
-    const { status, body } = await preview(select(rows, 'Parent', 'Child', 'Root link only', 'Configured root link only', 'Protected fixture', 'Linked contents'));
+    const selection = select(rows, 'Parent', 'Child', 'Linked root target', 'Configured root link only', 'Protected fixture', 'Linked contents');
+    const { status, body } = await preview(selection);
     assert.equal(status, 200);
     assert.deepEqual(body.moves, []);
     const byName = new Map(body.skipped.map((copy) => [copy.name, copy]));
     assert.match(byName.get('Parent').reason, /contains another skill/i);
     assert.match(byName.get('Child').reason, /linked/);
-    assert.match(byName.get('Root link only').display, /\/app\/\.codex\/skills\/copy$/);
+    const rootSkips = new Map(body.skipped.filter((copy) => copy.name === 'Linked root target').map((copy) => [copy.display, copy.reason]));
+    assert.match(rootSkips.get(label(path.join(linkedRoot, 'copy'))), /linked/);
+    assert.match(rootSkips.get(label(linkedRootTarget)), /also reached.*\/app\/\.codex\/skills\/copy.*linked/i);
     assert.match(byName.get('Configured root link only').display, /linked-work/);
     assert.match(byName.get('Configured root link only').reason, /linked/);
     assert.match(byName.get('Protected fixture').reason, /credential/i);
     assert.match(byName.get('Linked contents').reason, /link/i);
     const parentAlone = await preview(select(rows, 'Parent'));
     assert.equal(parentAlone.body.moves.length, 0);
+    assert.equal((await move(selection, body.receipt)).status, 400);
+    assert.equal((await mutate.listTrash()).length, 0);
+  });
+  await check('an unselected linked parent protects its directly discovered child', async () => {
+    const picks = select(rows, 'Direct child');
+    const { status, body } = await preview(picks);
+    assert.equal(status, 200);
+    assert.deepEqual(body.moves, []);
+    assert.deepEqual(body.skipped.map((copy) => copy.display), [label(directChild)]);
+    assert.match(body.skipped[0].reason, /inside the skill at .*parent-link.*linked/i);
+    assert.equal((await move(picks, body.receipt)).status, 400);
+    assert.ok(fs.existsSync(markdown(directChild)));
+    assert.ok(fs.existsSync(markdown(path.join(linkedParentAlias, '.claude', 'skills', 'inner'))));
+  });
+  await check('a new link to an unselected parent invalidates confirmation even when the selected row revision still matches', async () => {
+    const picks = select(rows, 'Direct child');
+    fs.unlinkSync(linkedParentAlias);
+    let pending;
+    try {
+      pending = await preview(picks);
+      assert.equal(pending.status, 200);
+      assert.deepEqual(pending.body.moves.map((copy) => copy.display), [label(directChild)]);
+    } finally {
+      fs.symlinkSync(linkedParent, linkedParentAlias);
+    }
+    assert.deepEqual(select(await listed(), 'Direct child'), picks);
+    assert.equal((await move(picks, pending.body.receipt)).status, 409);
+    assert.ok(fs.existsSync(markdown(directChild)));
+    assert.equal((await mutate.listTrash()).length, 0);
   });
   await check('a changed alias membership or bundle invalidates the listed revision and pending receipt', async () => {
     const { body } = await preview(selected);
@@ -141,21 +189,25 @@ try {
   });
   await check('confirmation moves only the two eligible copies and preserves history and restore', async () => {
     const { body } = await preview(selected);
-    const before = fs.readFileSync(markdown(direct), 'utf8');
-    const result = await api('/api/skills/trash', { skills: selected, receipt: body.receipt, paths: [sameName] });
+    const moving = [direct, identical];
+    const before = moving.map((dir) => fs.readFileSync(markdown(dir), 'utf8'));
+    const kept = [readOnly, sameName, child, linkedRootTarget, path.join(linkedRoot, 'copy'), configuredTarget, protectedDir,
+      linkedContents, linkedTarget, directAlias, linkedSubtreeCopy, readTarget, readAlias, directChild];
+    const unchanged = kept.map((dir) => fs.readFileSync(markdown(dir), 'utf8'));
+    const result = await api('/api/skills/trash', { skills: selected, receipt: body.receipt, paths: [sameName, linkedTarget, readTarget] });
     assert.equal(result.status, 200);
     assert.deepEqual(result.body.results.map((x) => x.status), ['trashed', 'trashed']);
-    for (const dir of [direct, identical]) assert.equal(fs.existsSync(dir), false);
-    for (const dir of [readOnly, sameName, child, linkedRootTarget, configuredTarget, protectedDir, linkedContents]) {
-      assert.ok(fs.existsSync(markdown(dir)), dir);
-    }
-    for (const link of [directAlias, linkedSubtree, broken]) assert.ok(fs.lstatSync(link).isSymbolicLink());
+    for (const dir of moving) assert.equal(fs.existsSync(dir), false);
+    assert.deepEqual(kept.map((dir) => fs.readFileSync(markdown(dir), 'utf8')), unchanged);
+    for (const link of [directAlias, linkedSubtree, readAlias, linkedRoot, linkedParentAlias, broken]) assert.ok(fs.lstatSync(link).isSymbolicLink());
     assert.equal((await move(selected, body.receipt)).status, 409);
-    const log = await history.logFor(markdown(direct));
-    const baseline = log.find((entry) => /before delete/.test(entry.subject));
-    assert.equal(await history.contentAt(markdown(direct), baseline.sha), before);
+    for (const [i, dir] of moving.entries()) {
+      const log = await history.logFor(markdown(dir));
+      const baseline = log.find((entry) => /before delete/.test(entry.subject));
+      assert.equal(await history.contentAt(markdown(dir), baseline.sha), before[i]);
+    }
     for (const entry of result.body.results) await mutate.restoreTrash({ id: entry.trashId });
-    assert.equal(fs.readFileSync(markdown(direct), 'utf8'), before);
+    assert.deepEqual(moving.map((dir) => fs.readFileSync(markdown(dir), 'utf8')), before);
   });
   await check('an item swapped during the batch is refused before its history or its move', async () => {
     const first = skill(c('race-1'), 'Race first');
