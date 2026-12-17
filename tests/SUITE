@@ -301,6 +301,7 @@ packs/review-gate/tests/review.skills.test.mjs        manual                    
 packs/review-gate/tests/review.slices.test.mjs        ci:packs ci-only
 packs/review-gate/tests/review.test.mjs               ci:packs ci-only
 packs/review-gate/tests/review.tier.test.mjs          ci:packs ci-only
+packs/review-gate/tests/review.usage.test.mjs         ci:packs ci-only
 packs/review-gate/tests/review.watch.test.mjs         ci:packs ci-only
 packs/review-gate/tests/review.worktree.test.mjs      ci:packs ci-only
 
