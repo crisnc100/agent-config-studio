@@ -5,7 +5,7 @@
  * merge.alwaysHuman, crossFamily) into the home review config the review
  * script reads first, with one preview, one signature and one backup per
  * save. Also where those settings show elsewhere: the Merge step in the
- * review gate's steps and the Grade's swap note and its pointer on the Build
+ * review gate's steps and the Grade's grader-pick note and its pointer on the Build
  * page.
  *
  * The lib half runs against temp HOMEs and the review script reads the
@@ -296,8 +296,8 @@ try {
   const step = (pack, id) => card(pack)?.querySelector(`.step[data-step="${id}"]`);
   ok('the Merge step is drawn last, greyed and marked off while merge is off', !!step('review-gate', 'merge') && step('review-gate', 'merge').classList.contains('off')
     && tx(step('review-gate', 'merge').querySelector('.step-off')) === 'off', tx(step('review-gate', 'merge')));
-  ok('the Grade swaps vendors while cross-vendor checks prefer another vendor', /Astra instead when the builder is the same vendor as Fable/.test(tx(step('build', 'grade'))), tx(step('build', 'grade')));
-  ok('the Build page points to the setting', /The Grade's vendor swap follows Cross-vendor checks in the review gate's settings \(now: Prefer another vendor\)\./.test(tx(card('build').querySelector('.pk-cross-note'))), tx(card('build')));
+  ok('the Grade skips the builder\'s vendor while cross-vendor checks prefer another vendor', /the first on a vendor other than the builder.s with usage left/.test(tx(step('build', 'grade'))), tx(step('build', 'grade')));
+  ok('the Build page points to the setting', /The Grade's grader pick follows Cross-vendor checks in the review gate's settings \(now: Prefer another vendor\)\./.test(tx(card('build').querySelector('.pk-cross-note'))), tx(card('build')));
 
   console.log('\nC10: a pick opens the save bar; Preview and save shows the diff in its place; one save');
   {
@@ -351,7 +351,7 @@ try {
   }
   ok('QA 3: after Save no After Save line, no bar and no preview are left', !/After Save:/.test(tx(sec())) && !bar() && !pre(), tx(sec()));
   ok('…the pressed choices, the Merge step, the Grade note and the Build page follow', tx(pressed(mg())) === 'Low-risk PRs' && tx(pressed(cf())) === 'Off'
-    && !step('review-gate', 'merge').classList.contains('off') && /no swap: Cross-vendor checks is off/.test(tx(step('build', 'grade')))
+    && !step('review-gate', 'merge').classList.contains('off') && /in role order: Cross-vendor checks is off/.test(tx(step('build', 'grade')))
     && /\(now: Off\)/.test(tx(card('build').querySelector('.pk-cross-note'))), `${tx(step('build', 'grade'))} | ${tx(card('build').querySelector('.pk-cross-note'))}`);
 
   await pick(mg, 'Off');
@@ -536,7 +536,7 @@ try {
       && JSON.parse(read(t3.primary)).crossFamily === 'off', p3.text(s3().querySelector('.pk-result')));
     p3.navigate('#packs/build');
     const grade = p3.text(p3.$('content').querySelector('[data-pack="build"] .step[data-step="grade"]'));
-    ok('QA 1: with the judge unset, the Grade still says there is no swap', /not set/.test(grade) && /no swap: Cross-vendor checks is off/.test(grade), grade);
+    ok('QA 1: with the judge unset, the Grade still says it follows role order', /not set/.test(grade) && /in role order: Cross-vendor checks is off/.test(grade), grade);
     ok('no page errors', p3.errors.length === 0, p3.errors.join(' | '));
     p3.done();
   }

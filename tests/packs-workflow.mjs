@@ -4,7 +4,7 @@
  * pack's SKILL.md twins; the catalog route passing it through with the home
  * review config's security setting; and each pack's page drawing it as a
  * list of steps (fake DOM, stubbed routes): who does each step, resolved live
- * from the studio's roles; pools, the Grade swap, unset roles; dimmed steps
+ * from the studio's roles; pools, the Grade's judge walk, unset roles; dimmed steps
  * for a part or setting that is off; the variant switch; the one-line strips;
  * the grid's legend; and the
  * Models role rows' "Steps:" line. No browser: tests/ui-words.mjs and the QA
@@ -55,7 +55,7 @@ const rolesIn = (wf) => {
   ok('build: Understand, Shape, Bounce, you approve, Build, Grade, you judge — and a lightweight note',
     JSON.stringify(build.steps.map((s) => [s.id, s.who, s.role || null])) === JSON.stringify([['understand', 'agent', null], ['shape', 'agent', null], ['bounce', 'role', 'advisor'], ['approve', 'you', null], ['build', 'role', 'builder'], ['grade', 'role', 'judge'], ['judge', 'you', null]])
       && /lightweight/i.test(build.note || '') && /then \/code-review\.$/.test(build.note || ''), JSON.stringify(build.steps.map((s) => s.id)));
-  ok('build: the Grade step carries the vendor swap', build.steps.find((s) => s.id === 'grade').swap === 'grade');
+  ok('build: the Grade step carries the grader-pick note', build.steps.find((s) => s.id === 'grade').swap === 'grade');
   const pr = catalog.find((p) => p.id === 'pr').workflow;
   ok('pr: facts script, your agent writes, --check, gh — and "no extra model is called"', pr.steps.map((s) => s.who).join() === 'script,agent,script,script'
     && /no extra model is called/i.test(pr.note || ''));
@@ -211,8 +211,9 @@ try {
   ok('…each model name in its own unbreakable span, so a line never breaks mid-name', step('review-gate', 'review').querySelectorAll('.w-m').map(t).join('|') === 'Opus|Sol',
     step('review-gate', 'review').querySelectorAll('.w-m').map(t).join('|'));
   ok('a single-model role shows the model: "advisor Fable"', /advisor/.test(who('build', 'bounce')) && /Fable/.test(who('build', 'bounce')) && !/high/.test(who('build', 'bounce')), who('build', 'bounce'));
-  ok('the Grade step computes the swap from the ids: "Astra instead when the builder is the same vendor as Fable"',
-    /judge/.test(who('build', 'grade')) && /Fable/.test(who('build', 'grade')) && /Astra instead when the builder is the same vendor as Fable/.test(who('build', 'grade')), who('build', 'grade'));
+  ok('the Grade step names the judge walk: "the first on a vendor other than the builder\'s with usage left"',
+    /judge/.test(who('build', 'grade')) && /Fable/.test(who('build', 'grade')) && /the first on a vendor other than the builder.s with usage left; the builder.s vendor when no other has any/.test(who('build', 'grade'))
+    && !/instead when the builder/.test(who('build', 'grade')), who('build', 'grade'));
   // An unset role: the chip says "not set" quietly; one line per page links to the first unset role's row (design 3, f2).
   const quiet = step('review-gate', 'security')?.querySelector('.w-unset');
   ok('an unset role\'s chip says "not set", quietly, with no link of its own', t(quiet) === 'not set' && quiet.localName !== 'a', who('review-gate', 'security'));
@@ -225,7 +226,7 @@ try {
   ok('the handoff strip carries its who-chip, "your session agent", coloured like the diagrams', t(card('handoff').querySelector('.pk-strip .w.agent')) === 'your session agent'
     && t(card('worktree').querySelector('.pk-strip .w.you')) === 'you');
   ok('…and its page head shows the Ready state', !!card('handoff').querySelector('.pk-page-meta .pk-ready'));
-  ok('the Grade swap: always shown', /Astra instead when the builder is the same vendor as Fable/.test(who('build', 'grade')), who('build', 'grade'));
+  ok('the Grade walk: always shown', /the first on a vendor other than the builder.s with usage left/.test(who('build', 'grade')), who('build', 'grade'));
   ok('Dispute, with two reviewers in the pool: "another model from the pool than the one that found it"', /another model from the pool than the one that found it/.test(who('review-gate', 'dispute')), who('review-gate', 'dispute'));
   ok('second-opinion "Its take": Fable and Astra, plus the reviewer pool (f1)', /Fable and Astra/.test(who('second-opinion', 'ask'))
     && /reviewer/.test(who('second-opinion', 'ask')) && /Opus or Sol/.test(who('second-opinion', 'ask')), who('second-opinion', 'ask'));
@@ -333,7 +334,7 @@ try {
   ok('…with no page errors', dl.errors.length === 0, dl.errors.join(' | '));
   dl.done();
 
-  console.log('\nA: the Grade swap when the advisor has no second opinion; Dispute with one reviewer');
+  console.log('\nA: the Grade walk does not depend on the advisor\'s second opinion; Dispute with one reviewer');
   state.roles = rolesView({ advisor: { alt: '', altId: '', altMember: null }, reviewer: { use: ['opus'], ids: [ID.opus], members: [member('opus', 'xhigh')] } });
   const np = await bootPage({ routes, hash: '#packs/build' });
   for (let i = 0; i < 100 && !np.$('content').querySelector('.pk-page .flow'); i++) await sleep(30);
@@ -342,7 +343,8 @@ try {
     if (np.eval('PK.page') !== pack) np.navigate(`#packs/${pack}`);
     return np.text(np.$('content').querySelector(`[data-pack="${pack}"] .step[data-step="${id}"] .who`) || { textContent: '' });
   };
-  ok('no second opinion: "the advisor\'s second opinion instead (not set)"', /the advisor.s second opinion instead \(not set\)/.test(nwho('build', 'grade')), nwho('build', 'grade'));
+  ok('no advisor second opinion: the Grade still names the judge walk, and never the advisor', /the first on a vendor other than the builder.s with usage left/.test(nwho('build', 'grade'))
+    && !/advisor/.test(nwho('build', 'grade')), nwho('build', 'grade'));
   ok('one reviewer: Dispute says "a different model than the reviewer"', /a different model than the reviewer/.test(nwho('review-gate', 'dispute')) && !/from the pool/.test(nwho('review-gate', 'dispute')), nwho('review-gate', 'dispute'));
   ok('…with no page errors', np.errors.length === 0, np.errors.join(' | '));
   np.done();
