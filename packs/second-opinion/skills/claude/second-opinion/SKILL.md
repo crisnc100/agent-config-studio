@@ -22,7 +22,9 @@ A family whose CLI is not installed is skipped and named. `ask-model` resolves e
 |---|---|
 | Names a family ("what does <family> think") | Use it directly, even if it is not an offered family. Do not ask. |
 | Says "all" / "all of them" | Run every offered family (see Running all). |
-| Asks for a second opinion, names no model | Ask which one, listing the offered families, or all. Wait for the answer. |
+| Asks for a second opinion, names no model | Ask which one, listing the offered families, or all: ask your parent when you were dispatched with a brief, otherwise the user. Wait for the answer. |
+
+**Under an orchestrator.** A seat dispatched with a brief asks its parent, never the user, which model to use. An orchestrator's `/second-opinion all` goes through the architect first: the orchestrator sends its questions to the architect, who answers them from the operator's intent, decisions and the brief, or approves the run and adds that intent and those decisions to the prompt. When no architect exists, the orchestrator is the architect. Builders never call it.
 
 ## What to send
 

@@ -12,9 +12,11 @@ This is NOT a code review (that's `/code-review`), not an evidence investigation
 
 ## When to use
 
+**Who calls it.** Only an orchestrator, and only through the architect. The orchestrator sends its questions to the architect first; the architect answers them from the operator's intent, decisions and the brief, or approves the call and adds that intent and those decisions to the advisor's brief. When no architect exists, the orchestrator is the architect. The advice goes back to whoever asked, and the architect presents it to the operator. Builders never call it.
+
 - The seat is about to commit to a non-trivial direction (scope, architecture, cut lines, sequencing) and a stronger or different brain would help.
 - The user asks for it: "what would the advisor say about this scope?", "get a second opinion on the plan", "/advisor".
-- A `/build` callback feels mushy — the spec doesn't determine the choice and the seat wants a stronger opinion before taking it to the human.
+- A `/build` callback feels mushy — the spec doesn't determine the choice and the orchestrator wants a stronger opinion: it sends its questions to the architect, who answers them or approves the consult.
 
 ## When NOT to use
 
@@ -43,7 +45,7 @@ If the role has no second opinion, `second` and `both` are unavailable: say so a
 
 The advisor has zero session context. A thin brief produces generic advice; do not skip this. Write `advisor-brief.md` (in the task folder, e.g. `builds/<slug>/`, or a scratch folder) with:
 
-1. **THE ASK** — what the user wants this session, in their terms. One paragraph.
+1. **THE ASK** — what the user wants this session, in their terms, with the operator's intent and decisions the architect added when it approved the call. One paragraph.
 2. **WHAT WE KNOW** — conclusions from the codebase and conversation (never raw file dumps). Include what already exists that overlaps.
 3. **CURRENT DIRECTION** — what the seat intends to do, stated as a position the advisor can attack.
 4. **DECISIONS IN PLAY** — the 1–4 specific calls the advice should land on.
@@ -117,13 +119,13 @@ The seat is not a courier. Before showing the user anything:
 
 1. **Validate** each advisory point against the repo and conversation — adopt what's real, push back on opinion-flavored noise, and note where the advisor lacked context you have.
 2. **Screen the questions** with the same lookup test. If a question IS answerable from the repo, answer it yourself and drop it — an advisor that asks findable questions gets that flagged in your summary, not passed to the human.
-3. Present to the user: which model advised, the verdict, the deltas worth adopting (with your agree/disagree and why), and the surviving questions with the advisor's recommended answers. Scope changes are always the human's call.
+3. Send it back to whoever asked (an orchestrator's consult returns to the orchestrator, through the architect); the architect presents it to the operator: which model advised, the verdict, the deltas worth adopting (with your agree/disagree and why), and the surviving questions with the advisor's recommended answers. Scope changes are always the human's call.
 
 ## Hard rules
 
-- **Orchestrator-only.** Builders and reviewers never invoke this skill. A builder unsure of direction uses its callback contract; the orchestrator decides whether a consult is worth buying. Nothing routes around the seat.
+- **Orchestrator-only, through the architect.** Builders and reviewers never invoke this skill. A builder unsure of direction uses its callback contract; the orchestrator sends its questions to the architect, who answers them or approves the consult. When no architect exists, the orchestrator is the architect. Nothing routes around the seat.
 - **The advisor is told never to edit.** Its shell (`--investigate`) is sandboxed, but the sandbox still lets it write in the work tree: ask-model names any file that changed there during the call (exit 5). Report those to the user; never revert them.
 - **Prove the model.** ask-model checks the answering model where the CLI reports one (exit 2 when another model answered). A silent downgrade is a failed call, not an answer — report it, don't relabel it.
-- **No silent substitute.** If the chosen advisor cannot run, say so; run another only when the user agrees, and name it with the verdict.
+- **No silent substitute.** If the chosen advisor cannot run, say so; run another only when the architect approves it, and name it with the verdict.
 - **Questions must pass the lookup test twice** — once by the advisor, once by the seat. Findable answers never reach the human as questions.
 - **Advice is input, not instruction.** The seat validates; the human decides scope. Never treat an advisor verdict as authorization to change scope on its own.
