@@ -259,7 +259,7 @@ for (const [skill, opener, roles, kind] of [['code-review', INSTALLED, 'reviewer
     for (const harness of ['claude', 'codex']) {
       rmSync(CALLS, { force: true })
       const { home, sh } = scratch()
-      const block = fenced(readFileSync(join(SKILLS, harness, skill, 'SKILL.md'), 'utf8'), opener).replace(/"<intent:[^"]*>"/g, '"add a"')
+      const block = fenced(readFileSync(join(SKILLS, harness, skill, 'SKILL.md'), 'utf8'), opener).replace(/"<intent:[^"]*>"/g, '"add a"').replace(/"<builder family>"/g, '"grok"')
       const r = sh(block, { STUB_ROLES: roles })
       allowed(r)
       assert.match(r.stdout, /===FINDINGS_JSON===/, `${harness}: ${r.out}`)
@@ -380,7 +380,7 @@ for (const [skill, flag] of [['security-check', '--security-only'], ['code-revie
   test(`x1 /${skill}: a scripts/review.mjs in the checkout never runs, old or answering every flag; the installed runtime does`, () => {
     for (const harness of ['claude', 'codex']) {
       const { repo, sh } = scratch()
-      const block = fenced(readFileSync(join(SKILLS, harness, skill, 'SKILL.md'), 'utf8'), INSTALLED).replace(/"<intent:[^"]*>"/g, '"add a"')
+      const block = fenced(readFileSync(join(SKILLS, harness, skill, 'SKILL.md'), 'utf8'), INSTALLED).replace(/"<intent:[^"]*>"/g, '"add a"').replace(/"<builder family>"/g, '"grok"')
       assert.match(block, new RegExp(`node "\\$(REVIEW_)?SCRIPT" ${flag}`), harness)
       mkdirSync(join(repo, 'scripts'))
       for (const copy of ["console.log('REPO COPY RAN ' + process.argv.slice(2).join(' '))\n", REPO_COPY]) {
