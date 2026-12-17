@@ -273,11 +273,18 @@ describe the skill, answer the interview one question at a time, pick where it
 goes, then review the drafted `SKILL.md` and create it. Nothing is written
 until you press **Create**, and it writes exactly what Review shows.
 
+**Move selected skills to Trash.** On Tools → Skills, select individual rows
+or use **Select all** to select available skills across groups. **Move to
+Trash…** shows the folder locations that will move and explains which copies
+will stay, including read-only and linked locations. Review the list before
+confirming.
+
 **Deleting is never destructive.** A delete records the current contents in
 history, moves the item to `~/.agent-config-studio/trash/`, then commits the
 removal. Two independent ways back: **Trash** restores in one click, or
-`git show <sha>:<path>` in the history repo. Deleting a multi-file skill asks
-whether you mean the whole skill or just the open file.
+`git show <sha>:<path>` in the history repo. From the editor, moving a
+multi-file skill to Trash asks whether you mean the whole skill or just the
+open file.
 
 Two things are refused: plugin-cache skills (the plugin manager owns them and
 would restore them on its next update), and anything outside the places listed
