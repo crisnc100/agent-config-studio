@@ -137,6 +137,10 @@ const gradeScript = (body, builder, cross = 'prefer', orchestrator = 'haiku') =>
 const ASKED = join(ROOT, 'asked')
 const recordAsks = (failFirst = 0) =>
   `ask-model() { n=$(( \${n:-0} + 1 )); printf '%s\\0' "$@" > ${J(ASKED)}.$n; [ "$n" = 1 ] && [ ${failFirst} != 0 ] && return ${failFirst}; command ask-model "$@"; }\n`
+// Records each ask like recordAsks, but never runs the real ask-model: call n returns codes[n - 1], so a success is a
+// stand-in exit 0 rather than a stub CLI's answer, which the Grade's --schema check would refuse.
+const scriptAsks = (...codes) =>
+  `ask-model() { n=$(( \${n:-0} + 1 )); printf '%s\\0' "$@" > ${J(ASKED)}.$n; case $n in ${codes.map((code, i) => `${i + 1}) return ${code} ;;`).join(' ')} esac; return 99; }\n`
 const asks = () => readdirSync(ROOT).filter((f) => f.startsWith('asked.')).sort().map((f) => readFileSync(join(ROOT, f), 'utf8').split('\0').slice(0, -1))
 const clearAsks = () => { for (const f of readdirSync(ROOT)) if (f.startsWith('asked.')) rmSync(join(ROOT, f)) }
 const flagValue = (argv, flag) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : null)
@@ -390,6 +394,34 @@ for (const harness of ['claude', 'codex']) {
         const again = onlyCall(calls, 'codex', `${shell} ${failure}: the replacement`)
         assert.equal(modelIn('codex', again), models.sol)
         assertPromptSent('codex', again, contractFor('sol'), `${shell} ${failure}: the replacement's prompt names it`)
+      }
+    }
+  })
+}
+
+// ── build: the Grade block's exit status is the last ask's, so a caller in a later shell call can branch on it ──
+for (const harness of ['claude', 'codex']) {
+  test(`build (${harness}): the Grade block exits with the last ask's code, the replacement's when the first fails with 3 or 4`, () => {
+    const body = skill(`build/skills/${harness}/build/SKILL.md`)
+    const setup = harness === 'codex' ? `${fill(block(body, /^GATE=bounce/m).replace(/^GATE=bounce/m, 'GATE=grade'))}\n` : ''
+    roles({ roles: { judge: { use: ['fable', 'sol'] } } })
+    freshUsage()
+    put(join(WORK, 'builds/s/grade-prompt.md'), `THE GRADE PROMPT\n${CONTRACT}`)
+    // [label, each ask's code in call order, the block's exit status, the families asked]
+    const cases = [
+      ['the first ask answers', [0], 0, ['fable']],
+      ['the first fails with 4, the replacement answers', [4, 0], 0, ['fable', 'sol']],
+      ['the first fails with 3, the replacement fails with 4', [3, 4], 4, ['fable', 'sol']],
+      ['both asks fail with 4', [4, 4], 4, ['fable', 'sol']],
+      ['the first fails with 2: no replacement', [2], 2, ['fable']],
+    ]
+    for (const shell of SHELLS) {
+      for (const [label, codes, status, families] of cases) {
+        clearAsks()
+        const r = runSnippet(shell, `${setup}${scriptAsks(...codes)}${gradeScript(body, 'sol')}`)
+        assert.equal(r.error, undefined, String(r.error))
+        assert.equal(r.status, status, `${shell} ${label}:\n${r.stderr}`)
+        assert.deepEqual(asks().map((a) => flagValue(a, '--family')), families, `${shell} ${label}: the asks made`)
       }
     }
   })

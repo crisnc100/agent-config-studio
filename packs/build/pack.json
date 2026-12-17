@@ -5,7 +5,7 @@
   "summary": "Plans a change with you, verifies the result against your criteria, and calls a judge when required.",
   "explain": {
     "what": "You state the outcome and approve how it will be checked (the bar). The owner verifies acceptance for direct edits, lightweight builds, and full builds. A model from your judge role grades the work when a dedicated Grade is required.",
-    "does": "For a full build, /build writes context.md and plan.md, asks your advisor to challenge the plan in a Bounce, and has your builder work phase by phase. For a small build, it uses one builder call and a code review. The owner brings you the evidence to judge and records any required Grade with the review gate. Bounce and Grade use ask-model in read-only mode. It verifies which model answered when the CLI reports it. Install ask-model and model-id with acs install-model-id before installing the pack.",
+    "does": "For a full build, /build writes context.md and plan.md, asks your advisor to challenge a plan of more than one PR in a Bounce, and has your builder work phase by phase. For a small build, it uses one builder call and a code review. The owner brings you the evidence to judge and records any required Grade with the review gate. Bounce and Grade use ask-model in read-only mode. It verifies which model answered when the CLI reports it. Install ask-model and model-id with acs install-model-id before installing the pack.",
     "changes": [
       "~/.claude/skills/build/, ~/.codex/skills/build/ and ~/.gemini/config/skills/build/ (the skill, for the CLIs you have)",
       "~/.agent-config-studio/roles.json, only for the reviewer, advisor and judge roles you choose at install if not set yet (no model is set for you; kept after uninstall)"
@@ -31,7 +31,7 @@
       {
         "id": "bounce",
         "label": "Bounce",
-        "what": "Attacks the plan before any code is written.",
+        "what": "Attacks a plan of more than one PR before any code is written.",
         "who": "role",
         "role": "advisor"
       },

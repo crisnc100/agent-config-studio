@@ -148,6 +148,14 @@ test('Build requires Grade on any of the five scoped triggers and revisits the d
   assert.match(instructions, /original requirements, relevant decisions, evidence, and precise risk/);
 });
 
+test('Build seats route advisor questions through the architect and run the Bounce only for multi-PR plans', () => {
+  for (const harness of ['claude', 'codex']) {
+    const skill = source(harness);
+    assert.match(skill, /orchestrator sends its questions to the architect/, harness);
+    assert.match(skill, /Bounce runs only for a plan of more than one PR, or when the architect asks for it/, harness);
+  }
+});
+
 for (const harness of ['codex', 'claude']) {
   const skill = source(harness);
   test(`${harness}: a late Grade uses existing close rules and waits when a carrier is owed`, () => {
