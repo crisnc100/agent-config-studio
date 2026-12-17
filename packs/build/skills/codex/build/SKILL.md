@@ -14,7 +14,7 @@ The Grade and the close use the review gate's installed runtime (the review-gate
 | Path | When it fits | How it runs |
 |---|---|---|
 | Routine direct | Bounded, reversible, mechanical work with clear checks | Follow the working agreement's inline rule. Record acceptance inline. |
-| Lightweight | A small, single outcome a builder can deliver in one call | Use the existing brief or state the outcome and bar inline for approval. Give the builder the objective, read-first context, constraints, checks, and stop condition. Verify the committed diff and run `/code-review`. |
+| Lightweight | A small, single outcome a builder can deliver in one call | Use the existing brief or state the outcome and bar inline for approval. Brief the builder with the builder brief contract below. Verify the committed diff and run `/code-review`. |
 | Full | Work that needs planning, coordination, or checkpoints | Use the four phases below with the existing plan and approvals. |
 
 A pure question uses the question or investigation workflow. If the scope or evidence outgrows a lightweight brief, write the plan and use the full loop.
@@ -60,7 +60,7 @@ First read the task's plan and latest handoff. If either has a builder record, l
 
 For a new task, an operator-named member of the configured builder lineup wins (`/build <family> [effort]` or plain English). An explicit name follows the direct-family pause behavior. Otherwise use the configured picker once. At Frame, set `NEW_VISUAL_DESIGN=true` only if the task needs genuinely new frontend visual direction. Frontend logic, implementation of a settled design, backend and database work use the regular strategy. When the task-fit strategy is configured, set `TASK_SUMMARY` to the absolute path of a short regular file with the objective and constraints, using the existing build materials.
 
-The commands use Bash or zsh and jq. If jq is unavailable, run the same resolver commands and read their JSON directly. Set `NAMED_BUILDER` and `NAMED_EFFORT` only from the operator's explicit request. Initialize `EXCLUDED=()` for a new task or fill it with the recorded family exclusions for a replacement. Leave `BUILDER_RECORD` empty only when choosing a new owner. Run the selection and record checks in the same shell.
+The commands use Bash or zsh and jq. If jq is unavailable, run the same resolver commands and read their JSON directly. Set `NAMED_BUILDER` and `NAMED_EFFORT` only from the operator's explicit request. Initialize `EXCLUDED=()` for a new task or fill it with the recorded family exclusions for a replacement. When the builder role's note in ACS says a family never builds under its own orchestration and that family is orchestrating this build, add it to `EXCLUDED` before the pick; the loop below passes every entry as `--exclude`. Leave `BUILDER_RECORD` empty only when choosing a new owner. Run the selection and record checks in the same shell.
 
 ```bash
 builder_lineup_state() {
@@ -150,14 +150,46 @@ Log a confirmed pause, quota limit or startup failure before replacing a builder
 
 When output misses the bar, check the brief first. Fix any gap and re-issue it to the same family. If the brief was adequate, automatically redo the work with another eligible builder-role family. Carry forward the handoff and record the reason for the switch. Honor an explicit operator constraint to use only the named family. If the second builder also misses the criterion, surface the scope issue to the operator.
 
+## The builder brief
+
+Every brief a builder gets has the same contract, on every path and every route: a lightweight call, each phase, a fix round and a resume handoff alike. The builder has no other context, so the brief is self-contained and has these six parts.
+
+- **DONE MEANS:** the observable outputs on every relevant path, early returns included, never only a purpose. Name exactly what the check measures, and the source of truth for any exception. Never call a sibling path "handled" unless it needs no change; say what must be true on it. In a fix round, the finding's text and the goal it implies. A phase's steps go here with their pass/fail checks. Any approach the orchestrator has in mind is labeled a suggestion, and the builder says so before building if it sees a problem with it.
+- **READ FIRST:** what the orchestrator already knows that changes how the work behaves or is checked: overrides and config, earlier review findings on the same code, and the test command the repo's gate really runs. One line each, with its source; no new search for this. Reading a file grants no permission to edit it.
+- **OWNS:** the files or folders the builder may edit, tests included, and any consumers of a changed output it may also fix. Any other edit the work needs is reported, not made.
+- **MUST NOT TOUCH:** protected behavior and files, with protected tests named by file and line. Never weaken a test to pass. No scope creep, and no new dependencies unless the plan names them.
+- **CHECKS:** the exact commands for the affected behavior, including the repo's gate test command; never the close. Run them in the foreground with a timeout long enough to finish, and never end a turn waiting on a background job: its completion notice goes to the orchestrator, not to the builder. Run test files through the repo's runner in parallel when it supports that (a `--jobs` flag or equivalent), not one file at a time. Report each command, its exit status and its result lines (counts and failures, plus the diagnostic on a failure).
+- **STOP:** before editing, compare the outcomes with the existing tests; if they conflict, stop even if a workaround exists, and name the outcome, the test and the rule you recommend. Also stop for an edit outside OWNS, and for new decision logic (a new guard, matcher or rule, not a correction to existing logic): the builder proposes it and the orchestrator decides, preferring the simpler fix; a question of intent or scope goes to the architect. Putting an existing check on a sibling path of an owned file is not new decision logic.
+
+**Callback contract.** The builder comes back only when:
+- the brief or plan does not determine a choice it must make;
+- it needs to deviate from the brief or plan;
+- a check has failed twice on the same step;
+- it hits a scope or architecture decision;
+- the work or phase is complete (the normal checkpoint).
+
+Every callback carries a **recommended answer** so the orchestrator can reply in one line. Anything derivable from the brief, the plan or the repo: the builder resolves it and keeps moving.
+
+**What every builder does.** It records deliberate choices in `log.md`, and commits at every phase end, including the build folder before each review. It never pushes, opens a PR, merges, or runs reviews, grades or other models; the orchestrator runs those.
+
+**The sibling check**, word for word, at the end of every brief:
+
+> Before your last commit, list each check, guard, rule or output you added or changed. For each, name every other path that reaches the same data or state (other entry points, early returns, feature switches, other callers, the same pattern elsewhere) and the code that consumes it. Mark each: applied; not needed, with the reason; or not handled. Fix what is inside this brief's scope and report the rest. Do this once and put the list in your report.
+
+Each "not handled" becomes a fix brief or a line in the report.
+
 ## Dispatch the recorded builder
 
-Give each worker the objective, read-first files, constraints, validation and stop condition. The worker runs the checks and commits the phase. The orchestrator handles reviews, model calls, pushes and PRs. The worker never merges. Point `BRIEF_FILE` at that complete phase brief. A new phase uses a fresh worker with the plan and handoff. For a callback or an unfinished phase, use its saved worker session when the route supports resume. Otherwise hand off the checkpoint using the same family and effort. Fixes use the active task owner and the same dispatch rules.
+This is the one place a builder is launched. Give each worker its builder brief (the contract above) and point `BRIEF_FILE` at that complete brief. The worker runs its checks and commits the phase. On every route below, the builder never pushes, opens a PR, merges, or runs reviews, grades or other models; the orchestrator handles those. A new phase uses a fresh worker with the plan and handoff. For a callback or an unfinished phase, use its saved worker session when the route supports resume. Otherwise hand off the checkpoint using the same family and effort. Fixes use the active task owner and the same dispatch rules. Take the first route that can run the recorded family:
 
-- For a `gpt-…` model, use a native Codex subagent on the recorded model and effort. Select those explicitly in the native agent controls and give the worker the self-contained brief. Use fresh context if required to set model and effort. If the native controls cannot honor the recorded settings, surface that blocker.
-- For a `claude-…` model, use the cross-vendor CLI from the worktree. Leave `CLAUDE_SESSION_ID` unset for a fresh worker. On a callback or resume, use the `session_id` identified in that worker's JSON result.
+1. **An app delegate shown in the thread.** When the app running this session offers a delegate it shows in the thread (any vendor, in its own worktree), launch the recorded family there with the recorded model ID and effort. The operator can watch and answer it there.
+2. **A native subagent** when the recorded model is this harness's own vendor: for a `gpt-…` model, use a native Codex subagent on the recorded model and effort. Select those explicitly in the native agent controls and give the worker the self-contained brief. Use fresh context if required to set model and effort. If the native controls cannot honor the recorded settings, surface that blocker.
+3. **Another vendor's builder route.** For a `claude-…` model, use the cross-vendor CLI from the worktree (below). Leave `CLAUDE_SESSION_ID` unset for a fresh worker. On a callback or resume, use the `session_id` identified in that worker's JSON result. For a `gemini-…` model, use `ask-model --family "$BUILDER" --build` (Antigravity builder, below), which also needs one `--allow-command` per test and commit command.
+4. **A headless background shell** only for a family none of those routes can run, with the same brief, build log and rules.
 
-**Native subagent build log.** A native subagent does not run through `ask-model --build`, so capture `HEAD_BEFORE=$(git rev-parse HEAD)` before launching the phase and run the record command after the native subagent's phase ends, setting `OUTCOME` to `completed`, `failed`, or `interrupted` (runs no model; appends `route: "native-subagent"` to `build-log.jsonl` beside the review log):
+**`ACS_BUILDER`.** `ask-model --build` runs the builder with `ACS_BUILDER` set, under which review.mjs (all but `--gate`) and ask-model refuse to start. The app-delegate, native-subagent and Claude CLI routes cannot set it: on those routes the rule that builders never run reviews, grades or other models is enforced by the brief alone.
+
+**Build log on every route.** Every started `ask-model --build` appends its own line to `build-log.jsonl`. Every other route (app delegate, native subagent, the Claude CLI, background shell) records the phase with the command below: capture `HEAD_BEFORE=$(git rev-parse HEAD)` before launching the phase and run it after the phase ends, setting `OUTCOME` to `completed`, `failed`, or `interrupted`. It runs no model and appends `route: "native-subagent"` to `build-log.jsonl` beside the review log; the route label reads `native-subagent` for the other routes too.
 
 ```bash
 BUILD_CWD=$(git rev-parse --show-toplevel) || exit 2
