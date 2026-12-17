@@ -1158,7 +1158,7 @@ shows one line for the option picked:
   the author's vendor at once, saying so, when no other vendor is usable; it
   needs `REVIEW_AUTHOR` (the builder's family) and stops without it. When the
   Build pack calls a dedicated judge, its Grade walks the `judge` role the
-  same way. The security pass is exempt: its role order, members out of
+  same way, never picking the family that orchestrated the build. The security pass is exempt: its role order, members out of
   usage last.
 - **Watch reviews** (`watch`): Sidebar (the default), Sidebar and pane
   (`pane`), or Off. See [Watching reviews](#watching-reviews).
