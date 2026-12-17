@@ -4,12 +4,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { loadRegistry } from '../lib/models.js';
-import { parseProposal } from '../lib/describe.js';
-import { setRole, hashOf } from '../lib/roles-panel.js';
-import { checkRoles, guideText, loadRoles, pickBuilder, pickRole } from '../lib/roles.js';
-import { shapeUsage } from '../lib/usage/claude.js';
 import { tempDir } from './fixtures/cleanup.mjs';
+
+// lib/paths.js reads HOME once, at load, and setRole records history under it whatever `home` it is given: point HOME
+// at a temp dir before any lib module loads, or a save versions roles.json in the caller's real history repo.
+process.env.HOME = fs.realpathSync(tempDir('acs-role-pick-home-'));
+const { loadRegistry } = await import('../lib/models.js');
+const { parseProposal } = await import('../lib/describe.js');
+const { setRole, hashOf } = await import('../lib/roles-panel.js');
+const { checkRoles, guideText, loadRoles, pickBuilder, pickRole } = await import('../lib/roles.js');
+const { shapeUsage } = await import('../lib/usage/claude.js');
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const BIN = path.join(ROOT, 'bin', 'model-id.mjs');
