@@ -52,7 +52,7 @@ Families come from the ACS roles (`model-id --role <role>`); the CLI follows the
 | **Grade** (when required, verify vs bar) | a `judge` role family, read-only, picked by `model-id --pick judge` | gate commands below |
 | Judge | the driver | yes/no against the bar |
 
-**Grader pick for a required Grade.** Cross-vendor checks follow the review gate's crossFamily setting (default prefer: another vendor when available, never a blocker; the run names who checked and why). Read it once with the gate commands below (`CROSS_FAMILY`). With `prefer`, `model-id --pick judge --json --author "$BUILDER"` walks the `judge` role in order: the first member on a vendor other than the builder's that is not out of usage. When no other vendor is usable it takes the builder's vendor at once (`sameVendor: true`; its `why` says so); when every member is out of usage, the first member. With `off`, the pick has no `--author` and takes the first usable member. Never wait on a grader: if the picked one cannot run, pick once more without it and grade with that. Say in the handoff which one ran and, when `sameVendor` is true, the pick's `why`. If no gate can run at all, the gate is **NOT RUN** — report it that way, never as a pass. Judgment-role families never build.
+**Grader pick for a required Grade.** Cross-vendor checks follow the review gate's crossFamily setting (default prefer: another vendor when available, never a blocker; the run names who checked and why). Read it once with the gate commands below (`CROSS_FAMILY`). With `prefer`, `model-id --pick judge --json --author "$BUILDER"` walks the `judge` role in order: the first member on a vendor other than the builder's that is not out of usage. When no other vendor is usable it takes the builder's vendor at once (`sameVendor: true`; its `why` says so); when every member is out of usage, the first member. With `off`, the pick has no `--author` and takes the first usable member. The pick always excludes this build's orchestrator: a family never grades work it orchestrated. Never wait on a grader: if the picked one cannot run, pick once more without it and grade with that. Say in the handoff which one ran and, when `sameVendor` is true, the pick's `why`. If no gate can run at all, the gate is **NOT RUN** — report it that way, never as a pass. Judgment-role families never build.
 
 ## Choose the builder once per task
 
@@ -249,22 +249,36 @@ Write the gate's prompt to `$PROMPT_FILE` and run only its matching command in a
 ```bash
 ask-model --role advisor --prompt-file "$PROMPT_FILE"     # GATE=bounce
 ```
-GATE=grade: pick the grader, then ask it. When this build's orchestrator is a family the `judge` role's note says never grades work it orchestrated, add `--exclude <that family>` to `PICK_ARGS`.
+GATE=grade: pick the grader, write its prompt, then ask it. Set `ORCHESTRATOR` to the family running this build: a family never grades work it orchestrated, so the pick always excludes it. Write the Grade prompt to `$PROMPT_FILE` with the contract's `<resolved grader family>` and `<resolved model id>` left in; `pick_grader` fills them from its pick into the prompt that grader reads, and a replacement pick writes its own.
 ```bash
 PICK_ARGS=(--pick judge --json)
+PICK_ARGS+=(--exclude "${ORCHESTRATOR:?set ORCHESTRATOR to the family running this build}")
 [ "$CROSS_FAMILY" = off ] || PICK_ARGS+=(--author "$BUILDER")
-GRADER=$(model-id "${PICK_ARGS[@]}") || { printf '%s\n' 'No grader: fix the judge role in ACS → Models → Roles, or run acs install-model-id.' >&2; exit 2; }
-family=$(jq -er '.family | strings | select(length > 0)' <<< "$GRADER") || exit 2
-ask-model --family "$family" --effort-from judge --prompt-file "$PROMPT_FILE" --schema "${CODEX_HOME:-$HOME/.codex}/skills/build/grade.schema.json"   # its effort in the judge role, else its flavor's
+pick_grader() {
+  GRADER=$(model-id "${PICK_ARGS[@]}" "$@") || { printf '%s\n' 'No grader: fix the judge role in ACS → Models → Roles, or run acs install-model-id.' >&2; return 2; }
+  family=$(jq -er '.family | strings | select(length > 0)' <<< "$GRADER") || return 2
+  id=$(jq -er '.id | strings | select(length > 0)' <<< "$GRADER") || return 2
+  GRADE_PROMPT="${PROMPT_FILE%.md}.$family.md"
+  sed -e "s|<resolved grader family>|$family|g" -e "s|<resolved model id>|$id|g" "$PROMPT_FILE" > "$GRADE_PROMPT"
+}
+pick_grader || exit 2
+ask-model --family "$family" --effort-from judge --prompt-file "$GRADE_PROMPT" --schema "${CODEX_HOME:-$HOME/.codex}/skills/build/grade.schema.json"   # its effort in the judge role, else its flavor's
+rc=$?
+if [ "$rc" = 3 ] || [ "$rc" = 4 ]; then
+  pick_grader --exclude "$family" || exit 2
+  ask-model --family "$family" --effort-from judge --prompt-file "$GRADE_PROMPT" --schema "${CODEX_HOME:-$HOME/.codex}/skills/build/grade.schema.json"
+  rc=$?
+fi
 ```
 ask-model picks the CLI from the model id and checks the answering model where the CLI reports one. A role or family
 that does not resolve exits 64: stop and fix the role in ACS → Models → Roles rather than running something else.
-On the Grade's exit 3 (the grader's CLI is not installed) or 4 (the call failed), run the pick once more with
-`--exclude "$family"` added and grade with that family, saying which ran; if that one fails too, the Grade is NOT RUN.
+`$rc` is the last ask's exit code. On 3 (the grader's CLI is not installed) or 4 (the call failed) the block has
+already picked once more with `--exclude "$family"` and asked that grader with its own prompt; say which ran. If that
+one fails too, the Grade is NOT RUN.
 
 **Bounce prompt** (critique a plan, no code yet): "Read plan.md and context.md in this folder. You are an adversarial reviewer with no attachment to this plan. Attack it: what's missing, what will break, what edge cases and failure modes did the author miss, where is the acceptance bar too weak to catch a bad build? Be concrete. List the gaps and why each matters; do not rewrite the plan."
 
-**Grade prompt.** Include the original requirements, relevant decisions, current evidence, and precise risk. Supply the approved criteria from the plan, brief, or inline bar with stable IDs. Ask the judge to read the committed result and return PASS or FAIL for each criterion with specific evidence. Missing proof fails. Ask for any real bugs outside the criteria. Ask for exactly one JSON object. Append the JSON output contract verbatim to each Grade and recheck prompt, with the resolved grader family and model id.
+**Grade prompt.** Include the original requirements, relevant decisions, current evidence, and precise risk. Supply the approved criteria from the plan, brief, or inline bar with stable IDs. Ask the judge to read the committed result and return PASS or FAIL for each criterion with specific evidence. Missing proof fails. Ask for any real bugs outside the criteria. Ask for exactly one JSON object. Append the JSON output contract verbatim to each Grade and recheck prompt; the Grade command fills in the grader family and model id from its pick.
 
 ```json
 {"family":"<resolved grader family>","model":"<resolved model id>","criteria":[{"id":"<criterion id>","criterion":"<exact criterion text>","verdict":"PASS","evidence":"<file:line or test evidence>"}],"findings":[{"likelihood":5,"impact":5,"protected":false,"trigger":"<concrete normal-use input, command or call path>","issue":"<real bug outside the criteria>","file":"<path>","line":"<line>","evidence":"<evidence>"}]}

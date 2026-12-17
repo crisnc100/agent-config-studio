@@ -1381,9 +1381,15 @@ function selectReviewer(stats, { dryRun = false } = {}) {
   if (forced.some(({ m }) => !m))
     notes.push(`⚠ a force rule names an unknown family — ignored (${FORCE.map((r) => r?.family).join(', ')})`)
 
-  // An automatic pick walks the role itself: no force hit, no routing, and pick first or rotate. Only it reads usage
-  // and needs the author; a named family, a classifier, a force rule and routing decide on their own.
-  const automatic = !hit && !(!pickSet && routing) && (pick === 'first' || pick === 'rotate')
+  const commandPick =
+    !['first', 'rotate'].includes(pick) && !members.some((p) => p.family === pick) && (pick === CLASSIFIER || onPath(pick))
+  // From a repo file the repository can ship, a pick may name a family or your own classifier, never another command.
+  const classifierPick = commandPick && (!pickFromRepo() || (CLASSIFIER && pick === CLASSIFIER))
+  const namedPick = !['first', 'rotate'].includes(pick) && members.some((p) => p.family === pick)
+  // An automatic pick walks the role itself: every pick but a force hit, routing, a named family and an accepted
+  // classifier, so a misspelled pick or an ignored command pick, which fall back to first, walk it too. Only it reads
+  // usage and needs the author.
+  const automatic = !hit && !(!pickSet && routing) && !namedPick && !classifierPick
   if (automatic && crossFamily === 'prefer' && !authorVendor && !dryRun) {
     console.error(
       `✖ ${author ? `REVIEW_AUTHOR=${author} names no known family or vendor` : 'REVIEW_AUTHOR is not set'}, so crossFamily=prefer cannot ` +
@@ -1439,10 +1445,6 @@ function selectReviewer(stats, { dryRun = false } = {}) {
   let pickWhy
   let classifier = null
   let route = null
-  const commandPick =
-    !['first', 'rotate'].includes(pick) && !members.some((p) => p.family === pick) && (pick === CLASSIFIER || onPath(pick))
-  // From a repo file the repository can ship, a pick may name a family or your own classifier, never another command.
-  const classifierPick = commandPick && (!pickFromRepo() || (CLASSIFIER && pick === CLASSIFIER))
   if (commandPick && !classifierPick) notes.push(untrustedPickNote(pick))
   if (hit) {
     m = requireCli(hit.m, `force rule → ${hit.m.family}`)
@@ -1489,7 +1491,7 @@ function selectReviewer(stats, { dryRun = false } = {}) {
     const counts = reviewCounts()
     m = candidates.reduce((best, c) => ((counts[c.family] || 0) < (counts[best.family] || 0) ? c : best))
     pickWhy = `pick=rotate: fewest logged reviews (${counts[m.family] || 0})`
-  } else if (pick !== 'first' && members.some((p) => p.family === pick)) {
+  } else if (namedPick) {
     m = members.find((p) => p.family === pick)
     pickWhy = `pick=${pick} (named)`
     crossWhy = authorVendor && crossFamily === 'prefer' && m.vendor === authorVendor
