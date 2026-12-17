@@ -255,7 +255,7 @@ PICK_ARGS=(--pick judge --json)
 PICK_ARGS+=(--exclude "${ORCHESTRATOR:?set ORCHESTRATOR to the family running this build}")
 [ "$CROSS_FAMILY" = off ] || PICK_ARGS+=(--author "$BUILDER")
 pick_grader() {
-  GRADER=$(model-id "${PICK_ARGS[@]}" "$@") || { printf '%s\n' 'No grader: fix the judge role in ACS → Models → Roles, or run acs install-model-id.' >&2; return 2; }
+  GRADER=$(model-id "${PICK_ARGS[@]}" "$@" || exit 2) || { printf '%s\n' 'No grader: fix the judge role in ACS → Models → Roles, or run acs install-model-id.' >&2; return 2; }
   family=$(jq -er '.family | strings | select(length > 0)' <<< "$GRADER") || return 2
   id=$(jq -er '.id | strings | select(length > 0)' <<< "$GRADER") || return 2
   GRADE_PROMPT="${PROMPT_FILE%.md}.$family.md"
