@@ -109,7 +109,7 @@ console.log('\nroles unit: grade fixes — serialized writes, a pinned folder, u
 
   const base = hashOf(fs.readFileSync(file, 'utf8'));
   const k1 = await rejects(setRole({ name: 'judge', fields: { use: ['sol'], model: 'gpt' }, base, home }));
-  ok('4 a direct role edit with an unknown key is refused, naming it', k1?.status === 400 && /roles\.judge: unknown key "model" \(allowed: use, effort, alt, note\)/.test(k1.message), k1?.message);
+  ok('4 a direct role edit with an unknown key is refused, naming it', k1?.status === 400 && /roles\.judge: unknown key "model" \(allowed: use, effort, alt, note, pick\)/.test(k1.message), k1?.message);
   const k2 = await rejects(setFlavor({ family: 'sol', fields: { brief: 'x', style: 'terse' }, base, home }));
   ok('4 …and a flavor edit too', k2?.status === 400 && /flavor\.sol: unknown key "style"/.test(k2.message), k2?.message);
   ok('4 …with nothing written', hashOf(fs.readFileSync(file, 'utf8')) === base);
