@@ -687,7 +687,7 @@ function pkRunsView(sec, pack, card) {
   if (wf.note) sec.appendChild(el('p', 'pk-flow-note', wf.note));
   if (pack.id === 'build') {
     const cross = PK_CROSS_MODES.find(([m]) => m === (PK.data.settings?.crossFamily || 'prefer'))[1];
-    sec.appendChild(el('p', 'pk-cross-note', `The Grade's vendor swap follows Cross-vendor checks in the review gate's settings (now: ${cross}).`));
+    sec.appendChild(el('p', 'pk-cross-note', `The Grade's grader pick follows Cross-vendor checks in the review gate's settings (now: ${cross}).`));
   }
   if (wfRoles(wf).length) sec.appendChild(el('p', 'pk-rail-note', 'Models come from your roles on the Models page.'));
 }

@@ -5482,6 +5482,8 @@ function roleEditor(role) {
         mode: role.pick?.mode || 'ordered', design: role.pick?.design || '',
         checkUsage: role.pick?.reservePercent !== undefined, reserve: String(role.pick?.reservePercent ?? ''), saved: !!role.pick,
         exclude: [...(role.pick?.exclude || [])],
+        // Set in roles.json only; the editor has no control for it, so a save carries it through.
+        reserveResetDays: role.pick?.reserveResetDays,
       } : null,
     }
     : { name: '', use: '', own: {}, effort: '', alt: '', altOwn: {}, note: '' };
@@ -5620,14 +5622,15 @@ function roleEditor(role) {
     };
     const pick = d.pick;
     if (pick && (pick.saved || pick.mode !== 'ordered' || pick.design || pick.checkUsage || pick.exclude.length)) {
-      const { mode, design, checkUsage, reserve, exclude } = pick;
+      const { mode, design, checkUsage, reserve, exclude, reserveResetDays } = pick;
       const reservePercent = Number(reserve);
       if (checkUsage && (!reserve.trim() || !Number.isFinite(reservePercent) || reservePercent < 0 || reservePercent > 100)) {
         M.writeErrors[key] = 'Enter a reserve between 0 and 100%.';
         paintModels();
         return;
       }
-      fields.pick = { mode, ...(design ? { design } : {}), ...(checkUsage ? { reservePercent } : {}), ...(exclude.length ? { exclude } : {}) };
+      fields.pick = { mode, ...(design ? { design } : {}), ...(checkUsage ? { reservePercent } : {}), ...(exclude.length ? { exclude } : {}),
+        ...(reserveResetDays !== undefined ? { reserveResetDays } : {}) };
     }
     await rolesWrite('/api/models/roles/set', { name, fields }, `Role ${name} saved.`, () => {
       delete M.roleDrafts[key];
