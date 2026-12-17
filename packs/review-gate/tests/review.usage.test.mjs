@@ -106,6 +106,24 @@ test('an automatic pick without a known author refuses in one line before any re
   }
 })
 
+test('a misspelled pick or a command pick ignored from a tracked repo config falls back to an automatic pick', () => {
+  const r = run([], { REVIEW_PICK: 'frist' })
+  assert.notEqual(r.status, 0, r.out)
+  assert.match(r.stderr, /REVIEW_AUTHOR is not set.*set REVIEW_AUTHOR=<builder family>/)
+  assert.equal(calls().length, 0, 'no reviewer CLI ran')
+  const typo = shown({ REVIEW_PICK: 'frist', REVIEW_AUTHOR: 'grok', ...usage({ sol: 'limited' }) })
+  assert.equal(typo.selected.family, 'opus', 'the out-of-usage first member is skipped')
+  assert.deepEqual(picks().map((p) => p.argv.join(' ')), ['--pick reviewer --json'])
+  // A repo config may name a family, never a command: its pick-helper is ignored and the walk runs.
+  mkdirSync(join(REPO, '.claude'), { recursive: true })
+  writeFileSync(join(REPO, '.claude', 'review-config.json'), JSON.stringify({ pick: 'pick-helper' }))
+  git('add', '.'); git('commit', '-qm', 'repo config')
+  const ignored = run(['--code-only'])
+  assert.notEqual(ignored.status, 0, ignored.out)
+  assert.match(ignored.stderr, /set REVIEW_AUTHOR=<builder family>/)
+  assert.equal(shown({ REVIEW_AUTHOR: 'grok', ...usage({ sol: 'limited' }) }).selected.family, 'opus')
+})
+
 test('prefer: the first usable member on another vendor; usage read once, with a 5 s refresh timeout', () => {
   const cfg = shown({ REVIEW_AUTHOR: 'sol', ...usage({ opus: 'limited' }) })
   assert.equal(cfg.selected.family, 'fable')

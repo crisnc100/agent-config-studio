@@ -213,6 +213,18 @@ test('an ACS save and a Describe proposal keep a role\'s stored reserve', async 
   assert.equal(Object.hasOwn(dropped.roles, 'judge'), false);
 });
 
+test('a legacy Describe proposal that leaves out a role the shipped defaults keep keeps its stored reserve', () => {
+  const home = fs.realpathSync(tempDir('acs-role-pick-'));
+  writeJson(studio(home, 'roles.json'), { version: 1, roles: { judge: { pick: { reservePercent: 10, reserveResetDays: 4 } } } });
+  const loaded = loadRoles({ home });
+  assert.equal(loaded.legacy, true);
+  const doc = JSON.parse(parseProposal(JSON.stringify({ version: 1, flavor: { sol: { effort: 'high' } } }), {
+    families: loaded.families, defaults: loaded.defaults, user: loaded.user, legacy: loaded.legacy,
+  }));
+  assert.deepEqual(doc.roles.judge, { pick: { reservePercent: 10, reserveResetDays: 4 } }, 'the shipped lineup stays, with the stored reserve');
+  assert.deepEqual(doc.flavor, { sol: { effort: 'high' } });
+});
+
 test('the model guide names the reserve and its reset lift', () => {
   const home = makeHome({
     builder: { use: ['sol'], pick: { mode: 'ordered', reservePercent: 10 } },
