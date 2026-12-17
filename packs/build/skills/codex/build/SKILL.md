@@ -255,8 +255,7 @@ PICK_ARGS=(--pick judge --json)
 [ "$CROSS_FAMILY" = off ] || PICK_ARGS+=(--author "$BUILDER")
 GRADER=$(model-id "${PICK_ARGS[@]}") || { printf '%s\n' 'No grader: fix the judge role in ACS → Models → Roles, or run acs install-model-id.' >&2; exit 2; }
 family=$(jq -er '.family | strings | select(length > 0)' <<< "$GRADER") || exit 2
-effort=$(jq -er '.effort // "" | strings' <<< "$GRADER") || exit 2
-ask-model --family "$family" --effort "$effort" --prompt-file "$PROMPT_FILE" --schema "${CODEX_HOME:-$HOME/.codex}/skills/build/grade.schema.json"   # an empty effort passes none
+ask-model --family "$family" --effort-from judge --prompt-file "$PROMPT_FILE" --schema "${CODEX_HOME:-$HOME/.codex}/skills/build/grade.schema.json"   # its effort in the judge role, else its flavor's
 ```
 ask-model picks the CLI from the model id and checks the answering model where the CLI reports one. A role or family
 that does not resolve exits 64: stop and fix the role in ACS → Models → Roles rather than running something else.

@@ -204,8 +204,7 @@ PICK_ARGS=(--pick judge --json)
 [ "$CROSS_FAMILY" = off ] || PICK_ARGS+=(--author "$BUILDER")
 GRADER=$(model-id "${PICK_ARGS[@]}") || { printf '%s\n' 'No grader: fix the judge role in ACS → Models → Roles, or run acs install-model-id.' >&2; exit 2; }
 family=$(jq -er '.family | strings | select(length > 0)' <<< "$GRADER") || exit 2
-effort=$(jq -er '.effort // "" | strings' <<< "$GRADER") || exit 2
-ask-model --family "$family" --effort "$effort" --prompt-file builds/<slug>/grade-prompt.md --schema "$HOME/.claude/skills/build/grade.schema.json"   # an empty effort passes none
+ask-model --family "$family" --effort-from judge --prompt-file builds/<slug>/grade-prompt.md --schema "$HOME/.claude/skills/build/grade.schema.json"   # its effort in the judge role, else its flavor's
 ```
 ask-model picks the CLI from the id, keeps it read-only with no MCP, and checks the answering model where the CLI reports one. Branch on its exit code: 0 the verdict; 2 another model answered — not a gate result; 3 the grader's CLI is not installed, or 4 the call failed — run the pick once more with `--exclude "$family"` added, grade with that family and say which ran; if that one fails too, report the Grade NOT RUN, never a pass.
 
