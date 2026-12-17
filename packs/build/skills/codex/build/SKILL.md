@@ -47,7 +47,7 @@ Families come from the ACS roles (`model-id --role <role>`); the CLI follows the
 |---|---|---|
 | Understand | codex (this seat) | read the code, map it, write `context.md` — conclusions, not dumps |
 | Shape: draft plan + bar | codex | native |
-| Shape: **Bounce** (attack the plan) | the `advisor` role's family, read-only | gate commands below |
+| Shape: **Bounce** (attack the plan; a plan of more than one PR, or when the architect asks) | the `advisor` role's family, read-only | gate commands below |
 | Build | the family recorded for this task | the phase loop below |
 | **Grade** (when required, verify vs bar) | a `judge` role family, read-only, picked by `model-id --pick judge` | gate commands below |
 | Judge | the driver | yes/no against the bar |
@@ -221,9 +221,11 @@ Grok is a judgment lane. If the recorded ID has no supported builder route, repo
 plan.md must name the phases and their pass/fail criteria. End a phase before later work builds on it (database changes, data passed between parts or shared code), whenever it touches riskPaths (sign-in, money, deleting data, migrations or security), or after over 400 changed lines since the last review. Everything else waits for the one review at the PR. Builders commit the code and build folder before each review; they never push, open a PR, or run reviews, grades or other models themselves. The orchestrator runs the checks below.
 
 1. **Understand.** If the idea rests on unknowns, explore the code and write `context.md`. Show the driver a short summary; confirm the one-sentence outcome (**Frame**).
-2. **Shape.** Draft `plan.md`: the outcome, named phases, the steps, and acceptance criteria where **every criterion is checkable by a command, test, or observable behavior**. Run the **Bounce** (below), fold its real gaps in, and show the driver the criteria to sharpen and approve (**Bar**). This is the highest-leverage moment.
+2. **Shape.** Draft `plan.md`: the outcome, named phases, the steps, and acceptance criteria where **every criterion is checkable by a command, test, or observable behavior**. For a plan of more than one PR, or when the architect asks, run the **Bounce** (below) and fold its real gaps in. Then show the driver the criteria to sharpen and approve (**Bar**). This is the highest-leverage moment.
 3. **Build.** The builder implements against `plan.md`, runs deterministic checks (`verify.sh` or tests) in the foreground, records decisions in `log.md`, and commits the phase and build folder. The owner verifies acceptance and runs Grade only when required. Browser QA is optional for browser-observable criteria. Give it the target URL, setup, and those criteria verbatim. State at handback whether it ran and what it established.
 4. **Judge.** Give the driver the result, the per-criterion verdicts and evidence, and any unresolved or unverified items. Include the dedicated judge decision and reason and, when required, the Grade record, verdict, and grader. The driver judges against the approved bar.
+
+The Bounce runs only for a plan of more than one PR, or when the architect asks for it. **Advisor consults (orchestrator only).** At Understand/Shape while scope is still being set, or when a builder callback raises a scope/architecture call the orchestrator is unsure of, the orchestrator sends its questions to the architect, who answers them from the operator's intent, decisions and the brief, or approves the `/advisor` call and adds that intent and those decisions to the advisor's brief. When no architect exists (this session is the top level), the orchestrator is the architect. Builders never invoke /advisor; their route is the callback contract.
 
 ## The gate commands (read-only, always)
 
@@ -269,10 +271,11 @@ if [ "$rc" = 3 ] || [ "$rc" = 4 ]; then
   rc=0
   ask-model --family "$family" --effort-from judge --prompt-file "$GRADE_PROMPT" --schema "${CODEX_HOME:-$HOME/.codex}/skills/build/grade.schema.json" || rc=$?
 fi
+exit "$rc"
 ```
 ask-model picks the CLI from the model id and checks the answering model where the CLI reports one. A role or family
 that does not resolve exits 64: stop and fix the role in ACS → Models → Roles rather than running something else.
-`$rc` is the last ask's exit code. On 3 (the grader's CLI is not installed) or 4 (the call failed) the block has
+The block exits with `$rc`, the last ask's exit code; branch on that exit status, since a later shell call cannot read `$rc`. On 3 (the grader's CLI is not installed) or 4 (the call failed) the block has
 already picked once more with `--exclude "$family"` and asked that grader with its own prompt; say which ran. If that
 one fails too, the Grade is NOT RUN.
 

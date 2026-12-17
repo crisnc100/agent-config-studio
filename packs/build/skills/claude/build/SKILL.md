@@ -47,7 +47,7 @@ The session model orchestrates and guides. A builder implements delegated work. 
 |---|---|---|
 | Understand (explore) | orchestrator + read-only exploration subagents | conclusions only come back; bulk file dumps stay out of the orchestrator's context |
 | Shape: draft spec + bar | orchestrator | native |
-| Shape: **Bounce** (attack the plan) | `advisor` role, read-only | gate command below |
+| Shape: **Bounce** (attack the plan; a plan of more than one PR, or when the architect asks) | `advisor` role, read-only | gate command below |
 | Build (guided steps) | `builder` role; the recorded family and effort (below) | the guided-step loop below |
 | **Grade** (when required, verify build vs bar) | `judge` role, read-only, picked by `model-id --pick judge` (below) | gate command below |
 | Judge | the human | yes/no against the bar |
@@ -168,9 +168,9 @@ The orchestrator plans in phases and advises when asked; the implementer works a
 4. The orchestrator answers callbacks (the agent continues with its context intact), reviews the phase checkpoint against `plan.md` — right direction? bar still reachable? — then dispatches the next phase, or corrects course and re-issues this one. Callback frequency is itself a signal: three or more callbacks in one phase means the plan under-specified it — fix `plan.md` and re-issue rather than answering one-offs; zero callbacks through a genuinely complex phase means review that checkpoint harder, not lighter. A builder that goes idle without a callback or a phase-complete report is stalled: message it then, rather than waiting on it.
 5. Give a fresh worker the plan and handoff at each phase boundary. For a callback or an unfinished phase, use its saved worker session when the route supports resume. Otherwise hand off the checkpoint using the same family and effort. Fixes use the active task owner and the same dispatch rules.
 
-**Advisor consult points (orchestrator only).** When the advisor skill is installed, use it at exactly two moments: (a) Understand/Shape while scope is still being set, before `plan.md` exists — once the plan is written, the Bounce is the adversarial gate, don't double-spend; (b) a builder callback raises a scope/architecture call the orchestrator itself is unsure of — consult `/advisor`, validate the advice, answer the builder in one line. Builders never invoke /advisor; a builder's route to advice IS the callback contract. One chain of command.
+**Advisor consult points (orchestrator only).** When the advisor skill is installed, a consult fits exactly two moments: (a) Understand/Shape while scope is still being set, before `plan.md` exists — once the plan is written, a Bounce that runs is the adversarial gate, don't double-spend; (b) a builder callback raises a scope/architecture call the orchestrator itself is unsure of. At either moment the orchestrator sends its questions to the architect, who answers them from the operator's intent, decisions and the brief, or approves the `/advisor` call and adds that intent and those decisions to the advisor's brief. When no architect exists (this session is the top level), the orchestrator is the architect. Validate the answer and reply to the builder in one line. Builders never invoke /advisor; a builder's route to advice IS the callback contract. One chain of command.
 
-Run Bounce after the full plan is drafted. Run Grade only when required. The builder uses deterministic checks throughout implementation.
+The Bounce runs only for a plan of more than one PR, or when the architect asks for it; run it after the full plan is drafted. Run Grade only when required. The builder uses deterministic checks throughout implementation.
 
 ### Exact commands
 
@@ -218,8 +218,9 @@ if [ "$rc" = 3 ] || [ "$rc" = 4 ]; then
   rc=0
   ask-model --family "$family" --effort-from judge --prompt-file "$GRADE_PROMPT" --schema "$HOME/.claude/skills/build/grade.schema.json" || rc=$?
 fi
+exit "$rc"
 ```
-ask-model picks the CLI from the id, keeps it read-only with no MCP, and checks the answering model where the CLI reports one. Branch on `$rc`, the last ask's exit code: 0 the verdict; 2 another model answered — not a gate result. On 3 (the grader's CLI is not installed) or 4 (the call failed) the block has already picked once more with `--exclude "$family"` and asked that grader with its own prompt; say which ran. If that one fails too, report the Grade NOT RUN, never a pass.
+ask-model picks the CLI from the id, keeps it read-only with no MCP, and checks the answering model where the CLI reports one. The block exits with `$rc`, the last ask's exit code; branch on that exit status, since a later shell call cannot read `$rc`: 0 the verdict; 2 another model answered — not a gate result. On 3 (the grader's CLI is not installed) or 4 (the call failed) the block has already picked once more with `--exclude "$family"` and asked that grader with its own prompt; say which ran. If that one fails too, report the Grade NOT RUN, never a pass.
 
 **Bounce prompt** (critique a plan, no code yet): "Read plan.md and context.md in this folder. You are an adversarial reviewer with no attachment to this plan. Attack it: what is missing, what will break, what edge cases and failure modes did the author miss, and where is the acceptance bar too weak to catch a bad build? Be concrete. Do not rewrite the plan; list the gaps and why each matters."
 
@@ -325,7 +326,7 @@ The architect brings the operator any specific choice the team cannot resolve fr
 Work in a folder for the task (e.g. `builds/<slug>/`). Files hold state so each pass re-reads them.
 
 1. **Understand** (orchestrator + exploration subagents). If the idea rests on unknowns, explore: read the relevant code, list paths, find how it connects — conclusions come back, not file dumps. Write `context.md`. Show the driver a short summary and confirm the **one-sentence outcome** (Frame).
-2. **Shape** (orchestrator drafts, the advisor role attacks). Draft `plan.md`: the outcome, named phases, the steps, and a checklist of acceptance criteria where **each criterion is checkable by a command, test, or observable behavior**, plus how each will be verified. Then run the **Bounce** (gate command above), fold its real gaps into the plan, and show the driver the criteria to sharpen and approve (Bar).
+2. **Shape** (orchestrator drafts, the advisor role attacks when the Bounce runs). Draft `plan.md`: the outcome, named phases, the steps, and a checklist of acceptance criteria where **each criterion is checkable by a command, test, or observable behavior**, plus how each will be verified. For a plan of more than one PR, or when the architect asks, run the **Bounce** (gate command above) and fold its real gaps into the plan. Then show the driver the criteria to sharpen and approve (Bar).
 3. **Build.** The builder implements against `plan.md`, runs deterministic checks (`verify.sh` or tests) in the foreground, records decisions in `log.md`, and commits the phase and build folder. The owner verifies acceptance and runs Grade only when required. Browser QA is optional for browser-observable criteria. Give it the target URL, setup, and those criteria verbatim. State at handback whether it ran and what it established.
 4. **Judge.** Give the driver the result, the per-criterion verdicts and evidence, and any unresolved or unverified items. Include the dedicated judge decision and reason and, when required, the Grade record, verdict, and grader. The driver judges against the approved bar.
 
