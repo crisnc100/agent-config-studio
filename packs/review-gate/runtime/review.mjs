@@ -405,8 +405,11 @@ const WATCH = (() => {
   const mode = String(cfg('REVIEW_WATCH', 'watch', 'sidebar')).trim().toLowerCase()
   return WATCH_MODES.includes(mode) ? mode : 'off'
 })()
-// crossFamily: "prefer" (the default: reviews, /build's Grade and the check on test changes prefer a vendor other than
-// the author's, and the security pass one other than the code reviewer's) | "off" (every pick follows role order). The
+// crossFamily: "prefer" (the default) | "off". Under prefer an automatic review pick (and /build's Grade, through
+// `model-id --pick judge`) walks its role in order, skipping the author's vendor and members out of usage; when no other
+// vendor is usable it takes the author's vendor at once and says so ("same vendor: other vendors out of usage"). It
+// never blocks or waits, but an automatic review with no known REVIEW_AUTHOR stops and asks for it. The security pass is
+// exempt: its role order, usable members first. Off: every pick follows role order, usable members first. The
 // home config is the floor: REVIEW_CONFIG and a tracked repo file, which an agent or the repository can set, and
 // REVIEW_CROSS_FAMILY may turn it on, never off. An untracked repo file is the operator's own.
 // REVIEW_CROSS_FAMILY=off still counts when no config sets crossFamily at all.
@@ -468,8 +471,8 @@ function modelId(name) {
   return id
 }
 
-function modelIdJson(args) {
-  const r = spawnSync('model-id', args, { encoding: 'utf8' })
+function modelIdJson(args, env = null) {
+  const r = spawnSync('model-id', args, { encoding: 'utf8', ...(env && { env: { ...process.env, ...env } }) })
   if (r.error || r.status !== 0)
     return { error: r.error?.message || (r.stderr || '').trim() || `exit ${r.status}`, missing: r.error?.code === 'ENOENT' }
   try {
@@ -561,6 +564,25 @@ function loadPool(role = 'reviewer') {
     unusable,
   }
 }
+// Which of a role's members are out of usage, from `model-id --pick <role> --json` (lib/roles.js pickRole): its usage
+// rule, reserve and cached snapshot. Asked only where a pick walks the role (an automatic reviewer pick, the security
+// pass). Any failure (an older resolver, a stub, output that is not the pick) counts every member usable, said once.
+function roleUsage(role) {
+  const r = modelIdJson(['--pick', role, '--json'], { MODEL_ID_USAGE_REFRESH_TIMEOUT_MS: '5000' })
+  const usage = Array.isArray(r.data?.usage) ? r.data.usage : null
+  if (!usage) {
+    const why = r.error || 'no usage list in its output'
+    return { limited: new Map(), note: `ℹ ${role} role usage unknown (model-id --pick ${role}: ${String(why).split('\n')[0].slice(0, 200)}) — every member counts as usable` }
+  }
+  const limited = new Map(usage.filter((u) => u?.status === 'limited' && typeof u.family === 'string')
+    .map((u) => [u.family.toLowerCase(), String(u.reason || 'out of usage')]))
+  return { limited, note: null }
+}
+const outOfUsageNote = (role, members, limited) => {
+  const out = members.filter((m) => limited.has(m.family))
+  return out.length ? `ℹ ${role} role out of usage: ${out.map((m) => `${m.family} (${limited.get(m.family)})`).join(', ')}` : null
+}
+
 function poolOrStop({ pool, error, missing, empty }) {
   if (pool) return pool
   if (missing)
@@ -1343,19 +1365,6 @@ function selectReviewer(stats, { dryRun = false } = {}) {
   const authorVendor = author ? vendorOfName(author, members) : null
   if (author && !authorVendor) notes.push(unknownAuthorNote(author))
 
-  let candidates = members
-  let crossWhy = ''
-  if (crossFamily === 'prefer') {
-    if (!authorVendor) notes.push('ℹ author unknown — crossFamily not applied (set REVIEW_AUTHOR=<family|vendor>)')
-    else {
-      const others = members.filter((m) => m.vendor !== authorVendor)
-      if (others.length) {
-        candidates = others
-        crossWhy = `crossFamily=prefer skipped ${authorVendor} (author ${author})`
-      } else crossWhy = `every pool member is ${authorVendor}, the author's vendor — not filtered`
-    }
-  }
-
   // Hard rules before any pick: the first force rule whose paths match decides.
   const forced = FORCE.map((r) => {
     const family = String(r?.family).toLowerCase()
@@ -1371,6 +1380,60 @@ function selectReviewer(stats, { dryRun = false } = {}) {
   })
   if (forced.some(({ m }) => !m))
     notes.push(`⚠ a force rule names an unknown family — ignored (${FORCE.map((r) => r?.family).join(', ')})`)
+
+  // An automatic pick walks the role itself: no force hit, no routing, and pick first or rotate. Only it reads usage
+  // and needs the author; a named family, a classifier, a force rule and routing decide on their own.
+  const automatic = !hit && !(!pickSet && routing) && (pick === 'first' || pick === 'rotate')
+  if (automatic && crossFamily === 'prefer' && !authorVendor && !dryRun) {
+    console.error(
+      `✖ ${author ? `REVIEW_AUTHOR=${author} names no known family or vendor` : 'REVIEW_AUTHOR is not set'}, so crossFamily=prefer cannot ` +
+        `skip the author's vendor — set REVIEW_AUTHOR=<builder family> and re-run`,
+    )
+    process.exit(1)
+  }
+
+  let candidates = members
+  let crossWhy = ''
+  let sameVendor = null
+  if (automatic) {
+    const { limited, note } = roleUsage('reviewer')
+    if (note) notes.push(note)
+    const out = outOfUsageNote('reviewer', members, limited)
+    if (out) notes.push(out)
+    const usable = members.filter((m) => !limited.has(m.family))
+    const usableOr = (list) => {
+      if (usable.length) return list
+      notes.push('⚠ every reviewer role member is out of usage — using role order')
+      return members
+    }
+    if (crossFamily === 'prefer' && authorVendor) {
+      const others = members.filter((m) => m.vendor !== authorVendor)
+      const usableOthers = others.filter((m) => !limited.has(m.family))
+      if (!others.length) {
+        candidates = usableOr(usable)
+        crossWhy = `every pool member is ${authorVendor}, the author's vendor — not filtered`
+      } else if (usableOthers.length) {
+        candidates = usableOthers
+        crossWhy = `crossFamily=prefer skipped ${authorVendor} (author ${author})`
+      } else if (usable.length) {
+        candidates = usable
+        sameVendor = 'other vendors out of usage'
+        crossWhy = `same vendor: other vendors out of usage (author ${author} is ${authorVendor})`
+      } else candidates = usableOr(usable)
+    } else {
+      if (crossFamily === 'prefer') notes.push('ℹ author unknown — crossFamily not applied (set REVIEW_AUTHOR=<family|vendor>)')
+      candidates = usableOr(usable)
+    }
+  } else if (crossFamily === 'prefer') {
+    if (!authorVendor) notes.push('ℹ author unknown — crossFamily not applied (set REVIEW_AUTHOR=<family|vendor>)')
+    else {
+      const others = members.filter((m) => m.vendor !== authorVendor)
+      if (others.length) {
+        candidates = others
+        crossWhy = `crossFamily=prefer skipped ${authorVendor} (author ${author})`
+      } else crossWhy = `every pool member is ${authorVendor}, the author's vendor — not filtered`
+    }
+  }
 
   let m
   let pickWhy
@@ -1450,6 +1513,7 @@ function selectReviewer(stats, { dryRun = false } = {}) {
     crossFamily,
     author: author || null,
     classifier,
+    ...(sameVendor && { sameVendor }),
     sel: { ...m, effort: effortFor(m) },
     why: [pickWhy, crossWhy].filter(Boolean).join('; '),
   }
@@ -3798,9 +3862,11 @@ function securityLine(sec) {
   return `Security: ${who} — ${sec.status}${sec.status === 'ran' ? `, ${sec.findings ?? 0} findings` : ''}${sec.reason ? ` (${sec.reason})` : ''}`
 }
 // Who runs it: REVIEW_SECURITY_REVIEWER pins one family; else the security role's members whose CLI is on PATH, each at
-// its own effort, another vendor than the code reviewer's first unless crossFamily is off. The code review's reviewer, model, pick, routing, force
-// and team settings never apply here, and a Claude family runs as one agent. { members, why } or { error }.
-function securityMembers(codeSel) {
+// its own effort, in role order with the members out of usage after the rest (they stay as the run-time fallback). The
+// security role is exempt from crossFamily: it is never ordered against the code reviewer's or the author's vendor. The
+// code review's reviewer, model, pick, routing, force and team settings never apply here, and a Claude family runs as
+// one agent. { members, why, notes } or { error }.
+function securityMembers() {
   const pinned = String(process.env.REVIEW_SECURITY_REVIEWER ?? '').trim().toLowerCase()
   const loaded = loadPool('security')
   if (pinned) {
@@ -3814,19 +3880,20 @@ function securityMembers(codeSel) {
     if (!m.vendor) return { error: `REVIEW_SECURITY_REVIEWER=${pinned} does not resolve to a model with a known CLI (${KNOWN_PREFIXES})` }
     if (m.vendor === 'agy') return { error: `REVIEW_SECURITY_REVIEWER=${pinned} runs on agy, which never runs the security pass: ${AGY_NO_SECURITY}` }
     if (!onPath(m.vendor)) return { error: `REVIEW_SECURITY_REVIEWER=${pinned} needs the ${m.vendor} CLI, which is not on PATH` }
-    return { members: [m], why: `REVIEW_SECURITY_REVIEWER=${pinned} (pinned)` }
+    return { members: [m], why: `REVIEW_SECURITY_REVIEWER=${pinned} (pinned)`, notes: [] }
   }
   if (!loaded.pool) return { error: `security role: ${loaded.error}` }
   const noAgy = loaded.pool.filter((m) => m.vendor === 'agy').map((m) => m.family)
   const pool = loaded.pool.filter((m) => m.vendor !== 'agy')
   const skipped = noAgy.length ? `; skipped ${noAgy.join(', ')} (${AGY_NO_SECURITY})` : ''
   if (!pool.length) return { error: `security role: every usable member runs on agy (${noAgy.join(', ')}), which never runs the security pass: ${AGY_NO_SECURITY}` }
-  if (CROSS_FAMILY === 'off') return { members: pool, why: `security role, in role order (crossFamily off)${skipped}` }
-  const other = pool.filter((m) => m.vendor !== codeSel.vendor)
-  const same = pool.filter((m) => m.vendor === codeSel.vendor)
+  const { limited, note } = roleUsage('security')
+  const out = pool.filter((m) => limited.has(m.family))
+  const notes = [note, outOfUsageNote('security', pool, limited)].filter(Boolean)
   return {
-    members: [...other, ...same],
-    why: (other.length ? `security role, a vendor other than the code reviewer's (${codeSel.vendor}) first` : `security role (every member is ${codeSel.vendor}, the code reviewer's vendor)`) + skipped,
+    members: [...pool.filter((m) => !limited.has(m.family)), ...out],
+    why: `security role, in role order${out.length ? `, ${out.map((m) => m.family).join(', ')} last (out of usage)` : ''}; exempt from crossFamily${skipped}`,
+    notes,
   }
 }
 // Workers still running when this process exits (a thrown error, say) are killed with it: none is left orphaned.
@@ -3899,7 +3966,8 @@ function beginSecurity({ stats, diff, diffBase = null, need = securityNeed(stats
     console.log(`ℹ security pass: ${need.status} (${need.reason})`)
     return { record: { ...base, status: need.status, reason: need.reason } }
   }
-  const chosen = securityMembers(SEL)
+  const chosen = securityMembers()
+  for (const n of chosen.notes || []) console.log(n)
   if (chosen.error) {
     console.warn(`⚠ security pass required (${need.why}) but skipped: ${chosen.error} — the merge tier will be HIGH`)
     return { record: { ...base, required: need.why, status: 'skipped', reason: chosen.error } }
@@ -4039,15 +4107,12 @@ async function runSecurityOnly() {
   const stats = diffStats(isEmptyTree(baseSha) ? diffRange(baseSha, reviewedHead) : undefined, SLICE)
   const cut = capNote(sections), diffTruncated = !!cut
   if (cut) console.warn(`⚠ ${cut}.`)
-  // No code reviewer runs here, so "another vendor" means another than the branch's author, when it is known.
-  const author = resolvedAuthor()
-  const authorVendor = author ? vendorOfName(author, null) : null
-  if (author && !authorVendor) console.warn(unknownAuthorNote(author))
-  const chosen = securityMembers({ vendor: authorVendor })
+  const chosen = securityMembers()
+  for (const n of chosen.notes || []) console.log(n)
   if (chosen.error) stop(`security check: ${chosen.error}\n  Fix: choose the security role in ACS → Models → Roles, or pin one with REVIEW_SECURITY_REVIEWER=<family>.`)
   const job = { diff: diffBlock(sections), context: CONTEXT, verify: null, slice: SLICE, diffBase: DIFF_BASE, intent: INTENT || null,
     paths: [...new Set((stats?.files || []).flatMap(pathsOf))] }
-  const base = { run: 'standalone', why: authorVendor || chosen.why.startsWith('REVIEW_SECURITY_REVIEWER') ? chosen.why.replaceAll('the code reviewer', 'the author') : 'security role' }
+  const base = { run: 'standalone', why: chosen.why }
   const security = await finishSecurity({ base, job, members: chosen.members, worker: startSecurityWorker(job, chosen.members[0]) })
   if (security.record.status !== 'ran') stop(`security check failed: ${security.record.reason}`)
   const located = [], unlocated = []
@@ -4389,6 +4454,7 @@ async function fixCheck(id) {
   const checkId = `fix-${Date.now()}-${randomBytes(3).toString('hex')}`
   appendLog({ type: 'review', kind: 'fix-check', rubricVersion: RUBRIC_VERSION, rescored: scored.rescored, id: checkId, review: id, ts: new Date().toISOString(), head, branch,
     repo: repoName(), repoId: repoIdentity(), base: original.head, baseSha: original.head, family: SEL.family, model: SEL.id, vendor: SEL.vendor, author: resolvedAuthor(), copy: COPY_PATH,
+    ...(SELECTION.sameVendor && { sameVendor: SELECTION.sameVendor }),
     ...(agyRun(SEL) && { modelVerified: false }),
     families: [...new Set([...reviewingFamilies(SEL), ...(security.record.status === 'ran' ? [security.record.family] : [])])],
     ...(SLICE && { paths: SLICE }), ...(FOCUS && { focus: FOCUS }), ...(CONTEXT_COMMIT && { contextCommit: CONTEXT_COMMIT.sha }), ...(SECURITY.run !== 'off' && { security: security.record }),
@@ -4507,7 +4573,7 @@ function closeLines(entries, close, head, carry = null) {
   const recheck = close.recheck && loggedReview(entries, close.recheck)
   const findings = [review, ...(recheck ? [recheck] : []), ...(check ? [check] : [])].flatMap((r) => r.findingDetails.map((f) => ({ ...f, review: r.id, owner: r })))
   const count = (status) => Object.values(close.statuses).filter((s) => s?.status === status).length
-  const lines = [`Reviewer: ${review.family} (${review.model})${review.modelVerified === false ? ' — model unverified' : ''}`, ...(review.security && review.security.status !== 'off' ? [securityLine(review.security)] : []),
+  const lines = [`Reviewer: ${review.family} (${review.model})${review.modelVerified === false ? ' — model unverified' : ''}${review.sameVendor ? ` — same vendor: ${review.sameVendor}` : ''}`, ...(review.security && review.security.status !== 'off' ? [securityLine(review.security)] : []),
     `Review: ${review.id}`, `HEAD: ${head}`,
     `Counts: ${findings.length} findings; ${count('fixed')} fixed; ${count('rejected')} rejected${count('deferred') ? `; ${count('deferred')} deferred` : ''}`]
   if (close.tests?.cmd) lines.push(`Tests: ${oneLine(close.tests.cmd)}`)
@@ -5854,6 +5920,7 @@ function startWatch(kind) {
     effort: SEL.effort,
     vendor: SEL.vendor,
     author: resolvedAuthor(),
+    ...(SELECTION.sameVendor && { sameVendor: SELECTION.sameVendor }),
     findings: allFindings.length,
     raw: raw.length + security.raw.length,
     unverified: allUnlocated.length,
