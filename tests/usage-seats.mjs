@@ -25,11 +25,12 @@ const procAccountsBefore = JSON.stringify({
 fs.mkdirSync(path.dirname(PROC_ACCOUNTS), { recursive: true });
 fs.writeFileSync(PROC_ACCOUNTS, procAccountsBefore);
 process.env.HOME = procHome;
+delete process.env.CODEX_HOME;
 
 const {
   VENDORS, slugify, validateSeat, loadSeats, saveSeats, addSeat, removeSeat,
   detectSeats, readSeat, snapshot, createSeat, createCodexHome, uniqueSeatId, seatHomeRoot,
-  moveSeatToPrivateHome,
+  moveSeatToPrivateHome, credentialStat,
   shellQuote, renderSnapshot, writeSnapshot, snapshotPath, snapshot: takeSnapshot,
 } = await import('../lib/usage/seats.js');
 
@@ -179,6 +180,33 @@ function registryPathIn(h) { return path.join(h, '.agent-config-studio', 'seats.
 }
 
 // --- snapshot ----------------------------------------------------------------
+{
+  const shared = path.join(procHome, '.codex');
+  const alternate = path.join(procHome, 'alternate');
+  for (const dir of [shared, alternate]) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'auth.json'), JSON.stringify({ tokens: { account_id: path.basename(dir) } }));
+  }
+  const { fingerprintFor } = await import('../lib/usage/identity.js');
+  const matches = (entry, home) => entry?.vendor === 'codex' && entry.home === home
+    && entry.accountFingerprint && entry.accountFingerprint === fingerprintFor({ vendor: 'codex', home })
+    && entry.credentialStat === credentialStat(home);
+  const bare = await snapshot({ seats: [] });
+  ok('bare Codex records one shared home with fingerprint and stat', bare.homes.length === 1 && matches(bare.homes[0], shared));
+  try {
+    process.env.CODEX_HOME = alternate;
+    const { homes } = await snapshot({ seats: [] });
+    ok('a separate CODEX_HOME records both accounts and credential stats',
+       homes.length === 2 && [shared, alternate].every((dir) => homes.some((entry) => matches(entry, dir))));
+    process.env.CODEX_HOME = path.join(procHome, 'alias');
+    fs.symlinkSync(shared, process.env.CODEX_HOME);
+    ok('an alias of the shared home records one account', (await snapshot({ seats: [] })).homes.length === 1);
+  } finally {
+    delete process.env.CODEX_HOME;
+    fs.unlinkSync(path.join(shared, 'auth.json'));
+  }
+}
+
 {
   const home = path.join(tmp, 'snaphome', '.codex');
   fs.mkdirSync(home, { recursive: true });
