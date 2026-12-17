@@ -5,7 +5,7 @@ description: Bring comments and technical docs in line with the final code, once
 
 # /context-pass — comments and docs that match the code
 
-One writer, one commit of comment and doc edits, one table that backs every claim. It runs once per PR, on the fixed code before the one fix check, never per phase or per fix. It never edits a code line.
+One writer, one commit of comment and doc edits, one table that backs every claim. It runs once per PR, before review and only when the orchestrator calls it, never per phase or per fix. It never edits a code line.
 
 The checks live in the shared runtime:
 ```bash
@@ -55,7 +55,7 @@ Give every route the same prompt. Include the brief, the writer's rules below wo
 For a CLI route, write that prompt to `builds/<slug>/context-prompt.md`. Run the command for the selected route. The `claude -p` route has file tools only and disables MCP servers.
 
 ```bash
-codex exec --skip-git-repo-check --sandbox workspace-write -m "$id" ${effort:+-c} ${effort:+model_reasoning_effort=$effort} "$(cat builds/<slug>/context-prompt.md)"
+codex exec --skip-git-repo-check --sandbox workspace-write -m "$id" ${effort:+-c} ${effort:+model_reasoning_effort=$effort} "$(cat builds/<slug>/context-prompt.md)" </dev/null
 ```
 
 ```bash
