@@ -95,9 +95,12 @@ for (const h of ['claude', 'codex']) {
   ok(`${h}: …the two fenced launches among them`, cmds.filter((c) => c.startsWith('orca agent launch')).length >= 2);
   ok(`${h}: it loads Orca's own guide before any command`, s.indexOf('orca skills get orca-cli') > 0
     && s.indexOf('orca skills get orca-cli') < s.indexOf('orca agent launch') && s.includes('ORCA_CLI_COMMAND'));
-  ok(`${h}: sessions and builders launch as chats into a path, and worktrees come from wnew`,
+  ok(`${h}: sessions and builders launch as chats into a path; a builder's worktree comes from the app running the session, else git worktree add, never wnew`,
     (s.match(/orca agent launch --agent <id> --worktree path:<[a-z ]+path> --surface chat/g) || []).length === 2
-    && s.includes('wnew <name>') && /Never `orca worktree create`/.test(s));
+    && s.includes("use Orca's own worktree") && s.includes('run `git worktree add` beside the project\'s trunk')
+    && !/\bwnew\b/.test(s) && !/Never `orca worktree create`/.test(s));
+  ok(`${h}: a builder chat is the build skill's app-delegate route, and its dispatch section owns the rest of the launch`,
+    s.includes('"app delegate shown in the thread" route') && /dispatch section owns the rest of a builder\s+launch/.test(s));
   ok(`${h}: review-gate reviews stay with the review script`, /`\/pr-review` and `\/code-review` keep running headless/.test(s));
   ok(`${h}: the root is the registered path (primary checkout or trunk), and setup adds the primary only after checking both`,
     s.includes('The root is the path Orca has registered') && s.includes('add the primary checkout')
