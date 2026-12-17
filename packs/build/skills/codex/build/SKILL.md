@@ -262,12 +262,12 @@ pick_grader() {
   sed -e "s|<resolved grader family>|$family|g" -e "s|<resolved model id>|$id|g" "$PROMPT_FILE" > "$GRADE_PROMPT"
 }
 pick_grader || exit 2
-ask-model --family "$family" --effort-from judge --prompt-file "$GRADE_PROMPT" --schema "${CODEX_HOME:-$HOME/.codex}/skills/build/grade.schema.json"   # its effort in the judge role, else its flavor's
-rc=$?
+rc=0
+ask-model --family "$family" --effort-from judge --prompt-file "$GRADE_PROMPT" --schema "${CODEX_HOME:-$HOME/.codex}/skills/build/grade.schema.json" || rc=$?   # its effort in the judge role, else its flavor's
 if [ "$rc" = 3 ] || [ "$rc" = 4 ]; then
   pick_grader --exclude "$family" || exit 2
-  ask-model --family "$family" --effort-from judge --prompt-file "$GRADE_PROMPT" --schema "${CODEX_HOME:-$HOME/.codex}/skills/build/grade.schema.json"
-  rc=$?
+  rc=0
+  ask-model --family "$family" --effort-from judge --prompt-file "$GRADE_PROMPT" --schema "${CODEX_HOME:-$HOME/.codex}/skills/build/grade.schema.json" || rc=$?
 fi
 ```
 ask-model picks the CLI from the model id and checks the answering model where the CLI reports one. A role or family

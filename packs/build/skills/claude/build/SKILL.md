@@ -211,12 +211,12 @@ pick_grader() {
   sed -e "s|<resolved grader family>|$family|g" -e "s|<resolved model id>|$id|g" builds/<slug>/grade-prompt.md > "$GRADE_PROMPT"
 }
 pick_grader || exit 2
-ask-model --family "$family" --effort-from judge --prompt-file "$GRADE_PROMPT" --schema "$HOME/.claude/skills/build/grade.schema.json"   # its effort in the judge role, else its flavor's
-rc=$?
+rc=0
+ask-model --family "$family" --effort-from judge --prompt-file "$GRADE_PROMPT" --schema "$HOME/.claude/skills/build/grade.schema.json" || rc=$?   # its effort in the judge role, else its flavor's
 if [ "$rc" = 3 ] || [ "$rc" = 4 ]; then
   pick_grader --exclude "$family" || exit 2
-  ask-model --family "$family" --effort-from judge --prompt-file "$GRADE_PROMPT" --schema "$HOME/.claude/skills/build/grade.schema.json"
-  rc=$?
+  rc=0
+  ask-model --family "$family" --effort-from judge --prompt-file "$GRADE_PROMPT" --schema "$HOME/.claude/skills/build/grade.schema.json" || rc=$?
 fi
 ```
 ask-model picks the CLI from the id, keeps it read-only with no MCP, and checks the answering model where the CLI reports one. Branch on `$rc`, the last ask's exit code: 0 the verdict; 2 another model answered — not a gate result. On 3 (the grader's CLI is not installed) or 4 (the call failed) the block has already picked once more with `--exclude "$family"` and asked that grader with its own prompt; say which ran. If that one fails too, report the Grade NOT RUN, never a pass.
