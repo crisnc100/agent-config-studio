@@ -49,10 +49,10 @@ Families come from the ACS roles (`model-id --role <role>`); the CLI follows the
 | Shape: draft plan + bar | codex | native |
 | Shape: **Bounce** (attack the plan) | the `advisor` role's family, read-only | gate commands below |
 | Build | the family recorded for this task | the phase loop below |
-| **Grade** (when required, verify vs bar) | the `judge` role's family, read-only, cross-vendor preferred | gate commands below |
+| **Grade** (when required, verify vs bar) | a `judge` role family, read-only, picked by `model-id --pick judge` | gate commands below |
 | Judge | the driver | yes/no against the bar |
 
-**Grader swap for a required Grade.** Cross-vendor checks follow the review gate's crossFamily setting (default prefer: another vendor when available, never a blocker; the run names who checked and why). Read it once with the gate commands below (`CROSS_FAMILY`). With `prefer`, the grader should not share the builder's vendor: if the `judge` family does, prefer the `advisor` role's second opinion (`alt` in `model-id --role advisor`) when it is from the other vendor. Never wait on a grader: if the preferred one is unavailable, use the other at once. With `off`, grade with the `judge` role's family. Say in the handoff which one ran and, when it was same-vendor, why. If no gate can run at all, the gate is **NOT RUN** — report it that way, never as a pass. Judgment-role families never build.
+**Grader pick for a required Grade.** Cross-vendor checks follow the review gate's crossFamily setting (default prefer: another vendor when available, never a blocker; the run names who checked and why). Read it once with the gate commands below (`CROSS_FAMILY`). With `prefer`, `model-id --pick judge --json --author "$BUILDER"` walks the `judge` role in order: the first member on a vendor other than the builder's that is not out of usage. When no other vendor is usable it takes the builder's vendor at once (`sameVendor: true`; its `why` says so); when every member is out of usage, the first member. With `off`, the pick has no `--author` and takes the first usable member. The pick always excludes this build's orchestrator: a family never grades work it orchestrated. Never wait on a grader: if the picked one cannot run, pick once more without it and grade with that. Say in the handoff which one ran and, when `sameVendor` is true, the pick's `why`. If no gate can run at all, the gate is **NOT RUN** — report it that way, never as a pass. Judgment-role families never build.
 
 ## Choose the builder once per task
 
@@ -227,18 +227,13 @@ plan.md must name the phases and their pass/fail criteria. End a phase before la
 
 ## The gate commands (read-only, always)
 
-Set `GATE` to the gate being run. Use `grade` only when the dedicated judge is required. Resolve that gate from its role and point `PROMPT_FILE` at its prompt.
+Set `GATE` to the gate being run. Use `grade` only when the dedicated judge is required. Point `PROMPT_FILE` at its prompt; the Bounce resolves the `advisor` role, the Grade picks its grader below.
 ```bash
 GATE=bounce                                     # the Bounce; GATE=grade for the Grade
-case "$GATE" in
-  bounce) eval "$(model-id --role advisor || echo 'echo "model-id failed: run acs install-model-id (see the Agent Config Studio README)" >&2; exit 1')" ;;
-  grade)  eval "$(model-id --role judge || echo 'echo "model-id failed: run acs install-model-id (see the Agent Config Studio README)" >&2; exit 1')" ;;
-esac
+[ "$GATE" = grade ] || eval "$(model-id --role advisor || echo 'echo "model-id failed: run acs install-model-id (see the Agent Config Studio README)" >&2; exit 1')"
 PROMPT_FILE="builds/<slug>/$GATE-prompt.md"     # bounce-prompt.md or grade-prompt.md: each gate reads its own
-# eval sets family=…, id=…, effort=… (and alt=…, the second opinion): the Grade contract's family and model id,
-# and the vendors (the id's prefix) the grader swap compares.
 ```
-The grader swap's setting, read once before the Grade:
+The Grade's cross-vendor setting, read once before the Grade:
 ```bash
 REVIEW_SCRIPT="$HOME/.agent-config-studio/review-gate/review.mjs"
 # prefer unless the runtime supports --cross-family and answers prefer or off: a runtime too old for --supports runs a
@@ -253,19 +248,37 @@ fi
 Write the gate's prompt to `$PROMPT_FILE` and run only its matching command in a fresh, read-only session with no MCP.
 ```bash
 ask-model --role advisor --prompt-file "$PROMPT_FILE"     # GATE=bounce
-ask-model --role judge --prompt-file "$PROMPT_FILE" --schema "${CODEX_HOME:-$HOME/.codex}/skills/build/grade.schema.json"       # GATE=grade
 ```
-GATE=grade swapped to the advisor role's second opinion, when the grader swap picks it:
+GATE=grade: pick the grader, write its prompt, then ask it. Set `ORCHESTRATOR` to the family running this build: a family never grades work it orchestrated, so the pick always excludes it. Write the Grade prompt to `$PROMPT_FILE` with the contract's `<resolved grader family>` and `<resolved model id>` left in; `pick_grader` fills them from its pick into the prompt that grader reads, and a replacement pick writes its own.
 ```bash
-ask-model --second --role advisor --prompt-file "$PROMPT_FILE" --schema "${CODEX_HOME:-$HOME/.codex}/skills/build/grade.schema.json"   # its alt at its altEffort; none set: no effort flag
+PICK_ARGS=(--pick judge --json)
+PICK_ARGS+=(--exclude "${ORCHESTRATOR:?set ORCHESTRATOR to the family running this build}")
+[ "$CROSS_FAMILY" = off ] || PICK_ARGS+=(--author "$BUILDER")
+pick_grader() {
+  GRADER=$(model-id "${PICK_ARGS[@]}" "$@" || exit 2) || { printf '%s\n' 'No grader: fix the judge role in ACS → Models → Roles, or run acs install-model-id.' >&2; return 2; }
+  family=$(jq -er '.family | strings | select(length > 0)' <<< "$GRADER") || return 2
+  id=$(jq -er '.id | strings | select(length > 0)' <<< "$GRADER") || return 2
+  GRADE_PROMPT="${PROMPT_FILE%.md}.$family.md"
+  sed -e "s|<resolved grader family>|$family|g" -e "s|<resolved model id>|$id|g" "$PROMPT_FILE" > "$GRADE_PROMPT"
+}
+pick_grader || exit 2
+rc=0
+ask-model --family "$family" --effort-from judge --prompt-file "$GRADE_PROMPT" --schema "${CODEX_HOME:-$HOME/.codex}/skills/build/grade.schema.json" || rc=$?   # its effort in the judge role, else its flavor's
+if [ "$rc" = 3 ] || [ "$rc" = 4 ]; then
+  pick_grader --exclude "$family" || exit 2
+  rc=0
+  ask-model --family "$family" --effort-from judge --prompt-file "$GRADE_PROMPT" --schema "${CODEX_HOME:-$HOME/.codex}/skills/build/grade.schema.json" || rc=$?
+fi
 ```
-Exit **64** from this call means the `advisor` role has no second opinion set: say so, skip the swapped Grade, never substitute another model silently, and tell the user to set the `advisor` role's second opinion in ACS → Models → Roles.
 ask-model picks the CLI from the model id and checks the answering model where the CLI reports one. A role or family
 that does not resolve exits 64: stop and fix the role in ACS → Models → Roles rather than running something else.
+`$rc` is the last ask's exit code. On 3 (the grader's CLI is not installed) or 4 (the call failed) the block has
+already picked once more with `--exclude "$family"` and asked that grader with its own prompt; say which ran. If that
+one fails too, the Grade is NOT RUN.
 
 **Bounce prompt** (critique a plan, no code yet): "Read plan.md and context.md in this folder. You are an adversarial reviewer with no attachment to this plan. Attack it: what's missing, what will break, what edge cases and failure modes did the author miss, where is the acceptance bar too weak to catch a bad build? Be concrete. List the gaps and why each matters; do not rewrite the plan."
 
-**Grade prompt.** Include the original requirements, relevant decisions, current evidence, and precise risk. Supply the approved criteria from the plan, brief, or inline bar with stable IDs. Ask the judge to read the committed result and return PASS or FAIL for each criterion with specific evidence. Missing proof fails. Ask for any real bugs outside the criteria. Ask for exactly one JSON object. Append the JSON output contract verbatim to each Grade and recheck prompt, with the resolved grader family and model id.
+**Grade prompt.** Include the original requirements, relevant decisions, current evidence, and precise risk. Supply the approved criteria from the plan, brief, or inline bar with stable IDs. Ask the judge to read the committed result and return PASS or FAIL for each criterion with specific evidence. Missing proof fails. Ask for any real bugs outside the criteria. Ask for exactly one JSON object. Append the JSON output contract verbatim to each Grade and recheck prompt; the Grade command fills in the grader family and model id from its pick.
 
 ```json
 {"family":"<resolved grader family>","model":"<resolved model id>","criteria":[{"id":"<criterion id>","criterion":"<exact criterion text>","verdict":"PASS","evidence":"<file:line or test evidence>"}],"findings":[{"likelihood":5,"impact":5,"protected":false,"trigger":"<concrete normal-use input, command or call path>","issue":"<real bug outside the criteria>","file":"<path>","line":"<line>","evidence":"<evidence>"}]}
@@ -304,7 +317,7 @@ Skip recheck when there were no failed criteria. It needs no close of its own. A
 ## Hard rules
 
 - The verifier never edits — all gate calls are read-only.
-- The grader is never the author's context. Cross-vendor per crossFamily (the grader swap above); a same-vendor grader is allowed and named in the handoff; if no gate can run, it is NOT RUN.
+- The grader is never the author's context. Cross-vendor per crossFamily (the grader pick above); a same-vendor grader is allowed and named in the handoff with the pick's `why`; if no gate can run, it is NOT RUN.
 - Never delete, skip, weaken, or narrow a test to make a criterion pass. A gamed check is a failed build.
 - A FAIL from Grade is not optional: fix it, or surface to the driver why the criterion is wrong.
 - Builders commit at every phase end; never push or open a PR. The orchestrator pushes and opens the PR with the review summary. Agents merge only through merge.mjs, which follows the review gate's merge policy (default off: the operator merges). Never gh pr merge, auto-merge or the merge button. Builders never run reviews, grades or other models themselves.

@@ -15,7 +15,13 @@ const realBefore = snapshotRealHomes();
 const { ok, done } = tests();
 const boxes = [];
 const box = (...a) => { const b = sandbox(...a); boxes.push(b); return b; };
-const review = (sb, repo, extra = {}) => sb.run(process.execPath, [path.join(sb.home, '.agent-config-studio/review-gate/review.mjs'), 'fix the loop'], { cwd: repo, extra: { REVIEW_BASE: 'main', ...extra } });
+// REVIEW_AUTHOR: an automatic pick needs it, and grok, on no sandbox's PATH, leaves every reviewer in the pool. A fresh,
+// empty usage snapshot keeps the installed resolver from running the real usage reader.
+const review = (sb, repo, extra = {}) => {
+  fs.mkdirSync(path.join(sb.home, '.agent-config-studio'), { recursive: true });
+  fs.writeFileSync(path.join(sb.home, '.agent-config-studio/usage-snapshot.json'), JSON.stringify({ takenAt: Date.now(), seats: [] }));
+  return sb.run(process.execPath, [path.join(sb.home, '.agent-config-studio/review-gate/review.mjs'), 'fix the loop'], { cwd: repo, extra: { REVIEW_BASE: 'main', REVIEW_AUTHOR: 'grok', ...extra } });
+};
 const logLines = (sb) => (sb.read(path.join(sb.home, '.agent-config-studio/review-log/review-log.jsonl')) || '').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
 
 console.log('\npacks install: nothing is written without a yes');

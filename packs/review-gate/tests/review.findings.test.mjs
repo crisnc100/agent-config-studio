@@ -525,15 +525,16 @@ test('X4 a fix-check finding whose main place is unchanged but whose instance th
   assert.deepEqual(check.findingDetails.map((f) => [f.id, f.severity, f.inFix]), [['x1', 'high', true]])
 })
 test('A1 review, fix-check and slice records carry author when REVIEW_AUTHOR is set, and empty when unset', () => {
-  // Unset REVIEW_AUTHOR: empty string on review, fix-check, and slice records.
-  const unsetReview = reviewed([scored()], { REVIEW_REVIEWER: '' })
+  // Unset REVIEW_AUTHOR: empty string on review, fix-check, and slice records. The reviewer is named: an automatic
+  // pick refuses to run without an author under crossFamily prefer.
+  const unsetReview = reviewed([scored()], { REVIEW_REVIEWER: 'sol' })
   assert.equal(unsetReview.author, '')
   commit({ 'src/one.js': lines({ 2: 'export const v2 = 22' }) })
-  allowed(script(['--fix-check', unsetReview.id], { REVIEW_REVIEWER: '' }))
+  allowed(script(['--fix-check', unsetReview.id], { REVIEW_REVIEWER: 'sol' }))
   const unsetCheck = records().at(-1)
   assert.equal(unsetCheck.kind, 'fix-check')
   assert.equal(unsetCheck.author, '')
-  const unsetSlice = reviewed([], { REVIEW_PATHS: 'src/one.js', REVIEW_REVIEWER: '' })
+  const unsetSlice = reviewed([], { REVIEW_PATHS: 'src/one.js', REVIEW_REVIEWER: 'sol' })
   assert.deepEqual(unsetSlice.paths, ['src/one.js'])
   assert.equal(unsetSlice.author, '')
 

@@ -242,8 +242,8 @@ test('no shipped file names a model: no registry family name and no model id', (
 test('skills that run models name roles through model-id, and point at the shared review runtime', () => {
   const skill = (id, harness, name) => readFileSync(join(PACKS, id, 'skills', harness, name, 'SKILL.md'), 'utf8')
   for (const harness of HARNESSES) {
-    for (const [id, name, role] of [['review-gate', 'code-review', 'reviewer'], ['build', 'build', 'advisor'], ['build', 'build', 'judge'], ['advisor', 'advisor', 'advisor'], ['second-opinion', 'second-opinion', 'reviewer']])
-      assert.match(skill(id, harness, name), new RegExp(`model-id --role ${role}`), `${id}/${harness}: ${role}`)
+    for (const [id, name, role, how = 'role'] of [['review-gate', 'code-review', 'reviewer'], ['build', 'build', 'advisor'], ['build', 'build', 'judge', 'pick'], ['advisor', 'advisor', 'advisor'], ['second-opinion', 'second-opinion', 'reviewer']])
+      assert.match(skill(id, harness, name), new RegExp(`model-id --${how} ${role}`), `${id}/${harness}: ${role}`)
     for (const [id, name] of [['review-gate', 'code-review'], ['build', 'build']]) {
       const body = skill(id, harness, name)
       assert.match(body, /\$HOME\/\.agent-config-studio\/review-gate\/review\.mjs/, `${id}/${harness}`)
@@ -394,7 +394,7 @@ test('no shipped skill looks up a role\'s alt or a family\'s effort with jq: ask
   const skill = (id, harness) => readFileSync(join(PACKS, id, 'skills', harness, id, 'SKILL.md'), 'utf8')
   for (const harness of HARNESSES) {
     assert.match(skill('advisor', harness), /^\s*second\)\s+who=\(--role advisor --second\)/m, `advisor/${harness}: second asks --second`)
-    assert.match(skill('build', harness), /^ask-model --second --role advisor --prompt-file /m, `build/${harness}: the swapped Grade asks --second`)
+    assert.match(skill('build', harness), /^ask-model --family "\$family" --effort-from judge --prompt-file /m, `build/${harness}: the Grade asks its picked grader's effort with --effort-from`)
     assert.equal(skill('second-opinion', harness).match(/^\s*\(?\s*ask-model --family "\$family" --effort-from "\$ROLES" --prompt-file /gm)?.length, 2, `second-opinion/${harness}: one call and the parallel one`)
     const rolesLine = 'ROLES=second-opinion,advisor,reviewer; case "$(model-id --role second-opinion --json 2>&1 || true)" in *\'unknown role "second-opinion"\'*) ROLES=advisor,reviewer ;; esac'
     const so = skill('second-opinion', harness).split('\n')

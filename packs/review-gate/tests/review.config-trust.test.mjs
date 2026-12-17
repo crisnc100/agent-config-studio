@@ -47,7 +47,7 @@ const CLASSIFY = join(TOOLS, 'classify')
 node(CLASSIFY, classifierBody('classifier'))
 
 const environment = (extra = {}) => ({ PATH: [BIN, dirname(process.execPath), '/usr/bin', '/bin'].join(':'), HOME, GIT_CONFIG_GLOBAL: join(HOME, 'isolated.gitconfig'), GIT_CONFIG_NOSYSTEM: '1',
-  CODEX_HOME: join(HOME, '.codex'), GROK_HOME: join(HOME, '.grok'), TMPDIR: ROOT, ...extra })
+  CODEX_HOME: join(HOME, '.codex'), GROK_HOME: join(HOME, '.grok'), TMPDIR: ROOT, REVIEW_AUTHOR: 'claude', ...extra })
 function git(...args) {
   const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: REPO, env: environment(), encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)

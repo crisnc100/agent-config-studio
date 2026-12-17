@@ -45,8 +45,8 @@ function wfStepOn(step, ctx) {
  * { kind, k, models?: [{ family, effort }], join?: 'or'|'and', v?, n?, unset? }: k the role, n a note.
  */
 function wfRoleChip(roleName, step, ctx, { note = null } = {}) {
-  // Cross-vendor checks off means no Grade swap, whatever the roles say (or before they load).
-  const noSwap = step.swap === 'grade' && ctx.settings?.crossFamily === 'off' ? 'no swap: Cross-vendor checks is off in the review gate\'s settings' : null;
+  // Cross-vendor checks off means the Grade walks the judge role in order, whatever the roles say (or before they load).
+  const noSwap = step.swap === 'grade' && ctx.settings?.crossFamily === 'off' ? 'in role order: Cross-vendor checks is off in the review gate\'s settings' : null;
   if (!ctx.roles) return { kind: 'role', k: roleName, v: ctx.rolesError ? 'roles unavailable' : 'reading…', n: noSwap };
   const role = ctx.roles.find((r) => r.name === roleName);
   if (!role || role.unset) return { kind: 'role', k: roleName, unset: true, n: noSwap };
@@ -60,15 +60,9 @@ function wfRoleChip(roleName, step, ctx, { note = null } = {}) {
   let n = note;
   if (models.length > 1 && join === 'or') n = step.pool || (step.noteMany ?? n);
   if (step.swap === 'grade') {
-    // The Grade's grader swap (build SKILL.md): the advisor's second opinion when the builder shares the judge's vendor,
-    // unless the review gate's cross-vendor checks are off.
-    const advisor = ctx.roles.find((r) => r.name === 'advisor');
-    const alt = advisor && !advisor.unset ? wfAlt(advisor) : null;
-    const judge = wfName(models[0].family);
-    if (noSwap) n = noSwap;
-    else if (!alt) n = `when the builder is the same vendor as ${judge}: the advisor's second opinion instead (not set)`;
-    else if (wfVendor(alt.id) && wfVendor(alt.id) === wfVendor(models[0].id)) n = `no swap: the advisor's second opinion, ${wfName(alt.family)}, is the same vendor as ${judge}`;
-    else n = `${wfName(alt.family)} instead when the builder is the same vendor as ${judge}`;
+    // The Grade's grader pick (build SKILL.md, `model-id --pick judge`): the judge role in order, skipping the builder's
+    // vendor and members out of usage; the builder's vendor when no other vendor has usage left.
+    n = noSwap || 'the first on a vendor other than the builder\'s with usage left; the builder\'s vendor when no other has any';
   }
   return { kind: 'role', k: roleName, models, join, n };
 }

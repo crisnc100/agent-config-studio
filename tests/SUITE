@@ -92,6 +92,7 @@ tests/models-fable-prev.mjs                           ci:offline
 tests/roles.mjs                                       ci:offline
 # Task-scoped builder picks, cached usage eligibility and the installed Jev path with a stub CLI.
 tests/roles-pick.mjs                                  ci:offline
+tests/roles-role-pick.mjs                             ci:offline
 # Builder pick auto-refresh when the usage snapshot is stale or missing, from checkout and installed copy (temp HOMEs, fake reader).
 tests/model-id-refresh.mjs                            ci:offline
 # …and through the server and in-process: edits, the write boundary, Describe with a fake claude (temp HOME).
@@ -300,6 +301,7 @@ packs/review-gate/tests/review.skills.test.mjs        manual                    
 packs/review-gate/tests/review.slices.test.mjs        ci:packs ci-only
 packs/review-gate/tests/review.test.mjs               ci:packs ci-only
 packs/review-gate/tests/review.tier.test.mjs          ci:packs ci-only
+packs/review-gate/tests/review.usage.test.mjs         ci:packs ci-only
 packs/review-gate/tests/review.watch.test.mjs         ci:packs ci-only
 packs/review-gate/tests/review.worktree.test.mjs      ci:packs ci-only
 

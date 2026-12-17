@@ -38,7 +38,7 @@ if (mode === 'hang') {
   const seats = payload.map((s) => ({
     ...s,
     observedAt: s.observedAt ?? now,
-    windows: (s.windows || []).map((w) => ({ ...w, resetsAt: w.resetsAt ?? now + 3_600_000 })),
+    windows: (s.windows || []).map((w) => ({ ...w, resetsAt: w.resetsAt ?? now + 7 * 86_400_000 })),
   }));
   const dest = path.join(home, '.agent-config-studio', 'usage-snapshot.json');
   fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -84,7 +84,7 @@ const writeSnapshot = (home, takenAt, seats) => {
   const normalized = seats.map((s) => ({
     ...s,
     observedAt: s.observedAt ?? takenAt,
-    windows: (s.windows || []).map((w) => ({ ...w, resetsAt: w.resetsAt ?? Date.now() + 3_600_000 })),
+    windows: (s.windows || []).map((w) => ({ ...w, resetsAt: w.resetsAt ?? Date.now() + 7 * 86_400_000 })),
   }));
   writeJson(studio(home, 'usage-snapshot.json'), { takenAt, seats: normalized });
 };

@@ -122,6 +122,25 @@ function onlyCall(calls, cli, label) {
   return calls[cli][0]
 }
 
+// A fresh, empty usage snapshot: a pick reads it (every member usable) instead of running the real usage reader.
+const freshUsage = () => put(join(HOME, '.agent-config-studio/usage-snapshot.json'), J({ takenAt: Date.now(), seats: [] }))
+// A builder on another CLI than this id's, so the Grade's cross-vendor pick keeps the judge role's first member.
+const otherBuilder = (id) => (cliOf(id) === 'claude' ? 'sol' : 'opus')
+const judgeId = () => models[JSON.parse(spawnSync(join(BIN, 'model-id'), ['--role', 'judge', '--json'], { env: { HOME, PATH }, encoding: 'utf8' }).stdout).family]
+/**
+ * The build skill's Grade: its pick, prompt and ask, run with the builder, the cross-vendor setting and the
+ * orchestrator given. haiku, the default orchestrator, is in no judge role these tests set.
+ */
+const gradeScript = (body, builder, cross = 'prefer', orchestrator = 'haiku') =>
+  `BUILDER=${builder}\nCROSS_FAMILY=${cross}\n${orchestrator === null ? '' : `ORCHESTRATOR=${orchestrator}\n`}${fill(block(body, /^PICK_ARGS=\(--pick judge --json\)/m))}\n`
+// ask-model's own argv for each call, as the skill passed it, in call order: an empty --effort and no --effort look the same to the CLI.
+const ASKED = join(ROOT, 'asked')
+const recordAsks = (failFirst = 0) =>
+  `ask-model() { n=$(( \${n:-0} + 1 )); printf '%s\\0' "$@" > ${J(ASKED)}.$n; [ "$n" = 1 ] && [ ${failFirst} != 0 ] && return ${failFirst}; command ask-model "$@"; }\n`
+const asks = () => readdirSync(ROOT).filter((f) => f.startsWith('asked.')).sort().map((f) => readFileSync(join(ROOT, f), 'utf8').split('\0').slice(0, -1))
+const clearAsks = () => { for (const f of readdirSync(ROOT)) if (f.startsWith('asked.')) rmSync(join(ROOT, f)) }
+const flagValue = (argv, flag) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : null)
+
 test('fixture: bash, the stub CLIs, model-id and jq are on the test PATH', () => {
   assert.ok(SHELLS.includes('/bin/bash'), 'bash runs the skills\' snippets')
   assert.ok(jq, 'jq is on PATH: the skills\' commands use it')
@@ -133,20 +152,21 @@ test('fixture: bash, the stub CLIs, model-id and jq are on the test PATH', () =>
 test('build (codex): the Bounce runs on bounce-prompt.md and the Grade on grade-prompt.md, each on its role\'s model', () => {
   const codexSkill = skill('build/skills/codex/build/SKILL.md')
   const setup = block(codexSkill, /^GATE=bounce/m)
-  const asks = block(codexSkill, /^ask-model --role advisor/m).split('\n')
+  const bounce = block(codexSkill, /^ask-model --role advisor/m).split('\n').find((line) => line.startsWith('ask-model --role advisor '))
+  assert.match(bounce, /# GATE=bounce$/, 'the advisor line is the bounce')
   assert.doesNotMatch(codexSkill, /cat builds\/<slug>\/grade-prompt\.md/, 'no gate reads the Grade prompt by a fixed name')
   // Fresh defaults, then roles that put the two gates on the other two CLIs.
   for (const doc of [null, { roles: { advisor: { use: ['sol'] }, judge: { use: ['grok'] } } }]) {
     roles(doc)
+    freshUsage()
     for (const shell of SHELLS) {
       for (const [gate, role, own, other] of [['bounce', 'advisor', 'THE BOUNCE PROMPT', 'THE GRADE PROMPT'], ['grade', 'judge', 'THE GRADE PROMPT', 'THE BOUNCE PROMPT']]) {
         put(join(WORK, 'builds/s/bounce-prompt.md'), 'THE BOUNCE PROMPT')
         put(join(WORK, 'builds/s/grade-prompt.md'), 'THE GRADE PROMPT')
         const id = models[JSON.parse(spawnSync(join(BIN, 'model-id'), ['--role', role, '--json'], { env: { HOME, PATH }, encoding: 'utf8' }).stdout).family]
-        const ask = asks.find((line) => line.includes(`--role ${role} `))
-        assert.match(ask, new RegExp(`# GATE=${gate}$`), `the ${role} line is the ${gate}`)
+        const ask = gate === 'bounce' ? `${fill(bounce)}\n` : gradeScript(codexSkill, otherBuilder(id))
         const cli = cliOf(id)
-        const argv = onlyCall(run(shell, `${fill(setup.replace(/^GATE=bounce/m, `GATE=${gate}`))}\n${fill(ask)}\n`), cli, `${shell} ${gate} ${J(doc)}`)
+        const argv = onlyCall(run(shell, `${fill(setup.replace(/^GATE=bounce/m, `GATE=${gate}`))}\n${ask}`), cli, `${shell} ${gate} ${J(doc)}`)
         assertPromptSent(cli, argv, own, `${shell} ${gate}`)
         assert.ok(!promptOf(cli, argv).includes(other) && !argv.includes(other), `${shell} ${gate} never sends the other gate's prompt`)
         assert.equal(modelIn(cli, argv), id, `${shell} ${gate} runs the ${role} role's model`)
@@ -158,18 +178,19 @@ test('build (codex): the Bounce runs on bounce-prompt.md and the Grade on grade-
 test('build (claude): its gates send their own prompt files through ask-model, so the Bounce cannot get the Grade\'s', () => {
   const claudeSkill = skill('build/skills/claude/build/SKILL.md')
   assert.doesNotMatch(claudeSkill, /\$\(cat [^)]*-prompt\.md/)
-  const asks = block(claudeSkill, /^ask-model --role advisor/m).split('\n')
+  const bounce = block(claudeSkill, /^ask-model --role advisor/m).split('\n').find((line) => line.startsWith('ask-model --role advisor '))
+  assert.match(bounce, /# Bounce$/, 'the advisor line is the Bounce')
   for (const doc of [null, { roles: { advisor: { use: ['sol'] }, judge: { use: ['grok'] } } }]) {
     roles(doc)
+    freshUsage()
     for (const shell of SHELLS) {
       for (const [gate, role, own, other] of [['Bounce', 'advisor', 'THE BOUNCE PROMPT', 'THE GRADE PROMPT'], ['Grade', 'judge', 'THE GRADE PROMPT', 'THE BOUNCE PROMPT']]) {
         put(join(WORK, 'builds/s/bounce-prompt.md'), 'THE BOUNCE PROMPT')
         put(join(WORK, 'builds/s/grade-prompt.md'), 'THE GRADE PROMPT')
         const id = models[JSON.parse(spawnSync(join(BIN, 'model-id'), ['--role', role, '--json'], { env: { HOME, PATH }, encoding: 'utf8' }).stdout).family]
-        const ask = asks.find((line) => line.startsWith(`ask-model --role ${role} `))
-        assert.match(ask, new RegExp(`# ${gate}$`), `the ${role} line is the ${gate}`)
+        const ask = gate === 'Bounce' ? `${fill(bounce)}\n` : gradeScript(claudeSkill, otherBuilder(id))
         const cli = cliOf(id)
-        const argv = onlyCall(run(shell, `${fill(ask)}\n`), cli, `${shell} ${gate} ${J(doc)}`)
+        const argv = onlyCall(run(shell, ask), cli, `${shell} ${gate} ${J(doc)}`)
         assertPromptSent(cli, argv, own, `${shell} ${gate}`)
         assert.ok(!promptOf(cli, argv).includes(other) && !argv.includes(other), `${shell} ${gate} sends its own prompt only: ${argv.join(' ')}`)
         assert.equal(modelIn(cli, argv), id, `${shell} ${gate} runs the ${role} role's model`)
@@ -284,29 +305,38 @@ for (const harness of ['claude', 'codex']) {
   })
 }
 
-// ── build: the Grade on the advisor role's second opinion, when the grader swap picks it ──
+// ── build: the Grade runs the grader its pick chose, at that grader's effort in the judge role ──
 for (const harness of ['claude', 'codex']) {
-  test(`build (${harness}): the swapped Grade runs the second opinion at its effort, and with none set passes no --effort`, () => {
+  test(`build (${harness}): the Grade runs the picked grader at its judge-role effort, and with none set passes no --effort`, () => {
     const body = skill(`build/skills/${harness}/build/SKILL.md`)
-    const swap = block(body, /^ask-model --second --role advisor/m)
     // The codex copy's command reads $PROMPT_FILE, which its gate setup sets for GATE=grade.
     const setup = harness === 'codex' ? `${fill(block(body, /^GATE=bounce/m).replace(/^GATE=bounce/m, 'GATE=grade'))}\n` : ''
+    // [label, roles, builder (null: one on another CLI than the role's first member), the graded family (null: the role's first), CLI effort]
+    const distinct = { roles: { judge: { use: [{ family: 'fable', effort: 'low' }, { family: 'sol', effort: 'xhigh' }] } } }
     const cases = [
-      ['fresh defaults: the second opinion\'s own effort', null, 'high'],
-      ['no effort set for the second opinion: no --effort at all', { roles: { advisor: { effort: null } } }, null],
+      ['fresh defaults: the judge role\'s effort', null, null, null, 'high'],
+      ['a member effort in the judge role', { roles: { judge: { use: [{ family: 'sol', effort: 'xhigh' }] } } }, null, null, 'xhigh'],
+      ['the first member, at its own effort', distinct, 'sol', 'fable', 'low'],
+      ['the second member, picked past the builder\'s vendor, at its own effort, not the first\'s', distinct, 'opus', 'sol', 'xhigh'],
+      ['no effort set for the grader: no --effort at all', { roles: { judge: { use: ['sol'], effort: null } }, flavor: { sol: { effort: null } } }, null, null, null],
     ]
     for (const shell of SHELLS) {
-      for (const [label, doc, expected] of cases) {
+      for (const [label, doc, builder, graded, expected] of cases) {
         roles(doc)
+        freshUsage()
         put(join(WORK, 'builds/s/bounce-prompt.md'), 'THE BOUNCE PROMPT')
         put(join(WORK, 'builds/s/grade-prompt.md'), 'THE GRADE PROMPT')
-        const role = JSON.parse(spawnSync(join(BIN, 'model-id'), ['--role', 'advisor', '--json'], { env: { HOME, PATH }, encoding: 'utf8' }).stdout)
-        assert.equal(role.altEffort, expected ?? '', `${label}: the roles give this altEffort`)
-        const id = models[role.alt]
+        const id = graded ? models[graded] : judgeId()
         const cli = cliOf(id)
-        const argv = onlyCall(run(shell, `${setup}${fill(swap)}\n`), cli, `${shell} ${label}`)
+        clearAsks()
+        const argv = onlyCall(run(shell, `${setup}${recordAsks()}${gradeScript(body, builder ?? otherBuilder(id))}`), cli, `${shell} ${label}`)
         assert.equal(effortIn(cli, argv), expected, `${shell} ${label}: ${argv.join(' ')}`)
-        assert.equal(modelIn(cli, argv), id, `${shell} ${label}: the second opinion's model`)
+        assert.equal(modelIn(cli, argv), id, `${shell} ${label}: the picked grader's model`)
+        const [asked, ...more] = asks()
+        assert.equal(more.length, 0, `${shell} ${label}: one ask`)
+        assert.equal(flagValue(asked, '--effort'), null, `${shell} ${label}: the skill passes ask-model no --effort; --effort-from judge decides`)
+        assert.equal(flagValue(asked, '--effort-from'), 'judge', `${shell} ${label}`)
+        assert.equal(flagValue(asked, '--family'), graded ?? JSON.parse(spawnSync(join(BIN, 'model-id'), ['--role', 'judge', '--json'], { env: { HOME, PATH }, encoding: 'utf8' }).stdout).family, `${shell} ${label}`)
         assertPromptSent(cli, argv, 'THE GRADE PROMPT', `${shell} ${label}`)
         assert.ok(!promptOf(cli, argv).includes('THE BOUNCE PROMPT') && !argv.includes('THE BOUNCE PROMPT'), `${shell} ${label}: the Grade's prompt only`)
       }
@@ -314,22 +344,92 @@ for (const harness of ['claude', 'codex']) {
   })
 }
 
-// ── the advisor's second opinion with no effort set asks the way build's swapped Grade does ──
+// ── build: under prefer the Grade skips the builder's vendor; with cross-vendor checks off it takes role order ──
 for (const harness of ['claude', 'codex']) {
-  test(`advisor (${harness}): the second opinion with no effort set passes no --effort, the same as build's swapped Grade`, () => {
+  test(`build (${harness}): the Grade's pick skips the builder's vendor under prefer and keeps role order under off`, () => {
+    const body = skill(`build/skills/${harness}/build/SKILL.md`)
+    const setup = harness === 'codex' ? `${fill(block(body, /^GATE=bounce/m).replace(/^GATE=bounce/m, 'GATE=grade'))}\n` : ''
+    roles({ roles: { judge: { use: ['fable', 'sol'] } } })
+    freshUsage()
+    put(join(WORK, 'builds/s/grade-prompt.md'), 'THE GRADE PROMPT')
+    for (const shell of SHELLS) {
+      const prefer = onlyCall(run(shell, `${setup}${gradeScript(body, 'opus')}`), 'codex', `${shell} prefer`)
+      assert.equal(modelIn('codex', prefer), models.sol, `${shell}: an opus builder is graded on another vendor`)
+      const off = onlyCall(run(shell, `${setup}${gradeScript(body, 'opus', 'off')}`), 'claude', `${shell} off`)
+      assert.equal(modelIn('claude', off), models.fable, `${shell}: with off, the judge role's first member`)
+    }
+  })
+}
+
+// ── build: the Grade picks, then writes the grader's identity into its prompt, then asks; a replacement re-writes it ──
+const CONTRACT = '{"family":"<resolved grader family>","model":"<resolved model id>","criteria":[]}'
+const contractFor = (family) => `THE GRADE PROMPT\n{"family":"${family}","model":"${models[family]}","criteria":[]}`
+for (const harness of ['claude', 'codex']) {
+  test(`build (${harness}): the Grade prompt carries the picked grader's family and id, and a replacement pick's own`, () => {
+    const body = skill(`build/skills/${harness}/build/SKILL.md`)
+    const code = block(body, /^PICK_ARGS=\(--pick judge --json\)/m).split('\n')
+    const at = (pattern) => code.findIndex((line) => pattern.test(line))
+    assert.ok(at(/^pick_grader \|\| exit 2$/) > 0 && at(/^pick_grader \|\| exit 2$/) < at(/^ask-model /), 'the pick and its prompt come before the ask')
+    assert.ok(at(/^  pick_grader --exclude "\$family"/) < code.findIndex((line, i) => i > at(/^  pick_grader --exclude/) && /^  ask-model /.test(line)), 'the replacement pick and its prompt come before its ask')
+    const setup = harness === 'codex' ? `${fill(block(body, /^GATE=bounce/m).replace(/^GATE=bounce/m, 'GATE=grade'))}\n` : ''
+    roles({ roles: { judge: { use: ['fable', 'sol'] } } })
+    freshUsage()
+    for (const shell of SHELLS) {
+      put(join(WORK, 'builds/s/grade-prompt.md'), `THE GRADE PROMPT\n${CONTRACT}`)
+      const first = onlyCall(run(shell, `${setup}${gradeScript(body, 'sol')}`), 'claude', `${shell} first pick`)
+      assertPromptSent('claude', first, contractFor('fable'), `${shell} first pick`)
+      assert.equal(readFileSync(join(WORK, 'builds/s/grade-prompt.md'), 'utf8'), `THE GRADE PROMPT\n${CONTRACT}`, `${shell}: the written prompt keeps its placeholders`)
+      // The first grader's call fails (4): the replacement pick skips it and its prompt names the replacement.
+      for (const failure of [3, 4]) {
+        clearAsks()
+        const calls = run(shell, `${setup}${recordAsks(failure)}${gradeScript(body, 'sol')}`)
+        const [failed, replaced, ...more] = asks()
+        assert.equal(more.length, 0, `${shell} ${failure}: one replacement`)
+        assert.deepEqual([flagValue(failed, '--family'), flagValue(replaced, '--family')], ['fable', 'sol'], `${shell} ${failure}`)
+        assert.equal(readFileSync(join(WORK, flagValue(failed, '--prompt-file')), 'utf8'), contractFor('fable'), `${shell} ${failure}: the first prompt`)
+        const again = onlyCall(calls, 'codex', `${shell} ${failure}: the replacement`)
+        assert.equal(modelIn('codex', again), models.sol)
+        assertPromptSent('codex', again, contractFor('sol'), `${shell} ${failure}: the replacement's prompt names it`)
+      }
+    }
+  })
+}
+
+// ── build: the Grade never picks the family that orchestrated the build, whatever the judge role's notes say ──
+for (const harness of ['claude', 'codex']) {
+  test(`build (${harness}): the Grade's pick excludes the orchestrator's family, the replacement pick too`, () => {
+    const body = skill(`build/skills/${harness}/build/SKILL.md`)
+    const setup = harness === 'codex' ? `${fill(block(body, /^GATE=bounce/m).replace(/^GATE=bounce/m, 'GATE=grade'))}\n` : ''
+    roles({ roles: { judge: { use: ['fable', 'sol', 'grok'] } } })
+    freshUsage()
+    put(join(WORK, 'builds/s/grade-prompt.md'), 'THE GRADE PROMPT')
+    for (const shell of SHELLS) {
+      const off = onlyCall(run(shell, `${setup}${gradeScript(body, 'opus', 'off', 'fable')}`), 'codex', `${shell} off`)
+      assert.equal(modelIn('codex', off), models.sol, `${shell}: the orchestrator, first in role order, is skipped`)
+      clearAsks()
+      run(shell, `${setup}${recordAsks(4)}${gradeScript(body, 'opus', 'off', 'fable')}`)
+      assert.deepEqual(asks().map((a) => flagValue(a, '--family')), ['sol', 'grok'], `${shell}: the replacement skips the orchestrator too`)
+      // No orchestrator named: no pick and no model call.
+      clearAsks()
+      const none = run(shell, `${setup}${recordAsks()}${gradeScript(body, 'opus', 'off', null)}`)
+      assert.deepEqual([none.claude.length, none.codex.length, none.grok.length, asks().length], [0, 0, 0, 0], `${shell}: no ORCHESTRATOR, no Grade`)
+    }
+  })
+}
+
+// ── the advisor's second opinion with no effort set passes no effort flag at all ──
+for (const harness of ['claude', 'codex']) {
+  test(`advisor (${harness}): the second opinion with no effort set passes no --effort`, () => {
     const advisor = fill(block(skill(`advisor/skills/${harness}/advisor/SKILL.md`), /^METHOD=advisor/m).replace(/^METHOD=advisor/m, 'METHOD=second'))
-    const build = skill(`build/skills/${harness}/build/SKILL.md`)
-    const gradeSetup = harness === 'codex' ? `${fill(block(build, /^GATE=bounce/m).replace(/^GATE=bounce/m, 'GATE=grade'))}\n` : ''
-    const grade = `${gradeSetup}${fill(block(build, /^ask-model --second --role advisor/m))}`
     // ask-model's own argv, as the skill passed it: an empty --effort and no --effort look the same to the CLI.
     const asked = join(ROOT, 'ask-model.argv')
     const record = `ask-model() { printf '%s\\0' "$@" > ${J(asked)}; command ask-model "$@"; }\n`
-    roles({ roles: { advisor: { effort: null } } })   // build's case: no effort set for the second opinion
+    roles({ roles: { advisor: { effort: null } } })
     const role = JSON.parse(spawnSync(join(BIN, 'model-id'), ['--role', 'advisor', '--json'], { env: { HOME, PATH }, encoding: 'utf8' }).stdout)
     assert.equal(role.altEffort, '', 'no own, role or flavor effort: the resolver gives an empty altEffort')
     for (const shell of SHELLS) {
       const result = {}
-      for (const [name, script] of [['advisor', advisor], ['build', grade]]) {
+      for (const [name, script] of [['advisor', advisor]]) {
         put(join(WORK, 'builds/s/bounce-prompt.md'), 'THE BOUNCE PROMPT')
         put(join(WORK, 'builds/s/grade-prompt.md'), 'THE GRADE PROMPT')
         rmSync(asked, { force: true })
@@ -338,7 +438,6 @@ for (const harness of ['claude', 'codex']) {
         result[name] = { askModelEffort: askArgv.includes('--effort') ? askArgv[askArgv.indexOf('--effort') + 1] : null, cliEffort: effortIn(cliOf(models[role.alt]), argv) }
       }
       assert.deepEqual(result.advisor, { askModelEffort: null, cliEffort: null }, `${shell}: the advisor passes no --effort at all, not an empty one`)
-      assert.deepEqual(result.advisor, result.build, `${shell}: the advisor's second opinion asks as build's swapped Grade does`)
     }
   })
 }
@@ -407,7 +506,7 @@ test('the build skill’s direct effort lookup ignores the builder alt and retai
 
 // ── build: both Grade calls ask for the shipped verdict schema, through each CLI's own structured-output flag ──
 for (const harness of ['claude', 'codex']) {
-  test(`build (${harness}): the Grade and the swapped Grade ask with --schema, the grade.schema.json installed beside the skill`, () => {
+  test(`build (${harness}): the Grade asks with --schema, the grade.schema.json installed beside the skill`, () => {
     const body = skill(`build/skills/${harness}/build/SKILL.md`)
     const shipped = readFileSync(join(PACKS, 'build/skills', harness, 'build/grade.schema.json'), 'utf8')
     assert.equal(shipped, readFileSync(join(PACKS, 'build/skills', harness === 'claude' ? 'codex' : 'claude', 'build/grade.schema.json'), 'utf8'), 'both twins ship the same schema')
@@ -418,20 +517,18 @@ for (const harness of ['claude', 'codex']) {
     assert.deepEqual(schema.properties.criteria.items.properties.verdict.enum, ['PASS', 'FAIL'])
     assert.deepEqual(Object.keys(schema.properties.findings.items.properties).sort(), ['evidence', 'file', 'impact', 'issue', 'likelihood', 'line', 'protected', 'trigger'])
     const installed = join(HOME, harness === 'claude' ? '.claude' : '.codex', 'skills/build/grade.schema.json')
-    const judge = block(body, /^ask-model --role advisor/m).split('\n').find((line) => line.includes('--role judge '))
-    const swap = block(body, /^ask-model --second --role advisor/m)
     const setup = harness === 'codex' ? `${fill(block(body, /^GATE=bounce/m).replace(/^GATE=bounce/m, 'GATE=grade'))}\n` : ''
-    // Fresh defaults put the judge on claude; these roles put it on codex and grok, and the second opinion on each.
-    for (const doc of [null, { roles: { judge: { use: ['sol'] }, advisor: { alt: 'fable' } } }, { roles: { judge: { use: ['grok'] } } }]) {
+    // Fresh defaults put the judge on claude; these roles put it on codex and grok.
+    for (const doc of [null, { roles: { judge: { use: ['sol'] } } }, { roles: { judge: { use: ['grok'] } } }]) {
       roles(doc)
+      freshUsage()
       put(installed, shipped)
       put(join(WORK, 'builds/s/grade-prompt.md'), 'THE GRADE PROMPT')
-      for (const [name, line, role] of [['the Grade', judge, 'judge'], ['the swapped Grade', swap, 'advisor']]) {
-        const resolved = JSON.parse(spawnSync(join(BIN, 'model-id'), ['--role', role, '--json'], { env: { HOME, PATH }, encoding: 'utf8' }).stdout)
-        const id = role === 'advisor' ? resolved.altId : resolved.id
+      {
+        const id = judgeId()
         for (const shell of SHELLS) {
-          const label = `${shell} ${name} ${J(doc)}`
-          const argv = onlyCall(run(shell, `${setup}${fill(line)}\n`), cliOf(id), label)
+          const label = `${shell} the Grade ${J(doc)}`
+          const argv = onlyCall(run(shell, `${setup}${gradeScript(body, otherBuilder(id))}`), cliOf(id), label)
           assert.equal(modelIn(cliOf(id), argv), id, `${label}: the role's model`)
           assertPromptSent(cliOf(id), argv, 'THE GRADE PROMPT', label)
           if (cliOf(id) === 'codex') assert.equal(argv[argv.indexOf('--output-schema') + 1], installed, `${label}: codex gets the file`)

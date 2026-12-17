@@ -687,7 +687,7 @@ function pkRunsView(sec, pack, card) {
   if (wf.note) sec.appendChild(el('p', 'pk-flow-note', wf.note));
   if (pack.id === 'build') {
     const cross = PK_CROSS_MODES.find(([m]) => m === (PK.data.settings?.crossFamily || 'prefer'))[1];
-    sec.appendChild(el('p', 'pk-cross-note', `The Grade's vendor swap follows Cross-vendor checks in the review gate's settings (now: ${cross}).`));
+    sec.appendChild(el('p', 'pk-cross-note', `The Grade's grader pick follows Cross-vendor checks in the review gate's settings (now: ${cross}).`));
   }
   if (wfRoles(wf).length) sec.appendChild(el('p', 'pk-rail-note', 'Models come from your roles on the Models page.'));
 }
@@ -851,7 +851,7 @@ const PK_MERGE_POLICIES = [
   ['always', 'Low and medium-risk PRs', 'An agent may merge low- and medium-risk PRs; high-risk always waits for you.'],
 ];
 const PK_CROSS_MODES = [
-  ['prefer', 'Prefer another vendor', 'Reviews, grades and the security pass use a model from another vendor when one is available; never a blocker.'],
+  ['prefer', 'Prefer another vendor', 'A review or Grade goes to a model from another vendor when one is usable, else to the same vendor at once; never a blocker. The security pass keeps its role order.'],
   ['off', 'Off', 'Any reviewer in your roles may check any work.'],
 ];
 const PK_WATCH_MODES = [

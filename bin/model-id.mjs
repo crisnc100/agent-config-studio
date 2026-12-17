@@ -11,6 +11,9 @@
  *   model-id --install       copy this resolver (and ask-model) out of the checkout and link them in ~/.local/bin
  *   model-id --role <name>   family=… id=… effort=… alt=…  (add --json for the whole role)
  *   model-id --pick builder --json [--design] [--exclude <family>]… [--task-file <path>]
+ *   model-id --pick <role> --json [--author <family>] [--exclude <family>]…
+ *                            any other role: the first usable member, on a vendor other than the author's when one is
+ *                            usable (lib/roles.js pickRole)
  *   model-id --flavor <fam>  how to brief that family, as plain text
  *   model-id --roles         every role → family, id, effort, alt (--table is families only)
  *   model-id --effort <fam> [--role <role>[,<role>…]] [--no-alt]
@@ -46,7 +49,7 @@ const USAGE_SOURCE_FILE = path.join(SELF_ROOT, 'usage-source.json');
 const USAGE_REFRESH_TIMEOUT_MS = 20_000;
 /** The whole interface, said when a role flag is misused (the bare usage line below stays as it was). */
 const FULL_USAGE = 'usage: model-id <family|raw-id> | --table | --json | --lint [paths] | --sidecars | --install | --role <name> [--json] | --flavor <family> [--json] | --roles [--json] | --effort <family> [--role <role>[,<role>…]] [--no-alt] [--json]';
-const PICK_USAGE = 'usage: model-id --pick builder --json [--design] [--exclude <family>]… [--task-file <path>]';
+const PICK_USAGE = 'usage: model-id --pick builder --json [--design] [--exclude <family>]… [--task-file <path>] | --pick <role> --json [--author <family>] [--exclude <family>]…';
 const tilde = (p) => (p.startsWith(homeDir() + path.sep) ? '~' + p.slice(homeDir().length) : p);
 
 function unresolved(name, why) {
@@ -318,22 +321,33 @@ function pickCli(argv, R) {
   };
   const jsonFirst = argv[0] === '--json';
   const roleAt = jsonFirst ? 2 : 1;
-  if (argv[roleAt] !== 'builder') die(`--pick only accepts builder — ${PICK_USAGE}`);
+  const role = argv[roleAt];
+  if (role === undefined || role.startsWith('-')) die(`--pick needs a role — ${PICK_USAGE}`);
+  const builder = role === 'builder';
   const exclude = [];
-  let json = jsonFirst, design = false, taskFile;
+  let json = jsonFirst, design = false, taskFile, author;
   for (let i = roleAt + 1; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--json' && !json) json = true;
-    else if (arg === '--design' && !design) design = true;
-    else if (arg === '--exclude' || (arg === '--task-file' && taskFile === undefined)) {
+    else if (builder && arg === '--design' && !design) design = true;
+    else if (arg === '--exclude' || (builder && arg === '--task-file' && taskFile === undefined) || (!builder && arg === '--author' && author === undefined)) {
       const value = argv[++i];
       if (!value || value.startsWith('-')) die(`${arg} needs a value`);
       if (arg === '--exclude') exclude.push(value);
+      else if (arg === '--author') author = value;
       else taskFile = value;
     } else die(`unexpected argument ${JSON.stringify(arg)} — ${PICK_USAGE}`);
   }
-  if (!json) die('--pick builder requires --json');
+  if (!json) die(`--pick ${role} requires --json`);
   if (R.missing) die(R.missing);
+  if (!builder) {
+    if (typeof R.pickRole !== 'function') die('this resolver has no role picker — run: acs install-model-id');
+    const result = R.pickRole(role, { author, exclude, refreshUsage: refreshUsageSnapshot });
+    if (result.pauseError) process.stderr.write(`model-id: ${result.pauseError} — nothing is paused until it is fixed\n`);
+    if (result.error) die(result.error);
+    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+    return;
+  }
   if (typeof R.pickBuilder !== 'function') die('this resolver has no builder picker — run: acs install-model-id');
   const result = R.pickBuilder({
     design, exclude,
