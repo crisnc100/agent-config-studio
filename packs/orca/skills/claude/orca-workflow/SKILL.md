@@ -61,10 +61,12 @@ user can watch it and answer it from the Orca phone app. When Orca runs the sess
 launch: the recorded model and effort, the build-log record, and that builders never run reviews, grades or other
 models.
 
-1. Make the worktree with the app that runs the session. When that is Orca, use Orca's own worktree:
-   `orca worktree create --name <name>`, named for the goal, and take its path from the result (unverified — which
-   result field holds the path; Orca's guide says). Otherwise run `git worktree add` beside the project's trunk, on a
-   branch named for the goal from the latest base, never in a temp or scratch folder. Keep the path and branch.
+1. Get the worktree from the first of these that applies, and keep its path and branch:
+   - Orca runs the session: use Orca's own worktree, `orca worktree create --name <name>`, named for the goal, and
+     take its path from the result (unverified — which result field holds the path; Orca's guide says).
+   - Another app or harness runs the session and supplies a worktree: use the worktree it supplies.
+   - Only when neither supplies one: run `git worktree add` beside the project's trunk, on a branch named for the goal
+     from the latest base, never in a temp or scratch folder.
 2. Write the brief to a file in that worktree (the build folder), so the prompt is one line.
 3. Launch the chat in that worktree:
 

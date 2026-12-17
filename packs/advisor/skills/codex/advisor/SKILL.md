@@ -87,7 +87,8 @@ Branch on the exit code:
 
 - **0** — the advice. Take it to Step 3.
 - **2** — another model answered. Abort, tell the user, and never present another model's output as the advisor's.
-- **3** — that family's CLI is not installed: report the advice as **NOT RUN** and offer the other method.
+- **3** — that family's CLI is not installed: report the advice as **NOT RUN** and offer the other method to the
+  architect, which approves it or not.
 - **4** — the call failed; the reason is on stderr (see the sandbox gate below). The advisor did not run.
 - **5** — files changed during the call. ask-model names them on stderr and reverts nothing: tell the user which
   files changed, and never revert them yourself. The advice is still printed.
@@ -123,7 +124,8 @@ as exit 0.
 When you see ENOTFOUND, the advisor did not run. Do not report its "advice." Either:
 1. Re-run the command with **escalated permissions** (unsandboxed) — the least-privilege path; Codex asks the user
    to approve that one command; or
-2. Use another method and tell the user the chosen advisor was unreachable.
+2. Report the advice as **NOT RUN**, say the chosen advisor was unreachable, and offer another method to the
+   architect, which approves it or not; run it only once approved.
 
 If `~/.codex/config.toml` sets `[sandbox_workspace_write] network_access = true`, the call just works with no
 escalation.
