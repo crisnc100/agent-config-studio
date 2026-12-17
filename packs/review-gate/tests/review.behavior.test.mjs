@@ -88,7 +88,8 @@ function machine(names) {
   return [bin, NODE_BIN, ...SYSTEM].join(':')
 }
 const ALL = machine(['model-id', 'claude', 'codex', 'grok', 'pick-helper'])
-const env = (extra = {}) => ({ HOME, PATH: ALL, TMPDIR: ROOT, REVIEW_BASE: 'main', GIT_CONFIG_GLOBAL: GITCONFIG, GIT_CONFIG_NOSYSTEM: '1', ...extra })
+// An automatic pick needs the author under crossFamily prefer; codex leaves the first member (opus) and the classifier's grok.
+const env = (extra = {}) => ({ HOME, PATH: ALL, TMPDIR: ROOT, REVIEW_BASE: 'main', REVIEW_AUTHOR: 'codex', GIT_CONFIG_GLOBAL: GITCONFIG, GIT_CONFIG_NOSYSTEM: '1', ...extra })
 function run(args, extra = {}, { cwd = REPO } = {}) {
   const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, env: env(extra), encoding: 'utf8', timeout: 30_000 })
   return { ...r, out: `${r.stdout}\n${r.stderr}` }

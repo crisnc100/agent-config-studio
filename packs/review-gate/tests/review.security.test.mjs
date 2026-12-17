@@ -185,12 +185,12 @@ test('3 a package.json-only diff, a docs file on riskPaths and logic renamed und
   assert.equal(securityCalls().length, 3)
 })
 
-test('4 selection: another vendor first; REVIEW_SECURITY_REVIEWER pins; the code review settings never move it', () => {
+test('4 selection: role order whatever the code reviewer\'s vendor; REVIEW_SECURITY_REVIEWER pins; the code review settings never move it', () => {
   required({ routing: [{ family: 'grok' }] })
   commit({ 'src/app.ts': APP })
-  // Role order is opus, sol; the code reviewer is codex (sol): opus. With the code reviewer on claude: sol first.
+  // Role order is opus, sol: opus with the code reviewer on codex (sol) and on claude (opus) alike.
   assert.equal(reviewed().record.security.family, 'opus')
-  assert.equal(reviewed({ REVIEW_REVIEWER: 'opus', REVIEW_CLAUDE_MODEL: 'opus', STUB_SECURITY_ROLE: 'opus,sol' }).record.security.family, 'sol')
+  assert.equal(reviewed({ REVIEW_REVIEWER: 'opus', REVIEW_CLAUDE_MODEL: 'opus', STUB_SECURITY_ROLE: 'opus,sol' }).record.security.family, 'opus')
   const pinned = reviewed({ REVIEW_SECURITY_REVIEWER: 'fable' }).record.security
   assert.equal(pinned.family, 'fable'); assert.equal(pinned.model, 'claude-stub-fable')
   // A single-member role: REVIEW_REVIEWER, REVIEW_MODEL, REVIEW_PICK, REVIEW_CLAUDE_MODEL=team and routing are the code review's.
@@ -209,15 +209,15 @@ test('4 crossFamily off: the security role runs in role order, even on the code 
   commit({ 'src/app.ts': APP })
   const sec = reviewed({ REVIEW_REVIEWER: 'opus', REVIEW_CLAUDE_MODEL: 'opus', STUB_SECURITY_ROLE: 'mythos,fable,astra' }).record.security
   assert.equal(sec.family, 'mythos')
-  assert.equal(sec.why, 'security role, in role order (crossFamily off)')
+  assert.equal(sec.why, 'security role, in role order; exempt from crossFamily')
 })
 
-test('4 crossFamily prefer: a vendor other than the code reviewer\'s still goes first', () => {
+test('4 crossFamily prefer: the security role is exempt and still runs in role order on the code reviewer\'s vendor', () => {
   required({ crossFamily: 'prefer' })
   commit({ 'src/app.ts': APP })
   const sec = reviewed({ REVIEW_REVIEWER: 'opus', REVIEW_CLAUDE_MODEL: 'opus', STUB_SECURITY_ROLE: 'mythos,fable,astra' }).record.security
-  assert.equal(sec.family, 'astra')
-  assert.equal(sec.why, "security role, a vendor other than the code reviewer's (claude) first")
+  assert.equal(sec.family, 'mythos')
+  assert.equal(sec.why, 'security role, in role order; exempt from crossFamily')
 })
 
 test('4 the first member fails after its CLI was found: the next member runs', () => {

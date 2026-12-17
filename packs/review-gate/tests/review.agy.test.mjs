@@ -702,10 +702,11 @@ test('REVIEW_AUTHOR=agy is not a vendor alias: the author is unknown, with a not
   assert.match(notes, /author unknown — crossFamily not applied/)
 })
 
-test('--security-only names REVIEW_AUTHOR=agy as unknown too, and picks the security reviewer without it', () => {
+test('--security-only never reads REVIEW_AUTHOR, agy included, and picks the security reviewer without it', () => {
   const r = run(['--security-only'], { REVIEW_AUTHOR: 'agy' })
   assert.equal(r.status, 0, r.out)
-  assert.match(r.stderr, /author "agy" names the Antigravity CLI, not the model that wrote the branch — treated as unknown; set REVIEW_AUTHOR to the family/)
+  assert.doesNotMatch(r.out, /author "agy"/)
+  assert.match(r.out, /▶ security · /)
 })
 
 test('REVIEW_AUTHOR=neon is a family: crossFamily skips the agy reviewer', () => {
