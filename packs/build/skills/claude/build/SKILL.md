@@ -49,10 +49,10 @@ The session model orchestrates and guides. A builder implements delegated work. 
 | Shape: draft spec + bar | orchestrator | native |
 | Shape: **Bounce** (attack the plan) | `advisor` role, read-only | gate command below |
 | Build (guided steps) | `builder` role; the recorded family and effort (below) | the guided-step loop below |
-| **Grade** (when required, verify build vs bar) | `judge` role, read-only, cross-vendor preferred (below) | gate command below |
+| **Grade** (when required, verify build vs bar) | `judge` role, read-only, picked by `model-id --pick judge` (below) | gate command below |
 | Judge | the human | yes/no against the bar |
 
-**Grader swap for a required Grade.** Cross-vendor checks follow the review gate's crossFamily setting (default prefer: another vendor when available, never a blocker; the run names who checked and why). Read it once, below (`CROSS_FAMILY`). With `prefer`, grade with the `judge` role's family unless it shares the builder's vendor; then prefer the `advisor` role's second opinion when it is from the other vendor. **Never wait on a grader:** if the preferred one is out of quota or unavailable, use the other right away. With `off`, grade with the `judge` role's family. The Judge handoff says which grader ran and, when it was same-vendor, why.
+**Grader pick for a required Grade.** Cross-vendor checks follow the review gate's crossFamily setting (default prefer: another vendor when available, never a blocker; the run names who checked and why). Read it once, below (`CROSS_FAMILY`). With `prefer`, `model-id --pick judge --json --author "$BUILDER"` walks the `judge` role in order: the first member on a vendor other than the builder's that is not out of usage. When no other vendor is usable it takes the builder's vendor at once (`sameVendor: true`; its `why` says so); when every member is out of usage, the first member. With `off`, the pick has no `--author` and takes the first usable member. **Never wait on a grader:** if the picked one cannot run, pick once more without it and grade with that. The Judge handoff names the grader and, when `sameVendor` is true, the pick's `why`.
 
 ### Choose the builder once per task
 
@@ -180,13 +180,7 @@ Resolve the family, id, and effort for the gate being run. The CLI follows the m
 eval "$(model-id --role advisor || echo 'echo "model-id failed: run acs install-model-id (see the Agent Config Studio README)" >&2; exit 1')"   # Bounce: sets family=…, id=…, effort=… (alt=… is the second opinion)
 ```
 
-For a required Grade, resolve its role separately.
-
-```
-eval "$(model-id --role judge || echo 'echo "model-id failed: run acs install-model-id (see the Agent Config Studio README)" >&2; exit 1')"     # Grade: sets family=…, id=…, effort=…
-```
-
-The grader swap's setting, read once before the Grade:
+The Grade's cross-vendor setting, read once before the Grade:
 ```bash
 REVIEW_SCRIPT="$HOME/.agent-config-studio/review-gate/review.mjs"
 # prefer unless the runtime supports --cross-family and answers prefer or off: a runtime too old for --supports runs a
@@ -203,14 +197,17 @@ Verdict comes back on **stdout**; ask-model's one status line goes to **stderr**
 **The gate command** — read-only, headless, never an in-session subagent (which may run on a different model). Write the gate's prompt to its file first. Run only the matching command and use Grade only when required.
 ```
 ask-model --role advisor --prompt-file builds/<slug>/bounce-prompt.md     # Bounce
-ask-model --role judge --prompt-file builds/<slug>/grade-prompt.md --schema "$HOME/.claude/skills/build/grade.schema.json"        # Grade
 ```
-The Grade on the advisor role's second opinion, when the grader swap picks it:
+The Grade: pick the grader, then ask it. When this build's orchestrator is a family the `judge` role's note says never grades work it orchestrated, add `--exclude <that family>` to `PICK_ARGS`.
 ```bash
-ask-model --second --role advisor --prompt-file builds/<slug>/grade-prompt.md --schema "$HOME/.claude/skills/build/grade.schema.json"   # its alt at its altEffort; none set: no effort flag
+PICK_ARGS=(--pick judge --json)
+[ "$CROSS_FAMILY" = off ] || PICK_ARGS+=(--author "$BUILDER")
+GRADER=$(model-id "${PICK_ARGS[@]}") || { printf '%s\n' 'No grader: fix the judge role in ACS → Models → Roles, or run acs install-model-id.' >&2; exit 2; }
+family=$(jq -er '.family | strings | select(length > 0)' <<< "$GRADER") || exit 2
+effort=$(jq -er '.effort // "" | strings' <<< "$GRADER") || exit 2
+ask-model --family "$family" --effort "$effort" --prompt-file builds/<slug>/grade-prompt.md --schema "$HOME/.claude/skills/build/grade.schema.json"   # an empty effort passes none
 ```
-Exit **64** from this call means the `advisor` role has no second opinion set: say so, skip the swapped Grade, never substitute another model silently, and tell the user to set the `advisor` role's second opinion in ACS → Models → Roles.
-ask-model picks the CLI from the id, keeps it read-only with no MCP, and checks the answering model where the CLI reports one. Branch on its exit code: 0 the verdict; 2 another model answered — not a gate result; 3 the grader's CLI is not installed — use the other judgment family at once and say which ran; 4 the call failed, so the gate did not run — fix it, use the other judgment family, or report it NOT RUN, never a pass.
+ask-model picks the CLI from the id, keeps it read-only with no MCP, and checks the answering model where the CLI reports one. Branch on its exit code: 0 the verdict; 2 another model answered — not a gate result; 3 the grader's CLI is not installed, or 4 the call failed — run the pick once more with `--exclude "$family"` added, grade with that family and say which ran; if that one fails too, report the Grade NOT RUN, never a pass.
 
 **Bounce prompt** (critique a plan, no code yet): "Read plan.md and context.md in this folder. You are an adversarial reviewer with no attachment to this plan. Attack it: what is missing, what will break, what edge cases and failure modes did the author miss, and where is the acceptance bar too weak to catch a bad build? Be concrete. Do not rewrite the plan; list the gaps and why each matters."
 

@@ -625,6 +625,7 @@ leave the file as it is.
 model-id --role reviewer
 model-id --role builder --json
 model-id --pick builder --json
+model-id --pick judge --json --author opus
 model-id --flavor sol
 model-id --roles
 ```
@@ -673,7 +674,9 @@ model profiles and uses the first eligible member if there is no confident
 choice. A new frontend visual design preference can select an eligible
 family when the build explicitly calls for new visual direction. The
 optional cached-usage check skips a family with a current limit or less
-remaining usage than the configured reserve. When the saved usage snapshot is
+remaining usage than the configured reserve. Within `reserveResetDays` (2 by
+default) of that window's reset the reserve is lifted, so only an exhausted
+window holds the family back. When the saved usage snapshot is
 missing or over an hour old, the picker refreshes it itself (up to about 20
 seconds) and reports `usageRefresh` in its JSON; if the refresh fails, the
 pick goes ahead without applying the reserve and `usageRefresh` says why.
@@ -696,6 +699,23 @@ remove.
 Saving builder selection settings is refused while the installed `model-id`
 is older than this ACS, because it would stop working with them. Describe
 preserves saved builder settings when its proposal omits them.
+
+`model-id --pick <role> --json [--author <family>] [--exclude <family>]…`
+picks from any other role the same way a review or Grade needs: members in
+role order, paused and excluded ones out, each judged on the same cached usage
+(any applicable window at 100% is out; with a reserve, a window past it is out
+while its reset is more than `reserveResetDays` away). With `--author`, the
+first usable member on a CLI vendor other than that family's wins; when no
+other vendor is usable, the first usable one on the author's vendor
+(`sameVendor: true`, and `why` says "same vendor: other vendors out of
+usage"); when every member is out of usage, the first member. It never
+waits. Unknown usage counts as usable. The JSON lists every member's reading
+under `usage`. A role other than the builder may set
+`"pick": {"reservePercent": <0–100>, "reserveResetDays": <days>}` in
+`roles.json` and nothing else under `pick`; run `acs install-model-id` before
+adding one, since an older resolver refuses it. The review gate's automatic
+reviewer pick and security pass, and the build skill's Grade, read these
+picks.
 
 **Describe your models** takes a plain-language description and has Claude,
 at the Assist registry's default model and with no tools at all, turn it into
@@ -1133,7 +1153,13 @@ shows one line for the option picked:
   for your own paths (`merge.alwaysHuman`), one per line.
 - **Cross-vendor checks** (`crossFamily`): Prefer another vendor (the
   default; never a blocker) or Off (any reviewer in your roles may check any
-  work). When the Build pack calls a dedicated judge, its Grade follows this setting.
+  work). Under Prefer an automatic review walks the reviewer role in order,
+  skipping the author's vendor and any member out of usage, and reviews on
+  the author's vendor at once, saying so, when no other vendor is usable; it
+  needs `REVIEW_AUTHOR` (the builder's family) and stops without it. When the
+  Build pack calls a dedicated judge, its Grade walks the `judge` role the
+  same way. The security pass is exempt: its role order, members out of
+  usage last.
 - **Watch reviews** (`watch`): Sidebar (the default), Sidebar and pane
   (`pane`), or Off. See [Watching reviews](#watching-reviews).
 
