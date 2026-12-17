@@ -161,14 +161,14 @@ Every brief a builder gets has the same contract, on every path and every route:
 - **CHECKS:** the exact commands for the affected behavior, including the repo's gate test command; never the close. Run them in the foreground with a timeout long enough to finish, and never end a turn waiting on a background job: its completion notice goes to the orchestrator, not to the builder. Run test files through the repo's runner in parallel when it supports that (a `--jobs` flag or equivalent), not one file at a time. Report each command, its exit status and its result lines (counts and failures, plus the diagnostic on a failure).
 - **STOP:** before editing, compare the outcomes with the existing tests; if they conflict, stop even if a workaround exists, and name the outcome, the test and the rule you recommend. Also stop for an edit outside OWNS, and for new decision logic (a new guard, matcher or rule, not a correction to existing logic): the builder proposes it and the orchestrator decides, preferring the simpler fix; a question of intent or scope goes to the architect. Putting an existing check on a sibling path of an owned file is not new decision logic.
 
-**Callback contract.** The builder comes back only when:
+**Callback contract.** Every STOP condition above is a callback trigger, and it takes precedence over resolving a choice and moving on. Besides those, the builder comes back only when:
 - the brief or plan does not determine a choice it must make;
 - it needs to deviate from the brief or plan;
 - a check has failed twice on the same step;
 - it hits a scope or architecture decision;
 - the work or phase is complete (the normal checkpoint).
 
-Every callback carries a **recommended answer** so the orchestrator can reply in one line. Anything derivable from the brief, the plan or the repo: the builder resolves it and keeps moving.
+Every callback carries a **recommended answer** so the orchestrator can reply in one line. Anything derivable from the brief, the plan or the repo, and not a STOP condition: the builder resolves it and keeps moving.
 
 **What every builder does.** It records deliberate choices in `log.md`, and commits at every phase end, including the build folder before each review. It never pushes, opens a PR, merges, or runs reviews, grades or other models; the orchestrator runs those.
 
@@ -184,20 +184,25 @@ This is the one place a builder is launched. Give each worker its builder brief 
 
 1. **An app delegate shown in the thread.** When the app running this session offers a delegate it shows in the thread (any vendor, in its own worktree), launch the recorded family there with the recorded model ID and effort. The operator can watch and answer it there.
 2. **A native subagent** when the recorded model is this harness's own vendor: for a `gpt-…` model, use a native Codex subagent on the recorded model and effort. Select those explicitly in the native agent controls and give the worker the self-contained brief. Use fresh context if required to set model and effort. If the native controls cannot honor the recorded settings, surface that blocker.
-3. **Another vendor's builder route.** For a `claude-…` model, use the cross-vendor CLI from the worktree (below). Leave `CLAUDE_SESSION_ID` unset for a fresh worker. On a callback or resume, use the `session_id` identified in that worker's JSON result. For a `gemini-…` model, use `ask-model --family "$BUILDER" --build` (Antigravity builder, below), which also needs one `--allow-command` per test and commit command.
-4. **A headless background shell** only for a family none of those routes can run, with the same brief, build log and rules.
+3. **`ask-model --build`** for a `gemini-…` model: `ask-model --family "$BUILDER" --build` (Antigravity builder, below), which also needs one `--allow-command` per test and commit command. `ask-model --build` runs only codex and agy builders; it refuses a `claude-…` model.
+4. **The headless Claude CLI**, the fallback for a family `ask-model --build` cannot run: a `claude-…` model, with the exact command, `CLAUDE_BASH_RULES` and fixed commit message below (Claude CLI builder). Leave `CLAUDE_SESSION_ID` unset for a fresh worker. On a callback or resume, use the `session_id` identified in that worker's JSON result. Run it as a tracked background task or in the foreground, never as a detached job; the command already closes stdin.
 
-**`ACS_BUILDER`.** `ask-model --build` runs the builder with `ACS_BUILDER` set, under which review.mjs (all but `--gate`) and ask-model refuse to start. The app-delegate, native-subagent and Claude CLI routes cannot set it: on those routes the rule that builders never run reviews, grades or other models is enforced by the brief alone.
+There is no other launch. When none of these routes can run the recorded ID, report the configuration blocker. A failed, timed-out or out-of-quota `ask-model --build` (or Claude CLI run) is not "cannot run": it goes to the builder replacement procedure above.
 
-**Build log on every route.** Every started `ask-model --build` appends its own line to `build-log.jsonl`. Every other route (app delegate, native subagent, the Claude CLI, background shell) records the phase with the command below: capture `HEAD_BEFORE=$(git rev-parse HEAD)` before launching the phase and run it after the phase ends, setting `OUTCOME` to `completed`, `failed`, or `interrupted`. It runs no model and appends `route: "native-subagent"` to `build-log.jsonl` beside the review log; the route label reads `native-subagent` for the other routes too.
+**`ACS_BUILDER`.** `ask-model --build` runs the builder with `ACS_BUILDER` set, under which review.mjs (all but `--gate`) and ask-model refuse to start. The app-delegate, native-subagent and Claude CLI routes do not set it: on those routes the rule that builders never run reviews, grades or other models is enforced by the brief alone.
+
+**Build log on every route.** Every started `ask-model --build` appends its own line to `build-log.jsonl`. The other routes (app delegate, native subagent, the Claude CLI) record the phase with the command below, run after the phase ends with `OUTCOME` set to `completed`, `failed`, or `interrupted`. It runs no model and appends `route: "native-subagent"` to `build-log.jsonl` beside the review log; the route label reads `native-subagent` for the other routes too.
+
+- A builder that shares the orchestrator's worktree: capture `HEAD_BEFORE=$(git rev-parse HEAD)` before launching the phase and leave `BUILD_CWD` unset; the block fills it with the current worktree.
+- A builder in its own worktree (an app delegate, or any route that does not share the orchestrator's checkout): set `BUILD_CWD` to that worktree's canonical path (`BUILD_CWD=$(cd <its worktree> && pwd -P)`) and `HEAD_BEFORE` to the commit it starts from, read with `HEAD_BEFORE=$(git -C "$BUILD_CWD" rev-parse HEAD)` once the worktree exists and before the builder commits.
 
 ```bash
-BUILD_CWD=$(git rev-parse --show-toplevel) || exit 2
+BUILD_CWD=${BUILD_CWD:-$(git rev-parse --show-toplevel)} || exit 2
 BUILD_CWD=$(cd "$BUILD_CWD" && pwd -P) || exit 2
 ask-model --record-build --family "$BUILDER" --cwd "$BUILD_CWD" --head-before "$HEAD_BEFORE" --prompt-file "$BRIEF_FILE" --effort "$EFFORT" --outcome "$OUTCOME"
 ```
 
-The orchestrator writes the exact validation, staging and commit commands in the brief. Add a `Bash(...)` rule for each command in `CLAUDE_BASH_RULES` before launching the worker. Specify the staging paths and use a fixed commit message. For example, a fixture phase that edits `outcome.txt` could use these rules.
+**Claude CLI builder.** For a `claude-…` model (route 4), the orchestrator writes the exact validation, staging and commit commands in the brief. Add a `Bash(...)` rule for each command in `CLAUDE_BASH_RULES` before launching the worker. Specify the staging paths and use a fixed commit message. For example, a fixture phase that edits `outcome.txt` could use these rules.
 
 ```bash
 CLAUDE_BASH_RULES=(
@@ -246,7 +251,7 @@ A successful call exits 0 with `build.execution: "native"`, `build.completed: tr
 
 **What an `ask-model --build` result shows.** Once the builder has started, the JSON carries `build.git`, read from git alone: `headBefore`, `headAfter`, `commits` (sha and subject), the `files` those commits changed, `dirty` and the `uncommitted` paths. `build.completed` is true only on exit 0. `build.answerMissing: true` (exit 4) means the builder finished its turn and its final answer was empty: do not re-dispatch. Read `build.git`, run the phase's checks yourself, and report from those; git cannot say whether the builder ran its tests. Every started `ask-model --build` also appends one JSON line to `build-log.jsonl` beside the review log. The builder runs with `ACS_BUILDER` set, under which review.mjs (all but `--gate`) and ask-model refuse to start.
 
-Grok is a judgment lane. If the recorded ID has no supported builder route, report the configuration blocker.
+Grok is a judgment lane: no route above runs it, so a recorded grok ID is the configuration blocker described under Dispatch.
 
 ## The four phases (state in `builds/<slug>/`, re-read each pass)
 
