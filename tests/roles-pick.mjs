@@ -134,7 +134,8 @@ test('vendor and family pauses and explicit exclusions remove candidates without
   assert.equal(pick(home).skipped.length, 4);
 });
 
-const window = (usedPercent, extra = {}) => ({ usedPercent, resetsAt: NOW + 60_000, ...extra });
+// A week out: past any reserve reset window, so a reserve still holds a builder back.
+const window = (usedPercent, extra = {}) => ({ usedPercent, resetsAt: NOW + 7 * 24 * 60 * 60 * 1000, ...extra });
 const seat = (vendor, windows, extra = {}) => ({ vendor, windows, ok: true, observedAt: NOW - 20_000, ...extra });
 const claude = (windows, extra = {}) => seat('claude', windows, { home: null, credentialSource: 'keychain', ...extra });
 const gemini = (windows, extra = {}) => seat('gemini', windows, { harness: 'agy', ...extra });
