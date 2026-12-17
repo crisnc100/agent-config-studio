@@ -139,7 +139,8 @@ const window = (usedPercent, extra = {}) => ({ usedPercent, resetsAt: NOW + 7 * 
 const seat = (vendor, windows, extra = {}) => ({ vendor, windows, ok: true, observedAt: NOW - 20_000, ...extra });
 const claude = (windows, extra = {}) => seat('claude', windows, { home: null, credentialSource: 'keychain', ...extra });
 const gemini = (windows, extra = {}) => seat('gemini', windows, { harness: 'agy', ...extra });
-const snapshot = (home, seats, takenAt = NOW - 1000) => writeJson(studio(home, 'usage-snapshot.json'), { takenAt, seats });
+const snapshot = (home, seats, takenAt = NOW - 1000, homes) =>
+  writeJson(studio(home, 'usage-snapshot.json'), { takenAt, seats, homes });
 function account(home, dir) {
   const accountHome = path.join(home, dir);
   write(path.join(accountHome, 'auth.json'), '{"fixture":true}');
@@ -168,6 +169,51 @@ test('Codex is matched by effective home and credential, with opposite headroom 
   assert.equal(changed.family, 'sol');
   assert.equal(changed.usage[0].status, 'unknown');
   assert.match(changed.usage[0].reason, /current credential/);
+});
+
+test('a shared Codex account carries the registered seat’s headroom into an unregistered home', () => {
+  const home = makeHome({ use: ['sol', 'opus'], pick: { mode: 'ordered', reservePercent: 10 } });
+  const active = { ...account(home, '.codex'), vendor: 'codex', accountFingerprint: 'pool' };
+  const registered = { ...account(home, 'private'), accountFingerprint: 'pool' };
+  for (const [used, status, reason] of [
+    [29, 'available', /meets the reserve/], [95, 'limited', /below the 10% reserve/], [100, 'limited', /exhausted/],
+  ]) {
+    snapshot(home, [seat('codex', [window(used)], registered)], undefined, [active]);
+    const result = pick(home);
+    assert.equal(result.usage[0].status, status);
+    assert.equal(result.usage[0].remainingPercent, 100 - used);
+    assert.match(result.usage[0].reason, reason);
+    assert.equal(result.family, used === 29 ? 'sol' : 'opus');
+  }
+});
+
+test('an unregistered CODEX_HOME requires a unique account and both current credentials', () => {
+  const home = makeHome({ use: ['astra', 'opus'], pick: { mode: 'ordered', reservePercent: 10 } });
+  const active = { ...account(home, 'alternate'), vendor: 'codex', accountFingerprint: 'pool' };
+  const registered = seat('codex', [window(29)], { ...account(home, 'private'), accountFingerprint: 'pool' });
+  const usage = () => pick(home, { env: { CODEX_HOME: active.home } }).usage[0];
+  for (const homes of [undefined, [{ ...active, accountFingerprint: 'other' }], [{ ...active, credentialStat: null }]]) {
+    snapshot(home, [registered], undefined, homes);
+    const result = usage();
+    assert.equal(result.status, 'unknown');
+    assert.match(result.reason, /active codex account/);
+  }
+  const other = { ...registered, ...account(home, 'second') };
+  snapshot(home, [registered, other], undefined, [active]);
+  assert.match(usage().reason, /ambiguous or duplicated/);
+  assert.equal(pick(home, { env: { CODEX_HOME: registered.home } }).usage[0].status, 'available');
+  snapshot(home, [registered], undefined, [active]);
+  assert.equal(usage().status, 'available');
+  fs.unlinkSync(path.join(registered.home, 'auth.json'));
+  assert.match(usage().reason, /current credential/);
+  snapshot(home, [other], undefined, [active]);
+  const auth = path.join(active.home, 'auth.json');
+  write(auth, '{"changed":true,"more":1}');
+  assert.equal(usage().status, 'unknown');
+  fs.unlinkSync(auth);
+  assert.equal(usage().status, 'unknown');
+  snapshot(home, [other], undefined, [{ ...active, credentialStat: 'none' }]);
+  assert.equal(usage().status, 'unknown');
 });
 
 test('an older Codex snapshot needs a credential that predates its reading', () => {
