@@ -11,9 +11,9 @@ else, and for every flag and result field not named here, read Orca's guide.
 
 ## Before any Orca command
 
-This skill needs the Orca app running on this machine, with its `orca` CLI, plus the `handoff` skill (handoff pack) and
-`wnew` (worktree pack). ACS cannot check for the Orca CLI when it installs this skill; if `orca status --json` fails or
-the command is missing, tell the user and stop.
+This skill needs the Orca app running on this machine, with its `orca` CLI, plus the `handoff` skill (handoff pack).
+ACS cannot check for the Orca CLI when it installs this skill; if `orca status --json` fails or the command is
+missing, tell the user and stop.
 
 1. Resolve the executable the way Orca's `orca-cli` skill says: `ORCA_CLI_COMMAND` when it is set, otherwise `orca`
    on macOS. Below, `orca` stands for that executable.
@@ -36,7 +36,7 @@ or as mail with `orca orchestration send` and its `--body-file <path>`. `orca ag
 
 A new session is a chat at the project's root, never in a feature worktree. The root is the path Orca has registered
 for the project: usually git's main worktree (the primary checkout), sometimes the trunk named in `.worktrees.conf`
-(which `wtinit` often makes as a linked worktree of the primary). Use that one registered path everywhere below.
+(often a linked worktree of the primary). Use that one registered path everywhere below.
 
 1. Find the root: `orca repo list --json` and take that project's `result.repos[].path`. Check it is the primary
    checkout (the first entry of `git -C <path> worktree list`) or the `TRUNK` in the project's `.worktrees.conf`. If
@@ -55,12 +55,16 @@ for the project: usually git's main worktree (the primary checkout), sometimes t
 
 ## 2. Builders and reviewers run as their own Orca chats
 
-A builder (and a reviewer the user asked to watch or talk to) starts as its own Orca chat in its own `wnew` worktree, so
-the user can watch it and answer it from the Orca phone app.
+A builder (and a reviewer the user asked to watch or talk to) starts as its own Orca chat in its own worktree, so the
+user can watch it and answer it from the Orca phone app. When Orca runs the session, a builder launched this way is
+the build skill's "app delegate shown in the thread" route. The build skill's dispatch section owns the rest of a builder
+launch: the recorded model and effort, the build-log record, and that builders never run reviews, grades or other
+models.
 
-1. From the project's trunk, run `wnew <name>`, follow the `cd <path>` line it prints last, and keep its banner (path,
-   branch, base sha, url). Never `orca worktree create` for our work: it puts the checkout where the user's layout does not
-   expect it.
+1. Make the worktree with the app that runs the session. When that is Orca, use Orca's own worktree:
+   `orca worktree create --name <name>`, named for the goal, and take its path from the result (unverified — which
+   result field holds the path; Orca's guide says). Otherwise run `git worktree add` beside the project's trunk, on a
+   branch named for the goal from the latest base, never in a temp or scratch folder. Keep the path and branch.
 2. Write the brief to a file in that worktree (the build folder), so the prompt is one line.
 3. Launch the chat in that worktree:
 
@@ -68,11 +72,11 @@ the user can watch it and answer it from the Orca phone app.
    orca agent launch --agent <id> --worktree path:<worktree path> --surface chat --prompt 'Read <absolute brief path> and follow it.' --json
    ```
 
-   For a model or effort the role picks, add `--model <provider model id> --effort <level>` (`--effort` needs
-   `--model`; Orca's guide says how to list the ids it accepts).
+   For a builder, launch the recorded model and effort: add `--model <provider model id> --effort <level>` (`--effort`
+   needs `--model`; Orca's guide says how to list the ids it accepts).
 4. Check the result: `outcome.kind` is `structured`, and `prompt.outcome` is `journaled` or `handed-to-terminal` (the
    brief arrived). Then find its id: `orca agent list --worktree path:<worktree path> --json`, `orcaSessionId`.
-5. Report to the orchestrator and the user: the Orca session id and the `wnew` banner.
+5. Report to the orchestrator and the user: the Orca session id and the worktree's path and branch.
 
 Review-gate reviews are not Orca chats. `/pr-review` and `/code-review` keep running headless through the review
 script, because the gate's record depends on it. A reviewer chat is only for a reviewer the user wants to watch or talk to,
@@ -128,9 +132,9 @@ A session moves (one of the cmux workspaces, or a chat that has run long) by han
 
 ## 4. Setting a project up in Orca
 
-A project is added once, at its root (git's main worktree), with non-Orca worktrees hidden: worktrees made outside Orca, `wnew`
-ones included, stay out of its sidebar. unverified — whether a hidden `wnew` worktree still shows once a chat runs in
-it; if the user cannot find a chat you launched, tell them, and leave the visibility setting as it is.
+A project is added once, at its root (git's main worktree), with non-Orca worktrees hidden: worktrees made outside Orca, `git worktree
+add` ones included, stay out of its sidebar. unverified — whether a hidden non-Orca worktree still shows once a chat
+runs in it; if the user cannot find a chat you launched, tell them, and leave the visibility setting as it is.
 
 1. Find the two paths the project may be registered at: the primary checkout, the first entry of
    `git -C <any checkout of the project> worktree list`, and the `TRUNK` in its `.worktrees.conf`, if it has one.

@@ -15,7 +15,7 @@ what it is, what it does day to day, every file and setting it will change, and 
 | `pr` | PR descriptions in your own style, from the branch's real facts, checked before the PR opens |
 | `worktree` | zsh commands for a parked trunk checkout plus one worktree per goal |
 | `cursor` | a session-start hook that reads your live working agreement and adds the Cursor note; a local count of completed turns for the Usage page |
-| `orca` | our conventions for the Orca app: sessions at the project's root, builders as their own Orca chats in wnew worktrees, moves by handoff |
+| `orca` | our conventions for the Orca app: sessions at the project's root, builders as their own Orca chats in their own worktrees, moves by handoff |
 
 No pack names a model, and none ships one: you choose which model does each job when you install.
 `acs packs install <pack>` asks for every role the pack uses that is not set yet, offering only the
