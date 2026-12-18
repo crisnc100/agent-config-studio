@@ -1056,19 +1056,26 @@ test('5.3 fixed filed findings leave the deferred list and summary; foreign repo
   assert.ok(calls().every((c) => !c.prompt.includes('foreign-only filed bug')))
 })
 
+const skillFiles = (root, entry) => {
+  const refs = entry.includes('/build/') ? ['selection.md', 'launch.md', 'gates.md'] : ['cli.md', 'merge.md']
+  return [entry, ...refs.map(file => join(dirname(entry), file))].map(file => readFileSync(join(root, file), 'utf8'))
+}
+
 test('5.3 default skills and global instructions agree on merge, close tests and the deferred PR paper trail', () => {
   const source = resolve(dirname(SCRIPT), '../..')
   const shared = readFileSync(join(source, 'review-gate/instructions/review-gate.md'), 'utf8')
   const merge = shared.match(/Agents merge only through merge\.mjs.*?merge button\./)[0]
-  const lane = shared.match(/LOW and MEDIUM close with targeted tests.*?CI running the rest\./)[0]
+  const lane = 'LOW and MEDIUM close with targeted tests; HIGH closes with the test command CI runs when it finishes locally in about 15 minutes without Docker, otherwise with targeted tests and CI running the rest.'
+  assert.ok(shared.includes(lane), 'shared lane test policy')
   const trail = shared.match(/Every PR body must include .*$/m)[0]
   for (const part of ['**Deferred findings**', 'node <review.mjs> --deferred', '`--all` for every repo',
     'gh pr list --state merged --search "Deferred findings in:body"']) assert.ok(trail.includes(part), part)
   for (const harness of ['claude', 'codex']) {
     const read = (name) => readFileSync(join(source, 'review-gate/skills', harness, name, 'SKILL.md'), 'utf8')
-    const build = readFileSync(join(source, 'build/skills', harness, 'build/SKILL.md'), 'utf8')
-    const code = read('code-review'), pr = read('pr-review')
-    for (const text of [shared, build, code, pr]) assert.doesNotMatch(text, /File LOW, don't fix it/, harness)
+    const build = skillFiles(source, `build/skills/${harness}/build/SKILL.md`)
+    const [code, ...refs] = skillFiles(source, `review-gate/skills/${harness}/code-review/SKILL.md`)
+    const pr = read('pr-review')
+    for (const text of [shared, ...build, code, ...refs, pr]) assert.doesNotMatch(text, /File LOW, don't fix it/, harness)
     const ship = pr.split('## Step 5')[1].split('\n## ')[0]
     assert.ok(ship.includes(trail), harness)
     assert.ok(ship.includes(merge), harness)
@@ -1242,7 +1249,7 @@ test('6.1 Grade and skill JSON contracts describe derived scores without changin
       assert.ok((grade || skill).includes(part), `${name}: ${part}`)
     for (const part of ['HIGH first, then MEDIUM', 'calibration.md', '--calibrate'])
       assert.ok(skill.includes(part), `${name}: ${part}`)
-    for (const file of [skill, grade]) assert.doesNotMatch(file, /Keep the reviewer's severity|picks.*severity/)
+    for (const file of skillFiles(root, name)) assert.doesNotMatch(file, /Keep the reviewer's severity|picks.*severity/)
     if (name.includes('/code-review/')) {
       assert.ok(skill.includes("in the gate's own logic"), name)
       assert.match(skill, /[Gg]uard command phrasings.*not protected.*likelihood × impact/)

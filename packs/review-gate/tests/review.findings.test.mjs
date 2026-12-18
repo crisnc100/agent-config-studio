@@ -364,7 +364,8 @@ test('K1 both code-review skills describe pre-existing, grouped findings, respon
       '`"real"` or `"unimportant"`', 'required on every fix', '`"wrong"` (not a defect) or `"intentional"`', 'required on every rejection', '--noise-report [--since <date>] [--all]',
       "A blocking or protected finding marked fixed needs the review's one fix check"]) has(phrase)
     assert.ok(merge.includes('a protected pre-existing finding'), harness)
-    for (const file of [text, merge]) assert.ok(!file.includes('logged as real'), `${harness}: an unlabelled fix is refused, never logged as real`)
+    const cli = readFileSync(join(skills, harness, 'code-review', 'cli.md'), 'utf8')
+    for (const file of [text, cli, merge]) assert.ok(!file.includes('logged as real'), `${harness}: an unlabelled fix is refused, never logged as real`)
     assert.match(text, /fix check raises a HIGH in the fix itself \(`inFix: true`\), defer it at close.*one more commit.*`REVIEW_PATHS=<those files>`.*close the slice at the tip; whatever that slice's own fix check finds is deferred\. Hard stop/, harness)
     assert.match(text, /When the rule 3 slice ran, that report comes after the slice's close/, harness)
   }

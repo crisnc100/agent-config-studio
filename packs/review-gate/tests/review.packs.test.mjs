@@ -251,10 +251,13 @@ test('skills that run models name roles through model-id, and point at the share
       if (id === 'build') {
         for (const file of ['selection.md', 'launch.md', 'gates.md']) {
           assert.ok(body.split('\n').some(line => line.startsWith('Before ') && line.includes('read `' + file + '` beside this SKILL.md')), file)
-          const ref = buildFile(harness, file)
-          assert.doesNotMatch(ref, /scripts\/review\.mjs|\.claude\/skills\/code-review\/review\.mjs/)
         }
         assert.match(buildFile(harness, 'gates.md'), /^REVIEW_SCRIPT="\$HOME\/\.agent-config-studio\/review-gate\/review\.mjs"$/m)
+      }
+      const references = id === 'build' ? ['selection.md', 'launch.md', 'gates.md'] : ['cli.md', 'merge.md']
+      for (const file of references) {
+        const ref = readFileSync(join(PACKS, id, 'skills', harness, name, file), 'utf8')
+        assert.doesNotMatch(ref, /scripts\/review\.mjs|\.claude\/skills\/code-review\/review\.mjs/, `${name}/${harness}/${file}`)
       }
       assert.match(body, /\$HOME\/\.agent-config-studio\/review-gate\/review\.mjs/, `${id}/${harness}`)
       assert.match(body, /^[A-Z_]+="\$HOME\/\.agent-config-studio\/review-gate\/review\.mjs"$/m, `${id}/${harness}: the installed runtime`)
