@@ -617,6 +617,9 @@ test('--record-build appends a native-subagent line from head-before to HEAD wit
   assert.equal(jsonRec.completed, null);
   assert.equal(jsonRec.exitCode, null);
   assert.ok(!Object.hasOwn(jsonRec, 'answerMissing'));
+  assert.ok(!Object.hasOwn(jsonRec, 'goal'));
+  assert.ok(!Object.hasOwn(jsonRec, 'stage'));
+  assert.ok(!Object.hasOwn(jsonRec, 'durationMs'));
   assert.equal(jsonRec.git.headBefore, base, 'short sha resolves to full commit sha');
   assert.equal(readBuildLog(logFile).length, 5);
 
