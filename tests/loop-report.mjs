@@ -86,3 +86,50 @@ test('check-back is independent of the log window and missing sources count as e
   assert.deepEqual(run('--changelog', file, '--since', '1d', '--json').checkBack,
     ['2020-02-01 09:05 · missing', '2020-02-03 · empty'])
 })
+
+test('a machine opener excludes the whole transcript even before the window or over the cap', t => {
+  const { write, run } = fixture(t)
+  const user = content => ({ type: 'user', isSidechain: false, timestamp: ts, message: { role: 'user', content } })
+  write('.claude/projects/a/review.jsonl', [
+    { type: 'summary' },
+    user('Review the branch diff below for CODE CORRECTNESS only — bugs, regressions, broken edge cases, never said'),
+    user('put it back')
+  ])
+  assert.equal(run('--json').scan.count, 0)
+  for (const [i, prefix] of [
+    'SECURITY REVIEW ONLY. Review the branch diff below for security defects',
+    'Another reviewer reported the findings below on this branch',
+    'Fix check: review abc was followed by a fix round.',
+    'Supply scores only for these findings, keyed by their index.',
+    'Judge this dispute against the reviewed snapshot abc',
+    'You are the implementer for this task.',
+    'Read /tmp/my task/advisor-brief.md, then the READ FIRST files it names.',
+    'You are an outside consultant advising the team running this session.',
+    'You are an independent investigator.',
+    'Read plan.md and context.md in this folder. You are an adversarial reviewer'
+  ].entries()) {
+    write(`.claude/projects/a/headless-${i}.jsonl`, [
+      { ...user([{ type: 'text', text: prefix + ' never said ' + 'x'.repeat(600) }]), timestamp: ago(30) },
+      user('I told you')
+    ])
+  }
+  const file = write('.claude/projects/a/owner.jsonl', [user('Did I ever say to remove that?')])
+  const { scan } = run('--json')
+  assert.equal(scan.count, 1)
+  assert.deepEqual(scan.examples, [{ file, line: 1, phrase: 'Did I ever say' }])
+})
+
+test('the stated correction limit applies to raw strings and combined text blocks', t => {
+  const { write, run } = fixture(t)
+  const user = content => ({ type: 'user', timestamp: ts, message: { role: 'user', content } })
+  write('.claude/projects/a/limit.jsonl', [
+    user('never said'.padEnd(501)),
+    user([{ type: 'text', text: 'put it back' }, { type: 'text', text: 'x'.repeat(490) }]),
+    user('re-add'.padEnd(500))
+  ])
+  const { scan } = run('--json')
+  assert.equal(scan.count, 1)
+  assert.equal(scan.examples[0].line, 3)
+  assert.match(scan.note, /500 characters/)
+  assert.match(run(), /500 characters/)
+})
