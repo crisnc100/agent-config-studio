@@ -73,6 +73,7 @@ const devNull = fs.statSync('/dev/null');
 const stdin = fs.fstatSync(0);
 fs.writeFileSync(${JSON.stringify(marks.call)}, JSON.stringify({ argv, cwd: process.cwd(), builder: process.env.ACS_BUILDER ?? null,
   stdinIsDevNull: stdin.rdev === devNull.rdev && stdin.isCharacterDevice() }));
+if (argv.includes('read-only')) { console.log('fixture answer'); process.exit(0); }
 const out = argv[argv.indexOf('-o') + 1];
 const ev = (e) => console.log(JSON.stringify(e));
 if (!kind.startsWith('sub-')) fs.writeFileSync('source.txt', 'codex fixture edit');
@@ -741,4 +742,82 @@ if (process.argv[1] && process.argv[1].endsWith('ask-model.mjs')) {
   const doc = JSON.parse(stdout);
   assert.equal(doc.answer, null);
   assert.equal(doc.build.completed, false);
+});
+
+function linkedCheckout(t) {
+  const f = fixture(t);
+  f.gitIn('add', 'source.txt');
+  f.gitIn('commit', '-qm', 'Base');
+  const cwd = path.join(f.dir, 'linked checkout');
+  f.gitIn('worktree', 'add', '-q', '-b', 'linked', cwd);
+  const common = path.join(f.work, '.git');
+  const admin = f.gitIn('-C', cwd, 'rev-parse', '--absolute-git-dir');
+  const roots = ['objects', 'refs', 'logs'].map(name => path.join(common, name)).concat(admin);
+  return { f, cwd, common, roots };
+}
+
+test('only linked Codex builds and resumes receive the four commit directories', t => {
+  const { f, cwd, common, roots } = linkedCheckout(t);
+  for (const flags of [[], ['--resume', THREAD]]) {
+    const run = f.ask(flags, { cwd });
+    assert.equal(run.status, 0, run.stderr);
+    const { argv } = f.call();
+    const granted = argv.flatMap((arg, i) => arg === '--add-dir' ? [argv[i + 1]] : []);
+    assert.deepEqual(granted, roots);
+    for (const denied of [common, path.join(common, 'config'), path.join(common, 'hooks')]) {
+      assert.ok(!granted.includes(denied), denied);
+    }
+    const prefix = ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', ...roots.flatMap(dir => ['--add-dir', dir])];
+    assert.deepEqual(argv.slice(0, prefix.length), prefix);
+    if (flags.length) assert.deepEqual(argv.slice(prefix.length, prefix.length + 2), ['resume', THREAD]);
+  }
+  const plain = f.ask([]);
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.ok(!f.call().argv.includes('--add-dir'));
+  for (const flags of [[], ['--investigate'], ['--min-tools']]) {
+    const read = f.ask(flags, { cwd, build: false });
+    assert.equal(read.status, 0, read.stderr);
+    assert.ok(f.call().argv.includes('read-only'));
+    assert.ok(!f.call().argv.includes('--add-dir'));
+  }
+});
+
+test('plain Git commits a linked branch with only the four commit directories writable under the shared Git directory', t => {
+  const { f, cwd, common, roots } = linkedCheckout(t);
+  f.gitIn('pack-refs', '--all');
+  const modes = new Map();
+  function protect(file) {
+    if (roots.includes(file)) return;
+    const stat = fs.lstatSync(file);
+    if (stat.isSymbolicLink()) return;
+    modes.set(file, stat.mode & 0o777);
+    fs.chmodSync(file, stat.mode & 0o555);
+    if (stat.isDirectory()) for (const name of fs.readdirSync(file)) protect(path.join(file, name));
+  }
+  try {
+    protect(common);
+    for (const file of [common, path.join(common, 'config'), path.join(common, 'hooks'), path.join(common, 'packed-refs')]) {
+      assert.throws(() => fs.accessSync(file, fs.constants.W_OK), { code: 'EACCES' }, file);
+    }
+    fs.writeFileSync(path.join(cwd, 'source.txt'), 'linked change');
+    f.gitIn('-C', cwd, 'add', 'source.txt');
+    f.gitIn('-C', cwd, 'commit', '-qm', 'Linked change');
+    assert.equal(f.gitIn('show', 'linked:source.txt'), 'linked change');
+    assert.equal(f.gitIn('show', 'HEAD:source.txt'), 'original');
+  } finally {
+    for (const [file, mode] of modes) fs.chmodSync(file, mode);
+  }
+});
+
+test('a redirected logs directory cannot grant write access to hooks', t => {
+  const { f, cwd, common } = linkedCheckout(t);
+  const logs = path.join(common, 'logs');
+  fs.renameSync(logs, path.join(common, 'saved-logs'));
+  fs.symlinkSync('hooks', logs);
+  const run = f.ask([], { cwd });
+  assert.equal(run.status, 0, run.stderr);
+  const { argv } = f.call();
+  const grants = argv.flatMap((arg, i) => arg === '--add-dir' ? [fs.realpathSync.native(argv[i + 1])] : []);
+  assert.ok(!grants.includes(path.join(common, 'hooks')));
+  assert.ok(!grants.includes(common));
 });
