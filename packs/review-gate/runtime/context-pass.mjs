@@ -19,16 +19,10 @@
  * The review gate uses it only for docs and JS or TS comment-only follow-ups. It limits docs to root and docs/ Markdown
  * and docs/*.txt because documentation elsewhere can be program input. Comments in other languages can control tools
  * and runtimes. The --focus docs fix check still reviews the context commit as code. An unknown language,
- * a regex literal that could hide a comment or quote, a string (other than a JS or TS template literal) that runs past a line
- * end, a heredoc, a YAML block scalar, a line continuation, a mode change, a new or deleted file, a line put above a
- * hashbang, a bare CR (or, in JS and TS, U+2028 or U+2029), a change git shows with no changed lines (a binary diff),
- * and any changed line with a block-comment delimiter all count as code. In JS and TS a template literal may run across
- * lines and its ${…} substitutions are read as code; every line of template text counts as code, even a blank one. A
- * '/' opens a regex literal only where it cannot divide (after ( , = : [ & | ; { or =>, a unary !, or return, typeof
- * and the other reserved words an expression follows), and only when it closes on its line. A '/' divides when no regex
- * could close on its line, or when a name that is not a keyword, a number, ] or a string comes before it on the same
- * line. Any other '/' followed on its line by a comment marker or quote, or by a brace inside a substitution, makes the
- * whole file count as code, as does a '\' or an HTML-like comment (<!-- or -->) outside strings and comments. .jsx and
+ * a heredoc, a YAML block scalar, a mode change, a new or deleted file, a line put above a hashbang, a bare CR
+ * (or, in JS and TS, U+2028 or U+2029), a binary diff and lines with block-comment delimiters count as code.
+ * When the scanner cannot map a file, only independently verified whole-line comments in JS, TS or Python
+ * may be stripped for comparison. Template text and docstrings remain code, even on blank lines. .jsx and
  * .tsx files are code only: JSX text can read as a comment. Files are known by extension, and .env-style files (.env,
  * .env.example) by name. builds/<slug>/docs-table.json, the skill's own output, passes. Changed lines come from git
  * diff, so a file's length never decides the answer.
@@ -344,6 +338,49 @@ function changedLines(parent, sha, path) {
 }
 const HASHBANG = /^\uFEFF?#!/
 const modeOf = (commit, path) => entryAt(commit, path).split(' ')[0] || null
+// Compare only after proving every discarded line is a standalone comment. A raw // prefix alone
+// also matches template text, and a Python docstring can contain lines beginning with #.
+function strippedComments(path, text, numbers, style) {
+  if (!numbers.length) return text
+  if (/\r(?!\n)|[\u2028\u2029\0]/.test(text)) return null
+  const lines = text.split('\n'), edits = new Set(numbers)
+  for (const n of edits) {
+    const line = lines[n - 1]
+    if (!line?.trimStart().startsWith(style.line) || DIRECTIVE.test(line) || /\/\*|\*\//.test(line)) return null
+  }
+  if (style.regexLiterals) {
+    // Without a multiline construct no earlier slash can change the meaning of a fresh line.
+    if (/`|\/\*|\\\r?\n/.test(text)) {
+      const kind = path.endsWith('.cjs') ? 'commonjs' : 'module'
+      const check = (input) => spawnSync(process.execPath, ['--input-type=' + kind, '--check'], {
+        input, encoding: 'utf8', env: {}, timeout: 5000,
+      })
+      if (check(text).status !== 0) return null
+      for (const n of edits) {
+        // NUL is legal inside a string, template or block comment but illegal in code before //.
+        // --check only parses. A failed launch or a different diagnostic proves nothing.
+        const probe = lines.slice()
+        probe[n - 1] = '\0' + probe[n - 1]
+        const result = check(probe.join('\n'))
+        if (result.error || result.status !== 1 || !result.stderr.startsWith(`[stdin]:${n}\n`) ||
+            !result.stderr.includes('SyntaxError: Invalid or unexpected token')) return null
+      }
+    }
+  } else if (path.endsWith('.py')) {
+    // Isolated mode keeps repository modules off the tokenizer's import path.
+    const result = spawnSync('python3', ['-I', '-S', '-c', `
+import io, sys, tokenize
+source = sys.stdin.buffer.read().decode("utf-8")
+for token in tokenize.generate_tokens(io.StringIO(source).readline):
+    if token.type == tokenize.COMMENT:
+        print(token.start[0])
+`], { input: text, encoding: 'utf8', timeout: 5000 })
+    if (result.status !== 0 || result.error) return null
+    const comments = new Set(result.stdout.trim().split('\n').map(Number))
+    for (const n of edits) if (!comments.has(n) || /coding[:=]/.test(lines[n - 1])) return null
+  } else return null
+  return lines.filter((_, i) => !edits.has(i + 1)).join('\n')
+}
 function commentOnly(parent, sha, path) {
   const style = styleOf(path)
   if (!style) return false
@@ -354,7 +391,11 @@ function commentOnly(parent, sha, path) {
   if ((HASHBANG.test(before) || HASHBANG.test(after)) && first(before) !== first(after)) return false
   const was = commentMap(before, style), now = commentMap(after, style), changed = changedLines(parent, sha, path)
   // A changed file whose diff names no line (git shows it as binary, say) is one whose change was never read.
-  if (!was || !now || (!changed.old.length && !changed.now.length)) return false
+  if (!changed.old.length && !changed.now.length) return false
+  if (!was || !now) {
+    const left = strippedComments(path, before, changed.old, style)
+    return left !== null && left === strippedComments(path, after, changed.now, style)
+  }
   const ok = (map, lines, n) => map[n - 1] === true && !DIRECTIVE.test(lines[n - 1]) && !(style.block && /\/\*|\*\//.test(lines[n - 1]))
   const a = before.split('\n'), b = after.split('\n')
   return changed.old.every((n) => ok(was, a, n)) && changed.now.every((n) => ok(now, b, n))

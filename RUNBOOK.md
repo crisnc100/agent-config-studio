@@ -687,6 +687,16 @@ context-pass commit followed the review being checked. Defer fix-check
 findings with reasons. A HIGH introduced by a fix gets one more look
 under code-review rule 3.
 
+For a writer commit, run `context-pass.mjs --check-commit HEAD --brief <file>`.
+When the scanner cannot map a file, the checker compares the remaining
+text after removing verified whole-line comments. For ambiguous multiline
+JavaScript it uses Node's syntax check without executing the source.
+Python files with multiline strings need `python3` for isolated tokenization.
+If verification fails, leave those edits as proposals. Generated blocks
+stay protected and the refusal names the block. The checker exempts
+`builds/<slug>/docs-table.json` from code checks. The PR helper validates
+the table's rows.
+
 Use `--test-cmd "<targeted command>"` at every close. At HIGH the close
 records the operator's `fullSuite` home-config setting (`"ci"`: this
 repo's CI runs the full suite) or "not configured", and `--summary`
