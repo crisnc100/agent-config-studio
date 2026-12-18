@@ -290,7 +290,7 @@ test('every read-only claude -p command in a shipped skill drops MCP tools with 
 // not named in prose. Two callers write, and ask-model only asks read-only, so they are the exceptions: the build
 // skill's cross-vendor builder calls and the two exact writer calls in either copy of context-pass.
 const RAW_CALL = /(?:^|\$\(|[|&;(])\s*(?:claude\s+-p|codex\s+exec|grok\s+-p)(?:\s|$)/
-const CODEX_WRITER_CALL = 'codex exec --skip-git-repo-check --sandbox workspace-write -m "$id" ${effort:+-c} ${effort:+model_reasoning_effort=$effort} "$(cat builds/<slug>/context-prompt.md)"'
+const CODEX_WRITER_CALL = 'codex exec --skip-git-repo-check --sandbox workspace-write -m "$id" ${effort:+-c} ${effort:+model_reasoning_effort=$effort} "$(cat builds/<slug>/context-prompt.md)" </dev/null'
 const CLAUDE_WRITER_CALL = 'claude -p "$(cat builds/<slug>/context-prompt.md)" --model "$id" ${effort:+--effort} $effort --tools Read,Edit,Write,Grep,Glob --permission-mode acceptEdits --strict-mcp-config'
 const WRITER_CALLS = [CODEX_WRITER_CALL, CLAUDE_WRITER_CALL]
 const CONTEXT_PASS_SKILLS = [

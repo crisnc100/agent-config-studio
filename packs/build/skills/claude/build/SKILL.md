@@ -14,7 +14,7 @@ The Grade and the close use the review gate's installed runtime (the review-gate
 | Path | When it fits | How it runs |
 |---|---|---|
 | Routine direct | Bounded, reversible, mechanical work with clear checks | Follow the working agreement's inline rule. Record acceptance inline. |
-| Lightweight | A small, single outcome a builder can deliver in one call | Use the existing brief or state the outcome and bar inline for approval. Give the builder the objective, read-first context, constraints, checks, and stop condition. Verify the committed diff and run `/code-review`. |
+| Lightweight | A small, single outcome a builder can deliver in one call | Use the existing brief or state the outcome and bar inline for approval. Brief the builder with the builder brief contract below. Verify the committed diff and run `/code-review`. |
 | Full | Work that needs planning, coordination, or checkpoints | Use the four phases below with the existing plan and approvals. |
 
 A pure question uses the question or investigation workflow. If the scope or evidence outgrows a lightweight brief, write the plan and use the full loop.
@@ -60,7 +60,7 @@ First read the task's plan and latest handoff. If either has a builder record, l
 
 For a new task, an operator-named member of the configured builder lineup wins (`/build <family> [effort]` or plain English). An explicit name follows the direct-family pause behavior. Otherwise use the configured picker once. At Frame, set `NEW_VISUAL_DESIGN=true` only if the task needs genuinely new frontend visual direction. Frontend logic, implementation of a settled design, backend and database work use the regular strategy. When the task-fit strategy is configured, set `TASK_SUMMARY` to the absolute path of a short regular file with the objective and constraints, using the existing build materials.
 
-The commands use Bash or zsh and jq. If jq is unavailable, run the same resolver commands and read their JSON directly. Set `NAMED_BUILDER` and `NAMED_EFFORT` only from the operator's explicit request. Initialize `EXCLUDED=()` for a new task or fill it with the recorded family exclusions for a replacement. Leave `BUILDER_RECORD` empty only when choosing a new owner. Run the selection and record checks in the same shell.
+The commands use Bash or zsh and jq. If jq is unavailable, run the same resolver commands and read their JSON directly. Set `NAMED_BUILDER` and `NAMED_EFFORT` only from the operator's explicit request. Initialize `EXCLUDED=()` for a new task or fill it with the recorded family exclusions for a replacement. When the builder role's note in ACS says a family never builds under its own orchestration and that family is orchestrating this build, add it to `EXCLUDED` before the pick; the loop below passes every entry as `--exclude`. Leave `BUILDER_RECORD` empty only when choosing a new owner. Run the selection and record checks in the same shell.
 
 ```bash
 builder_lineup_state() {
@@ -150,21 +150,43 @@ Log a confirmed pause, quota limit or startup failure before replacing a builder
 
 When output misses the bar, check the brief first. Fix any gap and re-issue it to the same family. If the brief was adequate, automatically redo the work with another eligible builder-role family. Carry forward the handoff and record the reason for the switch. Honor an explicit operator constraint to use only the named family. If the second builder also misses the criterion, surface the scope issue to the operator.
 
+### The builder brief
+
+Every brief a builder gets has the same contract, on every path and every route: a lightweight call, each phase, a fix round and a resume handoff alike. The builder has no other context, so the brief is self-contained and has these six parts.
+
+- **DONE MEANS:** the observable outputs on every relevant path, early returns included, never only a purpose. Name exactly what the check measures, and the source of truth for any exception. Never call a sibling path "handled" unless it needs no change; say what must be true on it. In a fix round, the finding's text and the goal it implies. A phase's steps go here with their pass/fail checks. Any approach the orchestrator has in mind is labeled a suggestion, and the builder says so before building if it sees a problem with it.
+- **READ FIRST:** what the orchestrator already knows that changes how the work behaves or is checked: overrides and config, earlier review findings on the same code, and the test command the repo's gate really runs. One line each, with its source; no new search for this. Reading a file grants no permission to edit it.
+- **OWNS:** the files or folders the builder may edit, tests included, and any consumers of a changed output it may also fix. Any other edit the work needs is reported, not made.
+- **MUST NOT TOUCH:** protected behavior and files, with protected tests named by file and line. Never weaken a test to pass. No scope creep, and no new dependencies unless the plan names them.
+- **CHECKS:** the exact commands for the affected behavior, including the repo's gate test command; never the close. Run them in the foreground with a timeout long enough to finish, and never end a turn waiting on a background job: its completion notice goes to the orchestrator, not to the builder. Run test files through the repo's runner in parallel when it supports that (a `--jobs` flag or equivalent), not one file at a time. Report each command, its exit status and its result lines (counts and failures, plus the diagnostic on a failure).
+- **STOP:** before editing, compare the outcomes with the existing tests; if they conflict, stop even if a workaround exists, and name the outcome, the test and the rule you recommend. Also stop for an edit outside OWNS, and for new decision logic (a new guard, matcher or rule, not a correction to existing logic): the builder proposes it and the orchestrator decides, preferring the simpler fix; a question of intent or scope goes to the architect. Putting an existing check on a sibling path of an owned file is not new decision logic.
+
+**Callback contract.** Every STOP condition above is a callback trigger, and it takes precedence over resolving a choice and moving on. Besides those, the builder comes back only when:
+- the brief or plan does not determine a choice it must make;
+- it needs to deviate from the brief or plan;
+- a check has failed twice on the same step;
+- it hits a scope or architecture decision;
+- the work or phase is complete (the normal checkpoint).
+
+Every callback carries a **recommended answer** so the orchestrator can reply in one line. Anything derivable from the brief, the plan or the repo, and not a STOP condition: the builder resolves it and keeps moving.
+
+**What every builder does.** It records deliberate choices in `log.md`, and commits at every phase end, including the build folder before each review. It never pushes, opens a PR, merges, or runs reviews, grades or other models; the orchestrator runs those.
+
+**The sibling check**, word for word, at the end of every brief:
+
+> Before your last commit, list each check, guard, rule or output you added or changed. For each, name every other path that reaches the same data or state (other entry points, early returns, feature switches, other callers, the same pattern elsewhere) and the code that consumes it. Mark each: applied; not needed, with the reason; or not handled. Fix what is inside this brief's scope and report the rest. Do this once and put the list in your report.
+
+Each "not handled" becomes a fix brief or a line in the report.
+
 ### The guided-phase loop (advisor on demand, not a micromanager)
 
 The orchestrator plans in phases and advises when asked; the implementer works autonomously inside a phase. Feedback happens when the implementer NEEDS it, not on every step.
 
 **Phase rule.** plan.md must name the phases and their pass/fail criteria. End a phase before later work builds on it (database changes, data passed between parts or shared code), whenever it touches riskPaths (sign-in, money, deleting data, migrations or security), or after over 400 changed lines since the last review. Everything else waits for the one review at the PR.
 
-1. The orchestrator groups plan steps into **phases** (a coherent chunk with one checkpoint). Each phase goes to the implementer subagent as a self-contained brief: goal, the steps with their pass/fail checks, files in scope, constraints (no scope creep, no new deps unless the plan names them), and the callback contract below.
-2. The implementer proceeds through the phase on its own, running the deterministic checks (`verify.sh` / tests) after each step and writing deliberate choices to log.md. Tests and suites run in the foreground, with a timeout long enough to finish; a builder never ends a turn waiting on a background job. Builders commit at every phase end, including the build folder before each review; they never push, open a PR, or run reviews, grades or other models themselves. The orchestrator handles those checks.
-3. **Callback contract — the implementer comes back ONLY when:**
-   - the spec does not determine a choice it must make;
-   - it needs to deviate from the plan;
-   - a check has failed twice on the same step;
-   - it hits a scope or architecture decision;
-   - the phase is complete (the normal checkpoint).
-   Every callback carries a **recommended answer** so the orchestrator can reply in one line. Anything derivable from the brief, the plan, or the repo: resolve it and keep moving.
+1. The orchestrator groups plan steps into **phases** (a coherent chunk with one checkpoint). Each phase goes to the implementer as a builder brief (the contract above).
+2. The implementer proceeds through the phase on its own, running the deterministic checks (`verify.sh` / tests) after each step, as the brief's CHECKS say.
+3. It comes back only on the callback contract above, each callback with a recommended answer.
 4. The orchestrator answers callbacks (the agent continues with its context intact), reviews the phase checkpoint against `plan.md` — right direction? bar still reachable? — then dispatches the next phase, or corrects course and re-issues this one. Callback frequency is itself a signal: three or more callbacks in one phase means the plan under-specified it — fix `plan.md` and re-issue rather than answering one-offs; zero callbacks through a genuinely complex phase means review that checkpoint harder, not lighter. A builder that goes idle without a callback or a phase-complete report is stalled: message it then, rather than waiting on it.
 5. Give a fresh worker the plan and handoff at each phase boundary. For a callback or an unfinished phase, use its saved worker session when the route supports resume. Otherwise hand off the checkpoint using the same family and effort. Fixes use the active task owner and the same dispatch rules.
 
@@ -224,15 +246,23 @@ ask-model picks the CLI from the id, keeps it read-only with no MCP, and checks 
 
 **Bounce prompt** (critique a plan, no code yet): "Read plan.md and context.md in this folder. You are an adversarial reviewer with no attachment to this plan. Attack it: what is missing, what will break, what edge cases and failure modes did the author miss, and where is the acceptance bar too weak to catch a bad build? Be concrete. Do not rewrite the plan; list the gaps and why each matters."
 
-**Dispatch the recorded builder.** Give each worker the objective, read-first files, constraints, validation and stop condition. The worker runs the checks and commits the phase. The orchestrator handles reviews, model calls, pushes and PRs. The worker never merges. Point `BRIEF_FILE` at that complete phase brief and `PHASE_RESULT` at the checkpoint output file. Use the model ID's prefix to route.
+**Dispatch the recorded builder.** This is the one place a builder is launched. Give each worker its builder brief (the contract above); point `BRIEF_FILE` at that complete brief and `PHASE_RESULT` at the checkpoint output file. The worker runs its checks and commits the phase. On every route below, the builder never pushes, opens a PR, merges, or runs reviews, grades or other models; the orchestrator handles those. Take the first route that can run the recorded family:
 
-- For a `claude-…` model, use a native Claude subagent on the recorded model and effort. Set both through the native agent controls or the agent's model and effort configuration. If the native controls cannot honor the recorded settings, surface that blocker.
-- For a `gpt-…` or `gemini-…` model, use the cross-vendor builder through `ask-model --build`, the same command shape for both, run against the canonical worktree root. Grants and resume differ by CLI, as below.
+1. **An app delegate shown in the thread.** When the app running this session offers a delegate it shows in the thread (any vendor, in its own worktree), launch the recorded family there with the recorded model ID and effort. The operator can watch and answer it there.
+2. **A native subagent** when the recorded model is this harness's own vendor: for a `claude-…` model, use a native Claude subagent on the recorded model and effort. Set both through the native agent controls or the agent's model and effort configuration. If the native controls cannot honor the recorded settings, surface that blocker.
+3. **`ask-model --build`** for another vendor: a `gpt-…` or `gemini-…` model runs through `ask-model --family "$BUILDER" --build`, the same command shape for both, against the canonical worktree root. `ask-model --build` runs only those two (codex and agy); it refuses a `claude-…` model. Grants and resume differ by CLI, as below; agy also needs one `--allow-command` per test and commit command.
 
-**Native subagent build log.** A native subagent does not run through `ask-model --build`, so capture `HEAD_BEFORE=$(git rev-parse HEAD)` before launching the phase and run the record command after the native subagent's phase ends, setting `OUTCOME` to `completed`, `failed`, or `interrupted` (runs no model; appends `route: "native-subagent"` to `build-log.jsonl` beside the review log):
+There is no other launch. When none of these routes can run the recorded ID, report the configuration blocker. A failed, timed-out or out-of-quota `ask-model --build` is not "cannot run": it goes to the builder replacement procedure above.
+
+**`ACS_BUILDER`.** `ask-model --build` runs the builder with `ACS_BUILDER` set, under which review.mjs (all but `--gate`) and ask-model refuse to start. The app-delegate and native-subagent routes do not set it: on those routes the rule that builders never run reviews, grades or other models is enforced by the brief alone.
+
+**Build log on every route.** Every started `ask-model --build` appends its own line to `build-log.jsonl`. The other routes (app delegate and native subagent) record the phase with the command below, run after the phase ends with `OUTCOME` set to `completed`, `failed`, or `interrupted`. It runs no model and appends `route: "native-subagent"` to `build-log.jsonl` beside the review log; the route label reads `native-subagent` for an app delegate too.
+
+- A builder that shares the orchestrator's worktree: capture `HEAD_BEFORE=$(git rev-parse HEAD)` before launching the phase and leave `BUILD_CWD` unset; the block fills it with the current worktree.
+- A builder in its own worktree (an app delegate, or any route that does not share the orchestrator's checkout): set `BUILD_CWD` to that worktree's canonical path (`BUILD_CWD=$(cd <its worktree> && pwd -P)`) and `HEAD_BEFORE` to the commit it starts from, read with `HEAD_BEFORE=$(git -C "$BUILD_CWD" rev-parse HEAD)` once the worktree exists and before the builder commits.
 
 ```bash
-BUILD_CWD=$(git rev-parse --show-toplevel) || exit 2
+BUILD_CWD=${BUILD_CWD:-$(git rev-parse --show-toplevel)} || exit 2
 BUILD_CWD=$(cd "$BUILD_CWD" && pwd -P) || exit 2
 ask-model --record-build --family "$BUILDER" --cwd "$BUILD_CWD" --head-before "$HEAD_BEFORE" --prompt-file "$BRIEF_FILE" --effort "$EFFORT" --outcome "$OUTCOME"
 ```
@@ -273,7 +303,7 @@ A successful call exits 0 with `build.execution: "native"`, `build.completed: tr
 
 **What an `ask-model --build` result shows.** Once the builder has started, the JSON carries `build.git`, read from git alone: `headBefore`, `headAfter`, `commits` (sha and subject), the `files` those commits changed, `dirty` and the `uncommitted` paths. `build.completed` is true only on exit 0. `build.answerMissing: true` (exit 4) means the builder finished its turn and its final answer was empty: do not re-dispatch. Read `build.git`, run the phase's checks yourself, and report from those; git cannot say whether the builder ran its tests. Every started `ask-model --build` also appends one JSON line to `build-log.jsonl` beside the review log. The builder runs with `ACS_BUILDER` set, under which review.mjs (all but `--gate`) and ask-model refuse to start.
 
-Grok is a judgment lane. If the recorded ID has no supported builder route, report the configuration blocker.
+Grok is a judgment lane: no route above runs it, so a recorded grok ID is the configuration blocker described under Dispatch.
 
 **Grade prompt.** Include the original requirements, relevant decisions, current evidence, and precise risk. Supply the approved criteria from the plan, brief, or inline bar with stable IDs. Ask the judge to read the committed result and return PASS or FAIL for each criterion with specific evidence. Missing proof fails. Ask for any real bugs outside the criteria. Ask for exactly one JSON object. Append the JSON output contract verbatim to each Grade and recheck prompt; the Grade command fills in the grader family and model id from its pick.
 
@@ -306,7 +336,7 @@ node "$REVIEW_SCRIPT" --log-grade builds/<slug>/grade.json
 node "$REVIEW_SCRIPT" --log-grade builds/<slug>/recheck.json --recheck-of <grade-id>
 ```
 
-Skip the recheck command when there were no failed criteria. A recheck needs no close of its own. A criterion needs a recheck PASS to be fixed; a remaining FAIL is disputed, or deferred as criterion not met with a reason (rule 4), never waived on request. Use the code-review skill's status-file shape and resolution commands. The one close at the tip (`--close <grade-id> --status builds/<slug>/status.json`) runs the whole test suite, even for a clean Grade: configure verifyCmd, pass --test-cmd, or give --no-tests a reason when there are no tests. Its --summary output goes in the PR body.
+Skip the recheck command when there were no failed criteria. A recheck needs no close of its own. A criterion needs a recheck PASS to be fixed; a remaining FAIL is disputed, or deferred as criterion not met with a reason (rule 4), never waived on request. Use the code-review skill's status-file shape and resolution commands. The one close at the tip (`--close <grade-id> --status builds/<slug>/status.json`) runs the tests for the branch's lane, even for a clean Grade: LOW and MEDIUM close with targeted tests (`--test-cmd "<targeted command>"`); HIGH closes with the test command CI runs when it finishes locally in about 15 minutes without Docker, otherwise with targeted tests and CI running the rest. At HIGH the close records the operator's `fullSuite` setting or "not configured". A configured verifyCmd is the fallback when no test command is passed; give --no-tests a reason when there are no tests. Its --summary output goes in the PR body.
 
 **Pass limits.** One code review per phase and one fix check after the one fix round, for at most two review passes per phase. A phase that also uses Grade has at most three passes (Grade, code review, fix check). Recheck failed Grade criteria once. A close accepts a fixed blocking or protected finding only when the fix check was asked about it and read its files. Defer fix-check findings with a reason. Only a HIGH introduced by the fix gets one more look under code-review rule 3. Stop at those limits.
 
@@ -343,19 +373,9 @@ Work in a folder for the task (e.g. `builds/<slug>/`). Files hold state so each 
 
 Finish when acceptance criteria are resolved with evidence, applicable checks and review are complete, and the driver has the result to judge. When Grade is required, include its verdict and record and complete its close at the tip, subject to the pending disposition above. After the permitted fix check, apply the pass limits above. Put any criterion deferred after its Grade recheck at the top of the PR body.
 
-## Review policy (rules 1–11)
+## Review policy
 
-1. The operator is involved only at PR merge; no agent pauses work to ask the operator to run a command.
-2. First round: every HIGH and MEDIUM from the original review is fixed, or rejected with a REFUTED verdict from a different model (`--dispute`). Nothing is deferred in this round; LOWs are filed automatically.
-3. One fix round, then one fix check. What the fix check finds (`x…`, any severity) may be deferred: `{"x1":{"status":"deferred","reason":"<why>","fix":"<fix idea>"}}`. The reason is required, `fix` is optional (the reviewer's suggestion shows otherwise), and the reviewer's score stands. The close then completes; there is no second round.
-4. Grade: a criterion still failing after one fix round and its one recheck may be deferred as "criterion not met" with the same status shape, and so may the recheck's own `r…` findings. It never silently passes.
-5. The PR body (`--summary`) lists, in order: "Acceptance criteria not met", deferred HIGHs, then all other deferred findings; `--deferred` lists them too. Agents merge only through merge.mjs, which follows the review gate's merge policy (default off: the operator merges). Never gh pr merge, auto-merge or the merge button. The merge is the approval, and the operator can send the branch back.
-6. Agents never re-rate a finding (severity and score fields stay refused), defer in the first round, edit, re-log or forge review records, or ask the operator to run `--waive`.
-7. A history rewrite (squash, split, rebase) after a review or Grade is allowed when the final tree is byte-identical: the gate compares tree hashes with the review, Grade, fix-check, recheck and close heads, and logs the carry-over as `carried`. Any other tree gets a fresh review.
-8. An unexpected gate refusal: one fresh review of the final branch through the normal path, then a clean close. Update a reviewed branch by merging the default branch into it, never by rebasing. A refusal after that merge is not unexpected: re-close the existing review at the merge tip, and slice-review only the both-sides files it names (`REVIEW_PATHS`) and close that slice there; never a fresh review of the whole branch. If the gate still refuses, stop and tell the operator in chat, quoting the gate's message.
-9. `--waive` remains the operator's own emergency tool from the operator's terminal. Only after the operator says “skip review” for the change may the agent provide the one-line `REVIEW_GATE_OVERRIDE` push command for the operator to run. Agents never offer the command unprompted or run it themselves.
-10. No confirmation before fixing: every HIGH and MEDIUM goes straight to the fix round, or is disputed with proof, without asking. A finding that is really a product choice gets the safe fix by default and is named in the report so the operator can reverse it. The operator hears once, after the fix round and fix check: what was fixed and what was filed. Fixing the filed items is optional.
-11. Show the numbers: every finding shown to the operator carries its scores, e.g. `LOW 6/100 (likelihood 2/10 × impact 3/10)`, or `unscored`, never just the word. The report, `--summary` and `--deferred` print them that way.
+The review rules live in the code-review skill's "Review policy (rules 1–11)"; this skill keeps no copy. Every "rule N" in this skill means that rule there.
 
 Every PR body must include a section titled exactly **Deferred findings**, using the deferred and filed findings in --summary (or `none` when empty). When chasing a bug, first check `node <review.mjs> --deferred` and merged PR descriptions with `gh pr list --state merged --search "Deferred findings in:body"`. <review.mjs> is the installed `~/.agent-config-studio/review-gate/review.mjs`. `--deferred` lists this repo by repoId, newest first; add `--all` for every repo. The trigger is the input or call path named in the issue.
 

@@ -95,9 +95,22 @@ for (const h of ['claude', 'codex']) {
   ok(`${h}: …the two fenced launches among them`, cmds.filter((c) => c.startsWith('orca agent launch')).length >= 2);
   ok(`${h}: it loads Orca's own guide before any command`, s.indexOf('orca skills get orca-cli') > 0
     && s.indexOf('orca skills get orca-cli') < s.indexOf('orca agent launch') && s.includes('ORCA_CLI_COMMAND'));
-  ok(`${h}: sessions and builders launch as chats into a path, and worktrees come from wnew`,
+  const flat = s.replace(/\s+/g, ' ');
+  const worktreeRule = ['Get the worktree from the first of these that applies, and keep its path and branch:',
+    "- Orca runs the session: use Orca's own worktree, `orca worktree create --name <name>`, named for the goal,",
+    '- Another app or harness runs the session and supplies a worktree: use the worktree it supplies.',
+    "- Only when neither supplies one: run `git worktree add` beside the project's trunk, on a branch named for the goal from the latest base, never in a temp or scratch folder."];
+  const at = worktreeRule.map((line) => flat.indexOf(line));
+  ok(`${h}: sessions and builders launch as chats into a path; a builder's worktree comes from Orca, else the app or harness that supplies one, else git worktree add, in that order, never wnew`,
     (s.match(/orca agent launch --agent <id> --worktree path:<[a-z ]+path> --surface chat/g) || []).length === 2
-    && s.includes('wnew <name>') && /Never `orca worktree create`/.test(s));
+    && at.every((n, k) => n >= 0 && (k === 0 || n > at[k - 1]))
+    && !flat.slice(0, at[3]).includes('git worktree add')
+    && !/\bwnew\b/.test(s) && !/Never `orca worktree create`/.test(s), JSON.stringify(at));
+  const build = h === 'claude' ? '/build' : 'the build skill';
+  const Build = h === 'claude' ? '/build' : 'The build skill';
+  ok(`${h}: a builder chat is ${build}'s app-delegate route, and ${build}'s dispatch section owns the rest of the launch`,
+    flat.includes(`${build}'s "app delegate shown in the thread" route`)
+    && flat.includes(`${Build}'s dispatch section owns the rest of a builder launch: the recorded model and effort, the build-log record, and that builders never run reviews, grades or other models.`));
   ok(`${h}: review-gate reviews stay with the review script`, /`\/pr-review` and `\/code-review` keep running headless/.test(s));
   ok(`${h}: the root is the registered path (primary checkout or trunk), and setup adds the primary only after checking both`,
     s.includes('The root is the path Orca has registered') && s.includes('add the primary checkout')

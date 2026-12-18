@@ -16,9 +16,15 @@ before committing a direction.
 
 ## When to use / not
 
+**Who calls it.** Only an orchestrator, and only through the architect. The orchestrator sends its questions to the
+architect first; the architect answers them from the operator's intent, decisions and the brief, or approves the call
+and adds that intent and those decisions to the advisor's brief. When no architect exists, the orchestrator is the architect.
+The advice goes back to whoever asked, and the architect presents it to the operator. Implementers never call it.
+
 Use when: about to commit to a non-trivial direction (scope, architecture, cut lines, sequencing); the user asks for
 it ("what would the advisor say about this scope?", "get an advisor read"); a `build` phase feels mushy and the spec
-doesn't determine the call.
+doesn't determine the call (the orchestrator sends its questions to the architect, who answers them or approves the
+consult).
 
 Don't use when: the direction is already determined by the spec, the repo, or the user's explicit words (never buy
 advice on a settled question); or for mid-build mechanical choices (that's the implementer's callback, answered by
@@ -37,15 +43,16 @@ family shares this seat's vendor, prefer its second opinion if that is from anot
 | `both` | both, blind, in parallel, no seat context | When the user says "both". Resolve factual disagreements against the repo yourself; present judgment disagreements to the user steelmanned, both sides — never pick the winner. |
 | `<family>` | that family (`model-id <family>`; effort `.flavor.effort` from `model-id --flavor <family> --json`, none when unset) | When the user names one. |
 
-If the chosen advisor cannot run, report the advice as **NOT RUN** and offer the other method — never substitute a
-model silently.
+If the chosen advisor cannot run, report the advice as **NOT RUN** and offer the other method to the architect, which
+approves it or not — never substitute a model silently.
 
 ## Step 1 — Build the advisory brief (the quality lever)
 
 The advisor has zero session context. A thin brief produces generic advice; do not skip this. Write
 `advisor-brief.md` (in the task folder, e.g. `builds/<slug>/`, else a scratch dir) with:
 
-1. **THE ASK** — what the user wants this session, in their terms. One paragraph.
+1. **THE ASK** — what the user wants this session, in their terms, with the operator's intent and decisions the
+   architect added when it approved the call. One paragraph.
 2. **WHAT WE KNOW** — conclusions from the codebase and conversation (never raw file dumps). Include what already
    exists that overlaps.
 3. **CURRENT DIRECTION** — what the seat intends to do, stated as a position the advisor can attack.
@@ -80,7 +87,8 @@ Branch on the exit code:
 
 - **0** — the advice. Take it to Step 3.
 - **2** — another model answered. Abort, tell the user, and never present another model's output as the advisor's.
-- **3** — that family's CLI is not installed: report the advice as **NOT RUN** and offer the other method.
+- **3** — that family's CLI is not installed: report the advice as **NOT RUN** and offer the other method to the
+  architect, which approves it or not.
 - **4** — the call failed; the reason is on stderr (see the sandbox gate below). The advisor did not run.
 - **5** — files changed during the call. ask-model names them on stderr and reverts nothing: tell the user which
   files changed, and never revert them yourself. The advice is still printed.
@@ -116,7 +124,8 @@ as exit 0.
 When you see ENOTFOUND, the advisor did not run. Do not report its "advice." Either:
 1. Re-run the command with **escalated permissions** (unsandboxed) — the least-privilege path; Codex asks the user
    to approve that one command; or
-2. Use another method and tell the user the chosen advisor was unreachable.
+2. Report the advice as **NOT RUN**, say the chosen advisor was unreachable, and offer another method to the
+   architect, which approves it or not; run it only once approved.
 
 If `~/.codex/config.toml` sets `[sandbox_workspace_write] network_access = true`, the call just works with no
 escalation.
@@ -156,13 +165,15 @@ The seat is not a courier. Before showing the user anything:
    opinion-flavored noise, note where the advisor lacked context you have.
 2. **Screen the questions** with the same lookup test. If a question IS answerable from the repo, answer it yourself
    and drop it — an advisor asking findable questions gets that flagged in your summary, not passed to the user.
-3. Present: which model advised, the verdict, the deltas worth adopting (with your agree/disagree and why), and the
+3. Send it back to whoever asked (an orchestrator's consult returns to the orchestrator, through the architect); the
+   architect presents it to the operator: which model advised, the verdict, the deltas worth adopting (with your agree/disagree and why), and the
    surviving questions with the advisor's recommended answers. **Scope changes are always the user's call.**
 
 ## Hard rules
 
-- **Orchestrator-only.** Implementers and reviewers never invoke this skill. An implementer unsure of direction uses
-  its callback contract; the seat decides whether a consult is worth buying. Nothing routes around the seat.
+- **Orchestrator-only, through the architect.** Implementers and reviewers never invoke this skill. An implementer
+  unsure of direction uses its callback contract; the orchestrator sends its questions to the architect, who answers
+  them or approves the consult. When no architect exists, the orchestrator is the architect. Nothing routes around the seat.
 - **The advisor is told never to edit.** Its shell (`--investigate`) is sandboxed, but the sandbox still lets it write
   in the work tree: ask-model names any file that changed there during the call (exit 5). Report those to the user; never revert them.
 - **Prove the model, prove the run.** ask-model checks both: exit 2 is another model, exit 4 a failed call. A silent

@@ -556,7 +556,7 @@ const PK_DOES = {
   ],
   orca: [
     ['Sessions at the root', 'A new session opens as an Orca chat at the project’s main checkout, never in a worktree.'],
-    ['Builders you can watch', 'Each builder gets its own Orca chat in a wnew worktree, so you can follow and answer it.'],
+    ['Builders you can watch', 'Each builder gets its own Orca chat in a worktree from the app running the session, so you can follow and answer it.'],
     ['Moves by handoff', 'A session moves by handoff: the new chat starts and is checked before the old one ends.'],
   ],
 };
