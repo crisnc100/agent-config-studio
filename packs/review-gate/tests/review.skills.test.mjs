@@ -783,9 +783,9 @@ test('build: both harness copies tell the orchestrator to run ask-model --record
     // Codex also logs the headless Claude CLI outcome inside its exit handler.
     const recordBlock = block(launch, /^ask-model --record-build .*--outcome "\$OUTCOME"$/m)
     const commands = [launch.path, ...references(launch.path)].flatMap(file =>
-      blocks(skill(file).text).flatMap(code => code.match(/^ask-model --record-build.*$/gm) ?? []))
+      blocks(skill(file).text).flatMap(code => code.match(/ask-model --record-build/g) ?? []))
     assert.equal(commands.length, harness === 'codex' ? 2 : 1)
-    if (harness === 'codex') assert.ok(commands.some(command => command.endsWith(' || exit 2')))
+    const handler = harness === 'codex' ? block(launch, /^ask-model --record-build .* \|\| exit 2$/m) : null
     assert.match(body.text, /native .*subagent/i, `${harness}: names native subagent`)
     assert.match(recordBlock, /--outcome\b/, `${harness}: passes --outcome`)
     for (const shell of SHELLS) {
@@ -822,6 +822,18 @@ test('build: both harness copies tell the orchestrator to run ask-model --record
         assert.equal(entries[0].git.headBefore, headBefore)
         assert.equal(entries[0].git.headAfter, headAfter)
         assert.deepEqual(entries[0].git.commits, [{ sha: headAfter, subject: 'phase 1' }])
+      }
+      if (handler) {
+        for (const [rc, expected] of [[0, 'completed'], [1, 'failed'], [130, 'interrupted'], [143, 'interrupted']]) {
+          rmSync(logFile, { force: true })
+          const result = runSnippet(shell, `BUILDER=opus\nEFFORT=xhigh\nHEAD_BEFORE=${headBefore}\nBRIEF_FILE=brief.md\nrc=${rc}\n${handler}\n`)
+          assert.equal(result.status, rc, result.stderr)
+          const entry = JSON.parse(readFileSync(logFile, 'utf8'))
+          assert.equal(entry.outcome, expected)
+          assert.equal(entry.completed, rc === 0)
+          assert.equal(entry.git.headBefore, headBefore)
+          assert.equal(entry.git.headAfter, headAfter)
+        }
       }
       // Missing OUTCOME refuses rather than silently recording a completed build.
       rmSync(logFile, { force: true })
