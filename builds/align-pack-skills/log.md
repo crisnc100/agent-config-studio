@@ -9,3 +9,13 @@
 - Orca: `wtinit` mention reworded ("often a linked worktree of the primary"); `.worktrees.conf` mentions kept. Orca's own worktree is made with `orca worktree create --name <name>` (signature in tests/packs-orca.mjs); which result field holds the path is marked unverified.
 - Optional outcome 8 done as one sentence before the builder pick; no code.
 - AGENTS.md states the frozen-test rule as given. Commit 4a5807e is not in this repository's history (`git cat-file -t 4a5807e` fails here), so the pin cannot be checked locally.
+
+## Fix round 1 (review 2026-12-17-23-56-32-9c66bb)
+
+- f1: the record block reads `BUILD_CWD=${BUILD_CWD:-$(git rev-parse --show-toplevel)}`, so a builder sharing the orchestrator's worktree keeps the old behaviour with `BUILD_CWD` unset (the review.skills record test runs the block that way), and a builder in its own worktree sets `BUILD_CWD` and `HEAD_BEFORE` from that worktree, as the prose above the block says.
+- f2: STOP conditions are callback triggers and take precedence; "resolve and keep moving" now excludes STOP conditions.
+- f3/s1: `tools/ask-model.mjs:2435` refuses `--build` for any vendor but agy and codex (usage exit), so a `claude-` builder can never go through it. Claude variant: route 4 dropped; "There is no other launch … report the configuration blocker" is the one outcome. Codex variant: route 3 is `ask-model --build` for `gemini-`; route 4 is the existing Claude CLI command, unchanged (it already ends with `</dev/null`), labelled "Claude CLI builder". The grok line in both now points to that one blocker outcome. No `ACS_BUILDER` added anywhere.
+- f4: codex advisor exit-3 line and ENOTFOUND recovery both offer the other method to the architect and run it only once approved. The claude variant's exit 3 already defers to "No silent substitute" (architect approval).
+- f5: orca step 1 is three ordered bullets.
+- f6: review-gate pack.json puts `context` first, its note "optional, before the review, which reads it"; the fix check's line became "One look at the fixes." because doc edits now reach the review, not the fix check. `explain.does` lists the context pass first. No other packs/*.json or public/packs-view.js copy of the old order.
+- Orca owner pin: the codex orca variant says "the build skill's" (that variant never uses slash names), so the test pins each harness's own wording rather than forcing "/build's" into the codex text.
