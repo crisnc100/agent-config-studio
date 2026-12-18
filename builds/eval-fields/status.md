@@ -29,11 +29,11 @@ reversible, executable checks cover the snippets.
 
 | ID | Criterion | Verification | Result |
 |---|---|---|---|
-| A1 | Every ask-model --build snippet in both launch.md files passes --goal and --stage | new test runs the real snippets with a stub ask-model | pending |
+| A1 | Every ask-model --build snippet in both launch.md files passes --goal and --stage when set | new test runs the real snippets with a stub ask-model | pending |
 | A2 | Every --record-build snippet passes --goal and --stage, and --duration-ms only when a measured duration exists | new test, with and without DURATION_MS | pending |
 | A3 | --duration-ms never reaches an ask-model --build call | new test | pending |
 | A4 | Docs say ask-model --build logs itself; no extra --record-build for it (one record per run) | read launch.md both harnesses | pending |
 | A5 | Resume and fix launches carry stage resume / fix through | new test | pending |
 | A6 | Real ask-model --record-build, given the snippet's args, logs goal, stage, durationMs | new test against tools/ask-model.mjs with a temp HOME | pending |
 | A7 | Existing suites pass: loop-references, build-builder-skill, loop-report, suite-coverage | commands below | pending |
-| A8 | Any change to existing tests is additive, in its own test-only commit | git log + cross-model check | pending |
+| A8 | No existing test file changes; flags are omitted when the variables are unset, so a missing label never blocks a build | git diff --stat main + existing suites unchanged | pending |
