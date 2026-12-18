@@ -48,7 +48,7 @@ The sections, by id (default titles; the user's style may retitle any but Deferr
 |---|---|---|
 | `gif` | (no heading) | When `gif.url` is set: `![](<gif.url>)` as the first line. Off by default. |
 | `summary` | What this does and why | 2–3 plain sentences: what it does and why (the problem it solves), not the mechanics. |
-| `goal` | Did it match the goal? | Against `plan.outcome` and `plan.outOfScope`: ✅ asked and done, ⚠️ done but not asked, ❌ asked but not done, one line each. Each unmet criterion in `review.criteria` is a not-done line (❌, or "not met") naming its criterion id (e.g. C2) and no other criterion or deferred item id, whatever its shape (2, AC-1, c1), apart from that criterion's own deferred item ids; never ✅ (a line naming two criteria counts for neither); unmet criteria can appear anywhere visible. No plan: say there was no plan to check against. |
+| `goal` | Did it match the goal? | Against `plan.outcome`, every decision in `plan.decisions` and `plan.outOfScope`: ✅ asked and done, ⚠️ done but not asked, ❌ asked but not done, one line each. Each unmet criterion in `review.criteria` is a not-done line (❌, or "not met") naming its criterion id (e.g. C2) and no other criterion or deferred item id, whatever its shape (2, AC-1, c1), apart from that criterion's own deferred item ids; never ✅ (a line naming two criteria counts for neither); unmet criteria can appear anywhere visible. No plan: say there was no plan to check against. |
 | `changes` | Files changed | The files grouped by purpose (`files`), one line each on why it changed; counts from `counts`. Group many small files into one line. |
 | `try` | How to try it | The commands or steps a reviewer runs to see it work. |
 | `review` | Review highlights | Who reviewed: the `review.reviewer` and `review.security` lines. From `review.findings`, each HIGH finding with status fixed: its id and `score` copied as given, and a one-line why from its `issue`. MEDIUMs and LOWs as counts only, from `review.bySeverity` (e.g. "3 MEDIUM: 2 fixed, 1 deferred"). When `review.findings` is null, `review.findingsNote` says why: use `review.fixed` and `review.counts` instead. |
@@ -60,7 +60,7 @@ The sections, by id (default titles; the user's style may retitle any but Deferr
 
 **The review states are three, and each is said as it is:**
 
-- `review.state` "absent": the review section says `not reviewed (no review gate)`. Leave Deferred findings out.
+- `review.state` "absent": the review section says `not reviewed (no review gate)`. Write only `No review record.` under Deferred findings.
 - `review.state` "in-progress": the review section says `review in progress — not closed at this commit`, with
   `review.reason`. Deferred findings stays, saying the review is not closed yet, so nothing is deferred so far.
   Never write "not reviewed" for a review in progress.
@@ -103,7 +103,7 @@ helper runs, and never overwritten. The user edits it by hand:
 
 - `sections`: the list above, in the order they appear; each `{ "id", "title", "on" }`, and the gif entry also
   `"urls": [ … ]` (one is picked by the branch name, so a rerun keeps the same one). A section left out of the list
-  is off. "Deferred findings" keeps its title and stays on whenever a review exists.
+  is off. "Deferred findings" keeps its title and always stays on.
 - `tone`: `"plain"` or `"technical"`. `emoji`: `true` or `false`.
 
 Anything else is ignored, with a warning in the helper's JSON.

@@ -1737,7 +1737,20 @@ async function scoredFindings(raw, selection) {
   return { findings: raw.map((f) => scoreFinding(f)), rescored: { asked: asked.length, scored } }
 }
 
+function warnMissingPlan(branch) {
+  if (PLAN_PATH || EVAL_MODE || process.env.REVIEW_WATCH_CHILD === '1') return
+  // A plan outside a slice can still govern it. Other branches’ plans can share the same tree.
+  const paths = (...args) => spawnSync('git', ['-C', TOP, ...args], { encoding: 'utf8' }).stdout?.split('\0') || []
+  const isPlan = (path) => /^builds\/[^/\r\n]+\/plan\.md$/.test(path)
+  const plans = new Set(paths('ls-tree', '-rz', '--name-only', 'HEAD', '--', 'builds').filter(isPlan))
+  const changed = paths('diff', '--name-only', '-z', '--no-renames', BASE + '...HEAD', '--', 'builds')
+  const own = `builds/${branch}/plan.md`
+  const plan = changed.find((path) => plans.has(path)) || (plans.has(own) && own)
+  if (plan) console.warn(`Warning: review without --plan found ${plan}`)
+}
+
 function reviewContext(branch) {
+  warnMissingPlan(branch)
   let context = ''
   if (PLAN_PATH) {
     const plan = resolve(PLAN_PATH)
@@ -4287,6 +4300,7 @@ async function runSlices() {
     const head = headNow()
     setLane(branchLane(reviewBase(BASE, head), head))
   }
+  warnMissingPlan(spawnSync('git', ['branch', '--show-current'], { encoding: 'utf8' }).stdout?.trim())
   const passed = args.filter((a, i) => !['--slices', '--jobs'].includes(a) && !['--slices', '--jobs'].includes(args[i - 1]))
   const env = { ...process.env, REVIEW_PATHS: '', REVIEW_BASE: BASE, REVIEW_BASE_FETCHED: BASE, REVIEW_WATCH_CHILD: '1' }
   const results = []
