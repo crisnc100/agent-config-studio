@@ -96,4 +96,4 @@ Every changed code file sits in some row. `pr-facts --check` fails a changed cod
 - the docs table;
 - a report of the changes needed in untouchable files, each with its target file and level.
 
-In PR mode, the initial review reads the context commit with the branch. If the context pass ran after a fix and committed after the review being checked, use `--fix-check <review-id> --focus docs --context-commit <commit>` before closing at the tip. Standalone, report the table and the needed changes, and stop.
+In PR mode, run once before review. The initial review reads the context commit with the branch. Standalone, report the table and the needed changes, and stop.
