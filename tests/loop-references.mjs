@@ -35,11 +35,14 @@ test('an Antigravity-only install resolves both Grade calls inside its own skill
   const schema = 'build/grade.schema.json'
   assert.equal(gates.split('--schema "$HOME/.gemini/config/skills/' + schema + '"').length - 1, 2)
   assert.deepEqual(readFileSync(join(root, schema)), readFileSync(join(ROOT, 'packs/build/skills/claude', schema)))
-  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile()) continue
-    const file = join(entry.parentPath, entry.name)
-    assert.ok(!readFileSync(file).includes('$HOME/.claude/skills/'), file)
+  function checkPaths(folder) {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      const file = join(folder, entry.name)
+      if (entry.isDirectory()) checkPaths(file)
+      if (entry.isFile()) assert.ok(!readFileSync(file).includes('$HOME/.claude/skills/'), file)
+    }
   }
+  checkPaths(root)
 })
 
 test('the Claude builder guard ends before the orchestrator records the outcome', () => {

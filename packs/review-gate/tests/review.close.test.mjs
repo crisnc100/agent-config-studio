@@ -1078,7 +1078,7 @@ test('5.3 default skills and global instructions agree on merge, close tests and
     const pr = read('pr-review')
     for (const text of [shared, ...build, code, ...refs, pr]) assert.doesNotMatch(text, /File LOW, don't fix it/, harness)
     const ship = pr.split('## Step 5')[1].split('\n## ')[0]
-    assert.ok(ship.includes(trail), harness)
+    for (const text of [build[0], code, ship]) assert.ok(text.includes(trail), harness)
     assert.ok(ship.includes(merge), harness)
     assert.ok(code.split('## Step 3')[1].split('\n## ')[0].includes(lane), harness)
     assert.ok(code.split('5. The PR body')[1].split('\n6. ')[0].includes(merge), harness)

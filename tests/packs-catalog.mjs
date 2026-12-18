@@ -109,9 +109,14 @@ console.log('\nAntigravity pack skills');
           && installed !== null && !/\.claude\/skills/i.test(installed), installed?.match(/^.*\.claude\/skills.*$/im)?.[0]);
       }
       if (packsWithHelpers.includes(pack.id)) {
-        const skill = sb.read(path.join(skillRoot, part.id, 'SKILL.md')) ?? '';
-        const helpers = [...skill.matchAll(/\$HOME\/\.gemini\/config\/skills\/([^"\s]+)/g)]
-          .map(([, rel]) => path.join(skillRoot, rel));
+        const entry = sb.read(path.join(skillRoot, part.id, 'SKILL.md')) ?? '';
+        const gates = pack.id === 'build' ? sb.read(path.join(skillRoot, part.id, 'gates.md')) ?? '' : '';
+        if (pack.id === 'build') {
+          ok('build points to its Grade commands and both use the installed schema',
+            entry.includes('`gates.md`') && gates.split('--schema "$HOME/.gemini/config/skills/build/grade.schema.json"').length === 3);
+        }
+        const helpers = [entry, gates].flatMap(text => [...text.matchAll(/\$HOME\/\.gemini\/config\/skills\/([^"\s]+)/g)]
+          .map(([, rel]) => path.join(skillRoot, rel)));
         ok(`${part.id} names its recorded agy helpers`, helpers.length > 0
           && helpers.every((helper) => Object.hasOwn(files, helper) && fs.existsSync(helper)), helpers.join(', '));
       }
