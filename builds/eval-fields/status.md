@@ -41,3 +41,7 @@ reversible, executable checks cover the snippets.
 ## Review
 
 Review 2026-12-18-19-48-14-54f5d8 (fable, cross-vendor from astra): 0 high, 0 medium, 2 low filed (f1 zsh without -f in the new test; f2 invalid optional label makes the Claude CLI record exit 2). Security: required, not run (only docs and tests changed). No fix round.
+
+## CI fix
+
+Linux CI failed the new test (PHASE_RESULT=/dev/stdout: "No such device or address"). Commits 5129bd3c (temp result file for the Codex launch route) and 4a644f8e (parse stdout plus that file, restoring duplicate-call detection). Slice review 2026-12-18-19-59-47-ce0b73 (fable): 1 LOW filed (the stdout loss), fixed in 4a644f8e; fix check fix-1797624058483-98c253: 0 findings. Test-change check: no assertion or case removed or weakened.
