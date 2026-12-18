@@ -692,7 +692,7 @@ function argvFor(vendor, { id, effort, prompt, cwd, mode, mcpOff = [], schema = 
     if (resume !== null && !THREAD_ID_RE.test(resume)) throw new Error('--resume takes a codex thread id');
     // codex rebuilds a resumed session's permissions from this invocation's config, so the sandbox is pinned on resume
     // too; `resume` takes no --sandbox of its own, so it goes on `exec` before the subcommand.
-    return ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', ...(resume === null ? [] : ['resume', resume]), '-m', id, ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), ...mcpOff, '--json', '-o', resultFile, prompt];
+    return ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', ...linkedGitArgs(cwd), ...(resume === null ? [] : ['resume', resume]), '-m', id, ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), ...mcpOff, '--json', '-o', resultFile, prompt];
   }
   if (vendor === 'codex') {
     const min = mode === 'min-tools' ? [...CODEX_TOOL_FEATURES.flatMap((f) => ['--disable', f]), '-c', 'web_search="disabled"'] : [];
@@ -1004,6 +1004,23 @@ function agyAfterCall(logFile, home = os.homedir(), geminiDir = null) {
   }
   const left = agyTokenLeft(home, geminiDir);
   return left ? `${left.file} ${left.why}; ${AGY_TOKEN_FIX}` : null;
+}
+
+function linkedGitArgs(cwd) {
+  // A parent shell's GIT_DIR or GIT_COMMON_DIR must never grant write access to another checkout.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+  const where = spawnSync('git', ['rev-parse', '--absolute-git-dir', '--git-common-dir'],
+    { cwd, env, encoding: 'utf8', timeout: 15_000 });
+  if (where.status !== 0) return [];
+  const [gitDir, common, end] = where.stdout.split('\n');
+  if (!gitDir || !common || end !== '') return [];
+  const root = fs.realpathSync.native(path.resolve(cwd, common));
+  const admin = fs.realpathSync.native(gitDir);
+  if (path.dirname(admin) !== path.join(root, 'worktrees')) return [];
+  // Only the worktree registered for this checkout can justify expanding the sandbox.
+  const back = fs.readFileSync(path.join(admin, 'gitdir'), 'utf8').replace(/\r?\n$/, '');
+  if (path.resolve(admin, back) !== path.join(cwd, '.git')) return [];
+  return ['--add-dir', root];
 }
 
 function agyBuildRootProblem(cwd, home = os.homedir()) {
