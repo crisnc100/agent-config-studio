@@ -1,0 +1,12 @@
+{
+  "f1": {"status": "fixed", "response": "real"},
+  "f2": {"status": "fixed", "response": "real"},
+  "f3": {"status": "fixed", "response": "real"},
+  "f4": {"status": "fixed", "response": "real"},
+  "f5": {"status": "fixed", "response": "real"},
+  "f6": {"status": "fixed", "response": "real"},
+  "s1": {"status": "fixed", "response": "real"},
+  "x1": {"status": "deferred", "reason": "Fix-check finding; policy defers it. The recording snippet is prose guidance an orchestrator fills in; a wrong or empty delegate path is an operator-visible mistake, not a silent default for the normal shared-worktree route.", "fix": "In both build skills, require BUILD_CWD resolution and the HEAD_BEFORE capture to succeed (|| exit 2) on the own-worktree route; keep the current-worktree default only for a shared checkout."},
+  "x2": {"status": "deferred", "reason": "Fix-check finding; policy defers it. Test-only: moving the context step first shifted an index in the chained-beside validation case at tests/packs-workflow.mjs:99, so it no longer exercises the no-chaining rule.", "fix": "Find the fix step by id and set its beside to security, so the case again tests the chaining prohibition."},
+  "x3": {"status": "deferred", "reason": "Fix-check finding; policy defers it. The answerMissing (exit 4) guidance still sits in the same section and says not to re-dispatch; the conflict is an ordering ambiguity between two adjacent sentences.", "fix": "In both build skills' no-other-launch line, except build.answerMissing: read build.git and run the checks instead of replacing the builder."}
+}
