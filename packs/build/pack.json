@@ -94,8 +94,14 @@
       ],
       "files": [
         "packs/build/skills/claude/build/SKILL.md",
+        "packs/build/skills/claude/build/gates.md",
+        "packs/build/skills/claude/build/launch.md",
+        "packs/build/skills/claude/build/selection.md",
         "packs/build/skills/claude/build/grade.schema.json",
         "packs/build/skills/codex/build/SKILL.md",
+        "packs/build/skills/codex/build/gates.md",
+        "packs/build/skills/codex/build/launch.md",
+        "packs/build/skills/codex/build/selection.md",
         "packs/build/skills/codex/build/grade.schema.json"
       ],
       "explain": {

@@ -7,8 +7,6 @@ description: "Build through Frame, Bar, and Judge. Choose direct work, a lightwe
 
 The driver confirms the outcome (**Frame**), approves the acceptance criteria (**Bar**), and judges the result (**Judge**). The owner verifies acceptance and coordinates any builder and independent checks.
 
-The Grade and the close use the review gate's installed runtime (the review-gate pack), `~/.agent-config-studio/review-gate/review.mjs`, never a copy in the checkout, which is the branch's own code and could write false review evidence.
-
 ## Choose the workflow
 
 | Path | When it fits | How it runs |
@@ -47,12 +45,12 @@ The session model orchestrates and guides. A builder implements delegated work. 
 |---|---|---|
 | Understand (explore) | orchestrator + read-only exploration subagents | conclusions only come back; bulk file dumps stay out of the orchestrator's context |
 | Shape: draft spec + bar | orchestrator | native |
-| Shape: **Bounce** (attack the plan; a plan of more than one PR, or when the architect asks) | `advisor` role, read-only | gate command below |
+| Shape: **Bounce** (attack the plan; a plan of more than one PR, or when the architect asks) | `advisor` role, read-only | gates.md |
 | Build (guided steps) | `builder` role; the recorded family and effort (below) | the guided-step loop below |
-| **Grade** (when required, verify build vs bar) | `judge` role, read-only, picked by `model-id --pick judge` (below) | gate command below |
+| **Grade** (when required, verify build vs bar) | `judge` role, read-only, picked by `model-id --pick judge` (below) | gates.md |
 | Judge | the human | yes/no against the bar |
 
-**Grader pick for a required Grade.** Cross-vendor checks follow the review gate's crossFamily setting (default prefer: another vendor when available, never a blocker; the run names who checked and why). Read it once, below (`CROSS_FAMILY`). With `prefer`, `model-id --pick judge --json --author "$BUILDER"` walks the `judge` role in order: the first member on a vendor other than the builder's that is not out of usage. When no other vendor is usable it takes the builder's vendor at once (`sameVendor: true`; its `why` says so); when every member is out of usage, the first member. With `off`, the pick has no `--author` and takes the first usable member. The pick always excludes this build's orchestrator: a family never grades work it orchestrated. **Never wait on a grader:** if the picked one cannot run, pick once more without it and grade with that. The Judge handoff names the grader and, when `sameVendor` is true, the pick's `why`.
+**Required Grade.** Use `model-id --pick judge` with the gate settings. With crossFamily off take the first usable member. If all are exhausted, the first eligible member wins. The pick always excludes this build's orchestrator: a family never grades work it orchestrated. **Never wait on a grader:** if the picked one cannot run, pick once more without it and grade with that. The Judge handoff names the grader and, when `sameVendor` is true, the pick's `why`.
 
 ### Choose the builder once per task
 
@@ -60,91 +58,9 @@ First read the task's plan and latest handoff. If either has a builder record, l
 
 For a new task, an operator-named member of the configured builder lineup wins (`/build <family> [effort]` or plain English). An explicit name follows the direct-family pause behavior. Otherwise use the configured picker once. At Frame, set `NEW_VISUAL_DESIGN=true` only if the task needs genuinely new frontend visual direction. Frontend logic, implementation of a settled design, backend and database work use the regular strategy. When the task-fit strategy is configured, set `TASK_SUMMARY` to the absolute path of a short regular file with the objective and constraints, using the existing build materials.
 
-The commands use Bash or zsh and jq. If jq is unavailable, run the same resolver commands and read their JSON directly. Set `NAMED_BUILDER` and `NAMED_EFFORT` only from the operator's explicit request. Initialize `EXCLUDED=()` for a new task or fill it with the recorded family exclusions for a replacement. When the builder role's note in ACS says a family never builds under its own orchestration and that family is orchestrating this build, add it to `EXCLUDED` before the pick; the loop below passes every entry as `--exclude`. Leave `BUILDER_RECORD` empty only when choosing a new owner. Run the selection and record checks in the same shell.
+Before selecting or restoring a builder, read `selection.md`.
 
-```bash
-builder_lineup_state() {
-  local role_report
-  role_report=$(model-id --roles --json || true)
-  jq -er --arg family "$1" '.roles.builder |
-    if ((.use // []) | index($family)) != null then "active"
-    elif ([.skipped[]?.family] | index($family)) != null then "paused"
-    else empty end' <<< "$role_report"
-}
-
-if [ -z "${BUILDER_RECORD:-}" ]; then
-  if [ -n "${NAMED_BUILDER:-}" ]; then
-    BUILDER=$NAMED_BUILDER
-    if ! builder_lineup_state "$BUILDER" >/dev/null; then
-      printf '%s\n' 'Choose a member of the configured builder lineup in ACS → Models → Roles.' >&2
-      exit 2
-    fi
-    BUILDER_ID=$(model-id "$BUILDER" || echo "MODEL-ID-UNRESOLVED-$BUILDER")
-    case "$BUILDER_ID" in MODEL-ID-UNRESOLVED-*|'') exit 2 ;; esac
-    EFFORT=${NAMED_EFFORT:-}
-    [ -n "$EFFORT" ] || EFFORT=$(model-id --effort "$BUILDER" --role builder --no-alt || exit 2) || exit 2
-    BUILDER_RECORD=$(jq -nc --arg family "$BUILDER" --arg id "$BUILDER_ID" --arg effort "$EFFORT" \
-      '{family:$family,id:$id,effort:$effort,mode:"explicit",reason:"operator named this builder",operatorNamed:true}')
-  else
-    PICK_ARGS=(--pick builder --json)
-    [ "${NEW_VISUAL_DESIGN:-}" != true ] || PICK_ARGS+=(--design)
-    [ -z "${TASK_SUMMARY:-}" ] || PICK_ARGS+=(--task-file "$TASK_SUMMARY")
-    for EXCLUDED_FAMILY in ${EXCLUDED[@]+"${EXCLUDED[@]}"}; do
-      PICK_ARGS+=(--exclude "$EXCLUDED_FAMILY")
-    done
-    PICK_STATUS=0
-    PICK=$(model-id "${PICK_ARGS[@]}" || exit "$?") || PICK_STATUS=$?
-    if ! jq -e '.role == "builder"' >/dev/null 2>&1 <<< "$PICK"; then
-      printf '%s\n' 'Builder picker unavailable. Run acs install-model-id.' >&2
-      exit 2
-    fi
-    if [ "$PICK_STATUS" -ne 0 ]; then
-      printf '%s\n' "$PICK" >&2
-      exit "$PICK_STATUS"
-    fi
-    BUILDER_RECORD=$(jq -c '. + {operatorNamed:false}' <<< "$PICK")
-  fi
-fi
-```
-
-When choosing an owner, apply the operator's requested effort when it applies to that family. Otherwise follow any existing seat rule for that family, such as a medium/xhigh choice. Use the picker's effort when no override applies. If applying an override, put it in `EFFORT_OVERRIDE` and update the record before saving it.
-
-```bash
-BUILDER_RECORD=$(jq -ce --arg effort "$EFFORT_OVERRIDE" '. + {effort:$effort,effortOverride:$effort}' <<< "$BUILDER_RECORD") || exit 2
-```
-
-Save the JSON from `BUILDER_RECORD` in `plan.md` or the existing handoff. It records the family, model ID, effective effort, mode, reason and `operatorNamed`. Keep the Frame decision and cumulative exclusions there as well. In lightweight mode use the existing task brief or handoff. Before dispatch or review attribution, check the record against the currently configured lineup and registry. The membership check includes paused members and excludes the second opinion. Keep the saved effective effort even when it is empty. A failed record check stops routing until the orchestrator reconciles it with the task handoff and configuration.
-
-```bash
-BUILDER=$(jq -er '.family | strings | select(length > 0)' <<< "$BUILDER_RECORD") || exit 2
-BUILDER_ID=$(jq -er '.id | strings | select(length > 0)' <<< "$BUILDER_RECORD") || exit 2
-if ! BUILDER_LINEUP_STATE=$(builder_lineup_state "$BUILDER"); then
-  printf '%s\n' 'Recorded builder is outside the configured builder lineup.' >&2
-  exit 2
-fi
-if ! CURRENT_BUILDER_ID=$(model-id "$BUILDER" || exit 2) ||
-   ! jq -e --arg family "$BUILDER" --arg id "$CURRENT_BUILDER_ID" '.family == $family and .id == $id' >/dev/null <<< "$BUILDER_RECORD"; then
-  printf '%s\n' 'Recorded builder family or model ID does not match the current registry.' >&2
-  exit 2
-fi
-if ! EFFORT=$(jq -er '.effort | select(IN("", "low", "medium", "high", "xhigh", "max"))' <<< "$BUILDER_RECORD"); then
-  printf '%s\n' 'Recorded builder effort is invalid.' >&2
-  exit 2
-fi
-if ! OPERATOR_NAMED=$(jq -er 'select(.operatorNamed == (.mode == "explicit")) | .operatorNamed | booleans | tostring' <<< "$BUILDER_RECORD"); then
-  printf '%s\n' 'Recorded builder selection is invalid.' >&2
-  exit 2
-fi
-```
-
-Before dispatching a worker, check the recorded owner's availability. When an automatic owner is confirmed paused, use the replacement procedure below. For a named override, confirm the explicit request from the task context. Review attribution uses the checked owner record even if that family has since been paused.
-
-```bash
-if [ "$BUILDER_LINEUP_STATE" = paused ] && [ "$OPERATOR_NAMED" = false ]; then
-  printf '%s\n' 'Recorded automatic builder is paused. Follow the recorded replacement procedure.' >&2
-  exit 2
-fi
-```
+Apply the role’s orchestration exclusions. Save the picker JSON, Frame choice and cumulative exclusions in the plan, brief or handoff. Validate membership, ID and saved effort before dispatch or attribution. Stop on mismatch. Replace a confirmed paused automatic pick and confirm a named override against the request.
 
 Log a confirmed pause, quota limit or startup failure before replacing a builder. Check the tool's diagnostics and the worktree. Generic errors, timeouts and cancellation can leave edits. Hand off completed commits, checks and results, remaining work and any partial changes (including untracked files) before dispatching a replacement. Preserve earlier exclusions, add the failed family with the evidence, clear the current record and named-family input for the new pick, and use every exclusion with the original Frame decision. Save the replacement record and report the change. Each failed family is tried at most once in the automatic replacement chain. When the picker reports no eligible builder, show its reasons and stop that chain.
 
@@ -190,67 +106,21 @@ The orchestrator plans in phases and advises when asked; the implementer works a
 4. The orchestrator answers callbacks (the agent continues with its context intact), reviews the phase checkpoint against `plan.md` — right direction? bar still reachable? — then dispatches the next phase, or corrects course and re-issues this one. Callback frequency is itself a signal: three or more callbacks in one phase means the plan under-specified it — fix `plan.md` and re-issue rather than answering one-offs; zero callbacks through a genuinely complex phase means review that checkpoint harder, not lighter. A builder that goes idle without a callback or a phase-complete report is stalled: message it then, rather than waiting on it.
 5. Give a fresh worker the plan and handoff at each phase boundary. For a callback or an unfinished phase, use its saved worker session when the route supports resume. Otherwise hand off the checkpoint using the same family and effort. Fixes use the active task owner and the same dispatch rules.
 
-**Advisor consult points (orchestrator only).** When the advisor skill is installed, a consult fits exactly two moments: (a) Understand/Shape while scope is still being set, before `plan.md` exists — once the plan is written, a Bounce that runs is the adversarial gate, don't double-spend; (b) a builder callback raises a scope/architecture call the orchestrator itself is unsure of. At either moment the orchestrator sends its questions to the architect, who answers them from the operator's intent, decisions and the brief, or approves the `/advisor` call and adds that intent and those decisions to the advisor's brief. When no architect exists (this session is the top level), the orchestrator is the architect. Validate the answer and reply to the builder in one line. Builders never invoke /advisor; a builder's route to advice IS the callback contract. One chain of command.
+**Advisor consults.** Only during Understand/Shape before the plan, or for uncertain scope or architecture callbacks, the orchestrator sends its questions to the architect (itself at top level). The architect answers from intent, decisions and brief, or approves `/advisor` and supplies that context. Validate the answer, reply in one line and avoid duplicating Bounce. Builders use callbacks only.
 
 The Bounce runs only for a plan of more than one PR, or when the architect asks for it; run it after the full plan is drafted. Run Grade only when required. The builder uses deterministic checks throughout implementation.
 
-### Exact commands
+## Bounce and Grade
 
-Resolve the family, id, and effort for the gate being run. The CLI follows the model id prefix. Use the advisor commands for Bounce. Use the Grade commands only when Grade is required.
+Before running Bounce, Grade or a recheck, read `gates.md`.
 
-```
-eval "$(model-id --role advisor || echo 'echo "model-id failed: run acs install-model-id (see the Agent Config Studio README)" >&2; exit 1')"   # Bounce: sets family=…, id=…, effort=… (alt=… is the second opinion)
-```
+Use headless read-only calls. Resolve the advisor for Bounce, and pick the judge only for a required Grade. Include original requirements, decisions, evidence, risk and stable criterion IDs. Require evidence for each verdict and preserve the JSON contract. Check exit status and identity before accepting a verdict. A failed gate is NOT RUN.
 
-The Grade's cross-vendor setting, read once before the Grade:
-```bash
-REVIEW_SCRIPT="$HOME/.agent-config-studio/review-gate/review.mjs"
-# prefer unless the runtime supports --cross-family and answers prefer or off: a runtime too old for --supports runs a
-# review on an unknown flag, so it is never asked.
-CROSS_FAMILY=prefer
-if grep -q -- --supports "$REVIEW_SCRIPT" 2>/dev/null && node "$REVIEW_SCRIPT" --supports --cross-family 2>/dev/null; then
-  ANSWER=$(node "$REVIEW_SCRIPT" --cross-family 2>/dev/null)
-  case "$ANSWER" in prefer|off) CROSS_FAMILY=$ANSWER ;; esac
-fi
-```
+**Dispatch the recorded builder.** Set `BRIEF_FILE` to the complete brief and `PHASE_RESULT` to the checkpoint output. Take the first capable route:
 
-Verdict comes back on **stdout**; ask-model's one status line goes to **stderr**. Capture stdout. A role that does not resolve exits 64 — stop and fix the role in ACS → Models → Roles rather than running something else.
-
-**The gate command** — read-only, headless, never an in-session subagent (which may run on a different model). Write the gate's prompt to its file first; before writing the Bounce prompt, read `model-id --flavor <family>` for the family `model-id --role advisor` resolves. Run only the matching command and use Grade only when required.
-```
-ask-model --role advisor --prompt-file builds/<slug>/bounce-prompt.md     # Bounce
-```
-The Grade: pick the grader, write its prompt, then ask it. Set `ORCHESTRATOR` to the family running this build: a family never grades work it orchestrated, so the pick always excludes it. Write the Grade prompt to `builds/<slug>/grade-prompt.md` with the contract's `<resolved grader family>` and `<resolved model id>` left in; `pick_grader` fills them from its pick into the prompt that grader reads, and a replacement pick writes its own. After each pick, a replacement included, read `model-id --flavor "$family"` before that grader's `$GRADE_PROMPT` is used.
-```bash
-PICK_ARGS=(--pick judge --json)
-PICK_ARGS+=(--exclude "${ORCHESTRATOR:?set ORCHESTRATOR to the family running this build}")
-[ "$CROSS_FAMILY" = off ] || PICK_ARGS+=(--author "$BUILDER")
-pick_grader() {
-  GRADER=$(model-id "${PICK_ARGS[@]}" "$@" || exit 2) || { printf '%s\n' 'No grader: fix the judge role in ACS → Models → Roles, or run acs install-model-id.' >&2; return 2; }
-  family=$(jq -er '.family | strings | select(length > 0)' <<< "$GRADER") || return 2
-  id=$(jq -er '.id | strings | select(length > 0)' <<< "$GRADER") || return 2
-  GRADE_PROMPT="builds/<slug>/grade-prompt.$family.md"
-  sed -e "s|<resolved grader family>|$family|g" -e "s|<resolved model id>|$id|g" builds/<slug>/grade-prompt.md > "$GRADE_PROMPT"
-}
-pick_grader || exit 2
-rc=0
-ask-model --family "$family" --effort-from judge --prompt-file "$GRADE_PROMPT" --schema "$HOME/.claude/skills/build/grade.schema.json" || rc=$?   # its effort in the judge role, else its flavor's
-if [ "$rc" = 3 ] || [ "$rc" = 4 ]; then
-  pick_grader --exclude "$family" || exit 2
-  rc=0
-  ask-model --family "$family" --effort-from judge --prompt-file "$GRADE_PROMPT" --schema "$HOME/.claude/skills/build/grade.schema.json" || rc=$?
-fi
-exit "$rc"
-```
-ask-model picks the CLI from the id, keeps it read-only with no MCP, and checks the answering model where the CLI reports one. The block exits with `$rc`, the last ask's exit code; branch on that exit status, since a later shell call cannot read `$rc`: 0 the verdict; 2 another model answered — not a gate result. On 3 (the grader's CLI is not installed) or 4 (the call failed) the block has already picked once more with `--exclude "$family"` and asked that grader with its own prompt; say which ran. If that one fails too, report the Grade NOT RUN, never a pass.
-
-**Bounce prompt** (critique a plan, no code yet): "Read plan.md and context.md in this folder. You are an adversarial reviewer with no attachment to this plan. Attack it: what is missing, what will break, what edge cases and failure modes did the author miss, and where is the acceptance bar too weak to catch a bad build? Be concrete. Do not rewrite the plan; list the gaps and why each matters."
-
-**Dispatch the recorded builder.** This is the one place a builder is launched. Give each worker its builder brief (the contract above, written after reading `model-id --flavor "$BUILDER"`); point `BRIEF_FILE` at that complete brief and `PHASE_RESULT` at the checkpoint output file. The worker runs its checks and commits the phase. On every route below, the builder never pushes, opens a PR, merges, or runs reviews, grades or other models; the orchestrator handles those. Take the first route that can run the recorded family:
-
-1. **An app delegate shown in the thread.** When the app running this session offers a delegate it shows in the thread (any vendor, in its own worktree), launch the recorded family there with the recorded model ID and effort. The operator can watch and answer it there.
+1. An app delegate visible in the thread, any vendor, in its own worktree, on the recorded ID and effort.
 2. **A native subagent** when the recorded model is this harness's own vendor: for a `claude-…` model, use a native Claude subagent on the recorded model and effort. Set both through the native agent controls or the agent's model and effort configuration. If the native controls cannot honor the recorded settings, surface that blocker.
-3. **`ask-model --build`** for another vendor: a `gpt-…` or `gemini-…` model runs through `ask-model --family "$BUILDER" --build`, the same command shape for both, against the canonical worktree root. `ask-model --build` runs only those two (codex and agy); it refuses a `claude-…` model. Grants and resume differ by CLI, as below; agy also needs one `--allow-command` per test and commit command.
+3. **`ask-model --build`** for another vendor: a `gpt-…` or `gemini-…` model runs through `ask-model --family "$BUILDER" --build`, the same command shape for both, against the canonical worktree root. `ask-model --build` runs only those two (codex and agy); it refuses a `claude-…` model. Grants and resume differ by CLI, as in launch.md; agy also needs one `--allow-command` per test and commit command.
 
 4. **Headless Claude CLI** when the seat lacks a native Claude subagent for a Claude-family builder. Follow the Codex build skill’s Claude CLI builder instructions, including scoped Bash rules, `ACS_BUILDER=1` and one build record.
 
@@ -258,69 +128,17 @@ There is no other launch. When none of these routes can run the recorded ID, rep
 
 **`ACS_BUILDER`.** Both the headless Claude CLI and `ask-model --build` run the builder with `ACS_BUILDER` set, under which review.mjs (all but `--gate`) and ask-model refuse to start. The app-delegate and native-subagent routes do not set it: on those routes the rule that builders never run reviews, grades or other models is enforced by the brief alone.
 
-**Build log on every route.** Every started `ask-model --build` appends its own line to `build-log.jsonl`. The other routes (app delegate, native subagent and headless Claude CLI) record the phase with the command below, run after the phase ends with `OUTCOME` set to `completed`, `failed`, or `interrupted`. It runs no model and appends `route: "native-subagent"` to `build-log.jsonl` beside the review log; the route label reads `native-subagent` for an app delegate too.
+Before launching any builder, read `launch.md`.
 
-- A builder that shares the orchestrator's worktree: capture `HEAD_BEFORE=$(git rev-parse HEAD)` before launching the phase and leave `BUILD_CWD` unset; the block fills it with the current worktree.
-- A builder in its own worktree (an app delegate, or any route that does not share the orchestrator's checkout): set `BUILD_CWD` to that worktree's canonical path (`BUILD_CWD=$(cd <its worktree> && pwd -P)`) and `HEAD_BEFORE` to the commit it starts from, read with `HEAD_BEFORE=$(git -C "$BUILD_CWD" rev-parse HEAD)` once the worktree exists and before the builder commits.
+Record each phase once, including failed or interrupted work. Capture the builder worktree and starting HEAD before launch. Grant only the exact checks, staging and fixed commit commands from the brief. Never grant push, publish, review or another model. Verify the actual worktree and commits after every call.
 
-```bash
-BUILD_CWD=${BUILD_CWD:-$(git rev-parse --show-toplevel)} || exit 2
-BUILD_CWD=$(cd "$BUILD_CWD" && pwd -P) || exit 2
-ask-model --record-build --family "$BUILDER" --cwd "$BUILD_CWD" --head-before "$HEAD_BEFORE" --prompt-file "$BRIEF_FILE" --effort "$EFFORT" --outcome "$OUTCOME"
-```
-
-**Codex builder.** For a `gpt-…` model, ask-model runs codex with `workspace-write` and stdin closed. Start a fresh session for every fresh worker: leave `THREAD_ID` unset.
-
-```bash
-RESUME_FLAG=()
-[ -z "${THREAD_ID:-}" ] || RESUME_FLAG=(--resume "$THREAD_ID")
-WORKTREE=$(git rev-parse --show-toplevel) || exit 2
-WORKTREE=$(cd "$WORKTREE" && pwd -P) || exit 2
-ask-model --family "$BUILDER" --build --cwd "$WORKTREE" --effort "$EFFORT" --prompt-file "$BRIEF_FILE" ${RESUME_FLAG[@]+"${RESUME_FLAG[@]}"} --json >"$PHASE_RESULT"
-```
-
-Record `threadId` from the JSON in `$PHASE_RESULT`. For a callback or resume within that phase, `THREAD_ID` is that worker's saved `threadId`; a resume that comes back on another thread fails. ask-model pins `workspace-write` on the resumed run too. Use its explicit ID so a gate session in the same worktree cannot be selected by mistake. A successful call exits 0 with `build.execution: "native"`, `build.completed: true` and `served.verified: false`; any other exit is a failed build that can leave edits. Codex's sandbox governs its commands, so `--allow-command` is for agy only. Under `workspace-write`, codex may be unable to commit in a linked worktree, whose Git folder lies outside the writable root; inspect the worktree and its commits after every call.
-
-**Antigravity builder.** For a `gemini-…` model, run the recorded family and effort through the native builder wrapper. Normal agy permissions can refuse a test or git command, and any refusal fails the build. Before each launch, set `ALLOWED_COMMANDS` to the commands that phase's brief tells the builder to run, written exactly as the brief has them: its checks, the staging command and the one commit line. Each string becomes an `--allow-command`, a session rule for that string. `ALLOWED_COMMANDS=()` grants none.
-
-```bash
-ALLOWED_COMMANDS=(
-  'node --test tests/phase.test.mjs'
-  'git add -A'
-  'git commit -m "Phase 1: parse the config file"'
-)
-```
-
-Write the strings yourself from the brief; never derive them from a prompt, a model's output or a project file such as package.json. Never grant a push, a publish, a review or another model's CLI. The brief dictates one fixed one-line commit message, and the commit string matches it character for character. Strings use only letters, digits, spaces and `_ - . / : = @ , + " '`, at most 16 of them, up to 512 characters each; anything else exits 64 before agy starts. The builder sees the strings verbatim; a command it changes may still be refused.
-
-```bash
-WORKTREE=$(git rev-parse --show-toplevel) || exit 2
-WORKTREE=$(cd "$WORKTREE" && pwd -P) || exit 2
-ALLOW_FLAGS=()
-for granted in ${ALLOWED_COMMANDS[@]+"${ALLOWED_COMMANDS[@]}"}; do ALLOW_FLAGS+=(--allow-command "$granted"); done
-ask-model --family "$BUILDER" --build --cwd "$WORKTREE" --effort "$EFFORT" --prompt-file "$BRIEF_FILE" ${ALLOW_FLAGS[@]+"${ALLOW_FLAGS[@]}"} --json
-```
-
-A successful call exits 0 with `build.execution: "native"`, `build.completed: true` and `served.verified: false`. It uses normal agy permissions. Inspect the actual worktree and commits after a call. A failed call can leave edits. Record the dispatched family as the builder and report the served model as unverified.
-
-**What an `ask-model --build` result shows.** Once the builder has started, the JSON carries `build.git`, read from git alone: `headBefore`, `headAfter`, `commits` (sha and subject), the `files` those commits changed, `dirty` and the `uncommitted` paths. `build.completed` is true only on exit 0. `build.answerMissing: true` (exit 4) means the builder finished its turn and its final answer was empty: do not re-dispatch. Read `build.git`, run the phase's checks yourself, and report from those; git cannot say whether the builder ran its tests. Every started `ask-model --build` also appends one JSON line to `build-log.jsonl` beside the review log. The builder runs with `ACS_BUILDER` set, under which review.mjs (all but `--gate`) and ask-model refuse to start.
+After `ask-model --build`, inspect `build.git` for actual changes. On `build.answerMissing: true` (exit 4), never redispatch. Run the checks yourself and report from git and those checks.
 
 Grok is a judgment lane: no route above runs it, so a recorded grok ID is the configuration blocker described under Dispatch.
 
-**Grade prompt.** Include the original requirements, relevant decisions, current evidence, and precise risk. Supply the approved criteria from the plan, brief, or inline bar with stable IDs. Ask the judge to read the committed result and return PASS or FAIL for each criterion with specific evidence. Missing proof fails. Ask for any real bugs outside the criteria. Ask for exactly one JSON object. Append the JSON output contract verbatim to each Grade and recheck prompt; the Grade command fills in the grader family and model id from its pick.
-
-```json
-{"family":"<resolved grader family>","model":"<resolved model id>","criteria":[{"id":"<criterion id>","criterion":"<exact criterion text>","verdict":"PASS","evidence":"<file:line or test evidence>"}],"findings":[{"likelihood":5,"impact":5,"protected":false,"trigger":"<concrete normal-use input, command or call path>","issue":"<real bug outside the criteria>","file":"<path>","line":"<line>","evidence":"<evidence>"}]}
-```
-
-family, model and a non-empty criteria array are required. vendor (codex, claude or grok) and effort are optional; vendor is derived from the model id when absent. findings is optional; omit it or use [] when there are no extra bugs. Only id, criterion, verdict and evidence belong in each criterion; verdict is exactly PASS or FAIL. A finding has likelihood and impact (integers 1–10), protected (boolean), trigger (nonempty text), issue and evidence; file and line are optional. severity is optional comparison text, stored as reviewerSeverity and ignored when deriving severity. Missing or invalid scores are logged unscored and block as MEDIUM, without a grader re-ask. Evidence is required for every criterion and finding. No unknown keys and no quotes to locate. Keep criterion ids and text unchanged in the single recheck, which covers only the original FAIL criteria. New recheck findings receive scores under the same rubric and the script derives their severity; existing finding severity never changes in triage.
-
-`codex review` does NOT accept `-m`, and its positional-prompt parsing is unreliable, so a codex-CLI grade goes through ask-model like any other.
-The verdict prints on stdout; logs go to stderr. (A read-only sandbox can't run a `verify.sh` that writes temp files, which is fine: the deterministic checks already ran; the grade is the independent reasoned review on top.)
-
 ### Record and close (orchestrator only)
 
-For each review, attribute the work to the family that authored it. Log each phase author and include earlier authors in the review handoff when a replacement contributed. For a required Grade, compare vendors using the recorded builder's model ID, or the author's model for direct work. Use the installed review runtime and the review skill's normal flags. Set `REVIEW_SCRIPT` to the installed path above independently of Grade. Set `PLAN_FILE` and `REVIEW_INTENT` from the task. For a task without a plan, omit the plan flag.
+For each review, attribute the work to the family that authored it. Log each phase author and include earlier authors in the review handoff when a replacement contributed. For a required Grade, compare vendors using the recorded builder's model ID, or the author's model for direct work. Set `REVIEW_SCRIPT` to `$HOME/.agent-config-studio/review-gate/review.mjs` even when skipping Grade. Set `PLAN_FILE` and `REVIEW_INTENT` from the task. For a task without a plan, omit the plan flag.
 
 ```bash
 REVIEW_AUTHOR="$BUILDER" node "$REVIEW_SCRIPT" --plan "$PLAN_FILE" "$REVIEW_INTENT"
@@ -338,27 +156,20 @@ node "$REVIEW_SCRIPT" --log-grade builds/<slug>/grade.json
 node "$REVIEW_SCRIPT" --log-grade builds/<slug>/recheck.json --recheck-of <grade-id>
 ```
 
-Skip the recheck command when there were no failed criteria. A recheck needs no close of its own. A criterion needs a recheck PASS to be fixed; a remaining FAIL is disputed, or deferred as criterion not met with a reason (rule 4), never waived on request. Use the code-review skill's status-file shape and resolution commands. The one close at the tip (`--close <grade-id> --status builds/<slug>/status.json`) runs the tests for the branch's lane, even for a clean Grade: LOW and MEDIUM close with targeted tests (`--test-cmd "<targeted command>"`); HIGH closes with the test command CI runs when it finishes locally in about 15 minutes without Docker, otherwise with targeted tests and CI running the rest. At HIGH the close records the operator's `fullSuite` setting or "not configured". A configured verifyCmd is the fallback when no test command is passed; give --no-tests a reason when there are no tests. Its --summary output goes in the PR body.
+Skip the recheck command when there were no failed criteria. A recheck needs no close of its own. A criterion needs a recheck PASS to be fixed; a remaining FAIL is disputed, or deferred as criterion not met with a reason (rule 4), never waived on request. Use the code-review skill's status-file shape and resolution commands. The one close at the tip (`--close <grade-id> --status builds/<slug>/status.json`) runs the tests for the branch's lane, even for a clean Grade. A configured verifyCmd is the fallback when no test command is passed; give --no-tests a reason when there are no tests. Its --summary output goes in the PR body.
 
-**Pass limits.** One code review per phase and one fix check after the one fix round, for at most two review passes per phase. A phase that also uses Grade has at most three passes (Grade, code review, fix check). Recheck failed Grade criteria once. A close accepts a fixed blocking or protected finding only when the fix check was asked about it and read its files. Defer fix-check findings with a reason. Only a HIGH introduced by the fix gets one more look under code-review rule 3. Stop at those limits.
+**Pass limits.** One code review and one fix check after the fix round, at most two review passes per phase. A phase that also uses Grade has at most three passes. Recheck failed criteria once. Follow code-review rule 3 for a HIGH introduced by the fix.
 
-**Hand-off to the PR.** Hand the finished tip to `/pr-review` with nothing closed. The orchestrator calls the optional context pass before review. The code review and any security pass required by `security.run` share one record. Follow with the one fix round, a fix check if fixes were committed, and the normal close at the tip. When Grade ran, complete its criteria close at the tip and carry findings as described above. Finish acceptance before push and the PR description.
+**Hand-off to the PR.** Give the finished tip to `/pr-review` with nothing closed. Complete any Grade criteria close at the tip. Finish acceptance before pushing.
 
-## What the driver provides
-
-Start with the rough idea. Keep these approval points.
-1. **Frame** — confirm the one-sentence outcome.
-2. **Bar** — sharpen and approve the acceptance criteria.
-3. **Judge** — decide whether the delivered result meets the approved bar.
-
-The architect brings the operator any specific choice the team cannot resolve from existing sources.
+The architect brings the operator any specific choice unresolved by existing sources.
 
 ## The four phases
 
 Work in a folder for the task (e.g. `builds/<slug>/`). Files hold state so each pass re-reads them.
 
 1. **Understand** (orchestrator + exploration subagents). If the idea rests on unknowns, explore: read the relevant code, list paths, find how it connects — conclusions come back, not file dumps. Write `context.md`. Show the driver a short summary and confirm the **one-sentence outcome** (Frame).
-2. **Shape** (orchestrator drafts, the advisor role attacks when the Bounce runs). In `plan.md`, keep a Decisions section separate from agent defaults. Give each owner decision an ID and record the owner’s words or explicit approval. Optional examples, test data and brain dumps validate work when they arrive. Start buildable work without waiting for them. Draft `plan.md`: the outcome, named phases, the steps, and a checklist of acceptance criteria where **each criterion is checkable by a command, test, or observable behavior**, plus how each will be verified. For a plan of more than one PR, or when the architect asks, run the **Bounce** (gate command above) and fold its real gaps into the plan. Then show the driver the criteria to sharpen and approve (Bar).
+2. **Shape** (orchestrator drafts, the advisor role attacks when the Bounce runs). In `plan.md`, keep a Decisions section separate from agent defaults. Give each owner decision an ID and record the owner’s words or explicit approval. Optional examples, test data and brain dumps validate work when they arrive. Start buildable work without waiting for them. Draft `plan.md`: the outcome, named phases, the steps, and a checklist of acceptance criteria where **each criterion is checkable by a command, test, or observable behavior**, plus how each will be verified. For a plan of more than one PR, or when the architect asks, run the **Bounce** (gates.md) and fold its real gaps into the plan. Then show the driver the criteria to sharpen and approve (Bar).
 3. **Build.** The builder implements against `plan.md`, runs deterministic checks (`verify.sh` or tests) in the foreground, records decisions in `log.md`, and commits the phase and build folder. The owner verifies acceptance and runs Grade only when required. Browser QA is optional for browser-observable criteria. Give it the target URL, setup, and those criteria verbatim. State at handback whether it ran and what it established.
 4. **Judge.** Give the driver the result, the per-criterion verdicts and evidence, and any unresolved or unverified items. Include the dedicated judge decision and reason and, when required, the Grade record, verdict, and grader. The driver judges against the approved bar.
 
@@ -369,7 +180,7 @@ Work in a folder for the task (e.g. `builds/<slug>/`). Files hold state so each 
 - **Never delete, skip, weaken, or narrow tests or checks to make a criterion pass.** A gamed check is a failed build, not a passed one. If a check seems wrong, the builder reports it to its owner and never loosens it; the owner decides under the working agreement's test-change rule, a question of intent or scope goes to the architect (the brief's STOP), and an approved test change needs the operator's approval only when the repo's instructions or the brief protect that test.
 - **Deterministic checks first, the gate model second.** The builder loops against fast local checks; the gate model is the reasoned check on top, called sparingly to control cost.
 - **A FAIL from Grade is not optional.** Either fix it, or surface to the driver why the criterion is wrong. Do not silently accept a FAIL; after its one recheck it may only be deferred as criterion not met.
-- **Builders commit at every phase end; never push or open a PR.** The orchestrator pushes and opens the PR with the review summary. Agents merge only through merge.mjs, which follows the review gate's merge policy (default off: the operator merges). Never gh pr merge, auto-merge or the merge button. Builders never run reviews, grades or other models themselves.
+- **Builders commit at every phase end; never push or open a PR.** The orchestrator pushes and opens the PR with the review summary. Builders never run reviews, grades or other models themselves.
 
 ## Stop condition
 
@@ -378,7 +189,5 @@ Finish when acceptance criteria are resolved with evidence, applicable checks an
 ## Review policy
 
 The review rules live in the code-review skill's "Review policy (rules 1–11)"; this skill keeps no copy. Every "rule N" in this skill means that rule there.
-
-Every PR body must include a section titled exactly **Deferred findings**, using the deferred and filed findings in --summary (or `none` when empty). When chasing a bug, first check `node <review.mjs> --deferred` and merged PR descriptions with `gh pr list --state merged --search "Deferred findings in:body"`. <review.mjs> is the installed `~/.agent-config-studio/review-gate/review.mjs`. `--deferred` lists this repo by repoId, newest first; add `--all` for every repo. The trigger is the input or call path named in the issue.
 
 The script derives severity from scores; scores cannot be changed in triage. Fix HIGH first, then MEDIUM; LOW is filed. Unscored findings block. Use `node <review.mjs> --rubric` and `~/.agent-config-studio/review-gate/calibration.md`, then `node <review.mjs> --calibrate` to check the reference cases. Filed findings (unprotected risk ≤ 10, or protected with likelihood 1) need no close status and may be fixed when the operator picks them; missing or invalid scores never file a finding. Grade criterion FAILs are never filed.

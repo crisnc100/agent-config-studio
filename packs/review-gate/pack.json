@@ -122,7 +122,11 @@
       ],
       "files": [
         "packs/review-gate/skills/claude/code-review/SKILL.md",
+        "packs/review-gate/skills/claude/code-review/merge.md",
+        "packs/review-gate/skills/claude/code-review/cli.md",
         "packs/review-gate/skills/codex/code-review/SKILL.md",
+        "packs/review-gate/skills/codex/code-review/merge.md",
+        "packs/review-gate/skills/codex/code-review/cli.md",
         "packs/review-gate/skills/claude/security-check/SKILL.md",
         "packs/review-gate/skills/codex/security-check/SKILL.md",
         "packs/review-gate/skills/claude/pr-review/SKILL.md",
