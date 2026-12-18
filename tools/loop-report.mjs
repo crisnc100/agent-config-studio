@@ -43,6 +43,27 @@ function *transcripts(dir) {
 }
 
 const correction = /\b(?:never said|didn['’]t say|did i ever say|put it back|re-add|i told you|why did you remove|not what i asked)\b/i
+const maxCorrectionLength = 500
+// Headless Claude prompts have the same user envelope as typed messages. A quoted
+// diff can contain a correction anywhere, so identify the session by its opener.
+const machineOpeners = [
+  'Review the branch diff below for CODE CORRECTNESS only',
+  'SECURITY REVIEW ONLY.',
+  'Another reviewer reported the findings below on this branch',
+  'Supply scores only for these findings, keyed by their index.',
+  'Judge this dispute against the reviewed snapshot ',
+  'Fix check: review ',
+  'You are the implementer for this task.',
+  'You are an outside consultant advising the team running this session.',
+  'Read plan.md and context.md in this folder. You are an adversarial reviewer'
+]
+function machinePrompt(text) {
+  const start = text.trimStart()
+  return machineOpeners.some(prefix => start.startsWith(prefix)) ||
+    /^Read .+\/advisor-brief\.md, then the READ FIRST files it names\./.test(start) ||
+    /^You are (?:an?|the) (?:(?:independent|outside|read-only|adversarial) )?(?:investigator|advisor)\b/i.test(start)
+}
+
 function ownerText(r) {
   if (r.message?.role !== 'user' || r.isSidechain || r.agentId || r.isMeta || r.isMachineGenerated ||
       r.isMachineSent || r.isApiErrorMessage || r.isVisibleInTranscriptOnly ||
@@ -52,15 +73,21 @@ function ownerText(r) {
   const text = typeof body === 'string' ? body : Array.isArray(body)
     ? body.filter(b => b?.type === 'text').map(b => b.text).join(' ') : ''
   if (/^\s*(?:<|\[T3 Code:|\[Request interrupted|This session is being continued|Caveat:)/i.test(text)) return ''
-  return text.replace(/\s+/g, ' ')
+  return text
 }
 
 async function scan(dir) {
-  const result = { count: 0, examples: [], note: 'Phrase match only. This undercounts owner corrections.' }
+  const result = { count: 0, examples: [], note: `Phrase match only. Skips machine sessions and messages over ${maxCorrectionLength} characters. This undercounts owner corrections.` }
   for (const file of transcripts(dir)) {
+    let firstPrompt = true
     for await (const { record, line } of records(file)) {
-      if (record.type !== 'user' || !inWindow(record.timestamp)) continue
-      const match = correction.exec(ownerText(record))
+      if (record.type !== 'user') continue
+      const text = ownerText(record)
+      if (!text) continue
+      if (firstPrompt && machinePrompt(text)) break
+      firstPrompt = false
+      if (text.length > maxCorrectionLength || !inWindow(record.timestamp)) continue
+      const match = correction.exec(text.replace(/\s+/g, ' '))
       if (!match) continue
       result.count++
       // The matched phrase is enough to locate the correction without printing private messages.
