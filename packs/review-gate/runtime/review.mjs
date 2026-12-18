@@ -1739,14 +1739,13 @@ async function scoredFindings(raw, selection) {
 
 function warnMissingPlan(branch) {
   if (PLAN_PATH || EVAL_MODE || process.env.REVIEW_WATCH_CHILD === '1') return
-  // A plan outside a slice can still govern it. Prefer the branch diff over historical plans.
+  // A plan outside a slice can still govern it. Other branches’ plans can share the same tree.
   const paths = (...args) => spawnSync('git', ['-C', TOP, ...args], { encoding: 'utf8' }).stdout?.split('\0') || []
   const isPlan = (path) => /^builds\/[^/\r\n]+\/plan\.md$/.test(path)
-  let plan = paths('diff', '--name-only', '-z', '--no-renames', BASE + '...HEAD', '--', 'builds').find(isPlan)
-  if (!plan) {
-    const plans = paths('ls-tree', '-rz', '--name-only', 'HEAD', '--', 'builds').filter(isPlan)
-    plan = plans.find((path) => path === `builds/${branch}/plan.md`) || plans[0]
-  }
+  const plans = new Set(paths('ls-tree', '-rz', '--name-only', 'HEAD', '--', 'builds').filter(isPlan))
+  const changed = paths('diff', '--name-only', '-z', '--no-renames', BASE + '...HEAD', '--', 'builds')
+  const own = `builds/${branch}/plan.md`
+  const plan = changed.find((path) => plans.has(path)) || (plans.has(own) && own)
   if (plan) console.warn(`Warning: review without --plan found ${plan}`)
 }
 
