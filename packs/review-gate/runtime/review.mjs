@@ -1021,8 +1021,22 @@ const untrustedPickNote = (pick) =>
 const RISK_PATHS = Array.isArray(CONFIG.riskPaths)
   ? CONFIG.riskPaths
   : ['*payment*', '*billing*', '*checkout*', '*auth*', '*migration*', '*security*', '*money*']
-const LANE_PATHS = ['packs/review-gate/runtime/**', '.github/**',
-  '*auth*', '*payment*', '*billing*', '*checkout*', '*money*', '*migration*', '*delete*', '*purge*', '*destroy*', '*cleanup*']
+const LANE_PATHS = ['packs/review-gate/runtime/**', '.github/**']
+const LANE_SUBJECT = /^(auth|payments?|billing|checkout|money|migrations?|delete|purge|destroy|cleanup)$/i
+function highLanePath(path, extra) {
+  if (AGENT_INSTRUCTION_PATH.test(path) || matchesAny(path, LANE_PATHS)) return true
+  const parts = path.split('/')
+  const file = parts.pop()
+  if (parts.some((part) => LANE_SUBJECT.test(part)) || LANE_SUBJECT.test(file.split('.')[0])) return true
+  // A named file can be policy or runtime data even when its extension suggests prose.
+  const exempt = ['docs', 'static', 'tests'].includes(fileKind(path))
+  return extra.some((pattern) => {
+    if (!matchesAny(path, [pattern])) return false
+    if (!exempt) return true
+    const glob = String(pattern)
+    return glob.includes('/') ? !/\/\*{1,2}$/.test(glob) : globRe(glob).test(file)
+  })
+}
 // coverageExempt (REVIEW_COVERAGE_EXEMPT, comma- or newline-separated): path patterns, same globs, that the push gate
 // does not ask coverage for, on top of DEFAULT_EXEMPT. The refusal and the summary name every exempt file as not reviewed.
 const COVERAGE_EXEMPT = exemptPatterns(cfg('REVIEW_COVERAGE_EXEMPT', 'coverageExempt', ''))
@@ -3529,7 +3543,7 @@ function branchLane(base, head) {
   const reasons = pathReasons(diff)
   const extra = Array.isArray(CONFIG.lanePaths) ? CONFIG.lanePaths : []
   const risky = [...new Set(diff.files.flatMap(pathsOf))]
-    .filter((p) => AGENT_INSTRUCTION_PATH.test(p) || matchesAny(p, [...LANE_PATHS, ...extra]))
+    .filter((p) => highLanePath(p, extra))
   if (risky.length) reasons.push(`high-lane paths: ${listed(risky)}`)
   if (reasons.length) return { lane: 'high', reasons }
   const { kinds } = tierStats(diff)

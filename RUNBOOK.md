@@ -671,6 +671,14 @@ Use the installed `~/.agent-config-studio/review-gate/review.mjs`.
 Run `--lane-json` for the lane and its reasons before review. An explicit
 `--lane medium` or `--lane high` raises the lane on the review record.
 
+Default lane subjects match a whole folder name or filename stem, such
+as `payments/` or `auth.ts`. A configured `lanePaths` folder (a directory
+segment or a glob ending in `/*` or `/**`) skips docs, tests and static
+assets. Explicit file matches, agent instructions, `.github/**` and
+`packs/review-gate/runtime/**` stay HIGH. Independent `riskPaths` and
+always-human matches still force HIGH, including the default `*auth*`
+risk pattern on a folder such as `(authed)`.
+
 The builder commits affected docs and comments with the build, in their
 own commit. When the orchestrator calls a context pass, it runs before
 review. Commit the fix round, run its fix check and close once at the tip.
