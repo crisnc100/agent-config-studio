@@ -50,7 +50,7 @@ The session model orchestrates and guides. A builder implements delegated work. 
 | **Grade** (when required, verify build vs bar) | `judge` role, read-only, picked by `model-id --pick judge` (below) | gates.md |
 | Judge | the human | yes/no against the bar |
 
-**Required Grade.** Use `model-id --pick judge` with the gate settings. With crossFamily off take the first usable member. If all are exhausted, the first eligible member wins. The pick always excludes this build's orchestrator: a family never grades work it orchestrated. **Never wait on a grader:** if the picked one cannot run, pick once more without it and grade with that. The Judge handoff names the grader and, when `sameVendor` is true, the pick's `why`.
+**Required Grade.** Cross-vendor checks follow the review gate's crossFamily setting (default prefer: another vendor when available, never a blocker; the run names who checked and why). Use `model-id --pick judge`. With crossFamily off take the first usable member. If all are exhausted, the first eligible member wins. The pick always excludes this build's orchestrator: a family never grades work it orchestrated. **Never wait on a grader:** if the picked one cannot run, pick once more without it and grade with that. The Judge handoff names the grader and, when `sameVendor` is true, the pick's `why`.
 
 ### Choose the builder once per task
 
@@ -58,7 +58,7 @@ First read the task's plan and latest handoff. If either has a builder record, l
 
 For a new task, an operator-named member of the configured builder lineup wins (`/build <family> [effort]` or plain English). An explicit name follows the direct-family pause behavior. Otherwise use the configured picker once. At Frame, set `NEW_VISUAL_DESIGN=true` only if the task needs genuinely new frontend visual direction. Frontend logic, implementation of a settled design, backend and database work use the regular strategy. When the task-fit strategy is configured, set `TASK_SUMMARY` to the absolute path of a short regular file with the objective and constraints, using the existing build materials.
 
-Before selecting or restoring a builder, read `selection.md`.
+Before selecting or restoring a builder, read `selection.md` beside this SKILL.md.
 
 Apply the role’s orchestration exclusions. Save the picker JSON, Frame choice and cumulative exclusions in the plan, brief or handoff. Validate membership, ID and saved effort before dispatch or attribution. Stop on mismatch. Replace a confirmed paused automatic pick and confirm a named override against the request.
 
@@ -112,7 +112,7 @@ The Bounce runs only for a plan of more than one PR, or when the architect asks 
 
 ## Bounce and Grade
 
-Before running Bounce, Grade or a recheck, read `gates.md`.
+Before running Bounce, Grade or a recheck, read `gates.md` beside this SKILL.md.
 
 Use headless read-only calls. Resolve the advisor for Bounce, and pick the judge only for a required Grade. Include original requirements, decisions, evidence, risk and stable criterion IDs. Require evidence for each verdict and preserve the JSON contract. Check exit status and identity before accepting a verdict. A failed gate is NOT RUN.
 
@@ -128,7 +128,7 @@ There is no other launch. When none of these routes can run the recorded ID, rep
 
 **`ACS_BUILDER`.** Both the headless Claude CLI and `ask-model --build` run the builder with `ACS_BUILDER` set, under which review.mjs (all but `--gate`) and ask-model refuse to start. The app-delegate and native-subagent routes do not set it: on those routes the rule that builders never run reviews, grades or other models is enforced by the brief alone.
 
-Before launching any builder, read `launch.md`.
+Before launching any builder, read `launch.md` beside this SKILL.md.
 
 Record each phase once, including failed or interrupted work. Capture the builder worktree and starting HEAD before launch. Grant only the exact checks, staging and fixed commit commands from the brief. Never grant push, publish, review or another model. Verify the actual worktree and commits after every call.
 
@@ -156,9 +156,9 @@ node "$REVIEW_SCRIPT" --log-grade builds/<slug>/grade.json
 node "$REVIEW_SCRIPT" --log-grade builds/<slug>/recheck.json --recheck-of <grade-id>
 ```
 
-Skip the recheck command when there were no failed criteria. A recheck needs no close of its own. A criterion needs a recheck PASS to be fixed; a remaining FAIL is disputed, or deferred as criterion not met with a reason (rule 4), never waived on request. Use the code-review skill's status-file shape and resolution commands. The one close at the tip (`--close <grade-id> --status builds/<slug>/status.json`) runs the tests for the branch's lane, even for a clean Grade. A configured verifyCmd is the fallback when no test command is passed; give --no-tests a reason when there are no tests. Its --summary output goes in the PR body.
+Skip the recheck command when there were no failed criteria. A recheck needs no close of its own. A criterion needs a recheck PASS to be fixed; a remaining FAIL is disputed, or deferred as criterion not met with a reason (rule 4), never waived on request. Use the code-review skill's status-file shape and resolution commands. The one close at the tip (`--close <grade-id> --status builds/<slug>/status.json --test-cmd "<lane command>"`) runs the tests for the branch's lane, even for a clean Grade. A configured verifyCmd is the fallback when no test command is passed; give --no-tests a reason when there are no tests. Its --summary output goes in the PR body.
 
-**Pass limits.** One code review and one fix check after the fix round, at most two review passes per phase. A phase that also uses Grade has at most three passes. Recheck failed criteria once. Follow code-review rule 3 for a HIGH introduced by the fix.
+**Pass limits.** One code review and one fix check after the fix round, at most two review passes per phase. A phase that also uses Grade has at most three passes. Recheck failed criteria once. A close accepts a fixed blocking or protected finding only when the fix check was asked about it and read its files. Follow code-review rule 3 for a HIGH introduced by the fix.
 
 **Hand-off to the PR.** Give the finished tip to `/pr-review` with nothing closed. Complete any Grade criteria close at the tip. Finish acceptance before pushing.
 
@@ -174,6 +174,8 @@ Work in a folder for the task (e.g. `builds/<slug>/`). Files hold state so each 
 4. **Judge.** Give the driver the result, the per-criterion verdicts and evidence, and any unresolved or unverified items. Include the dedicated judge decision and reason and, when required, the Grade record, verdict, and grader. The driver judges against the approved bar.
 
 ## Hard rules
+
+- Agents merge only through merge.mjs, which follows the review gate's merge policy (default off: the operator merges). Never gh pr merge, auto-merge or the merge button.
 
 - **The verifier never edits.** Every gate call — Bounce and Grade — is read-only: an `ask-model` call, never with `--investigate`. The grader observes; it does not fix. Use `--sandbox workspace-write` when starting each fresh cross-vendor Codex builder session. Resume inherits that session’s sandbox for callbacks or unfinished work in the same phase.
 - **The owner verifies acceptance.** For delegated work, the builder supplies evidence and the owner verifies it. A dedicated Grade uses a read-only judge outside the builder context.

@@ -1,12 +1,12 @@
 # Loop rules handback
 
-The four entry points total 19,445 words across both harnesses, down from 31,228 (38% fewer, measured with wc -w). The six brief parts, sibling check, acceptance triggers and review policy remain available on entry. The reduction falls short of half.
+The four entry points total 20,208 words across both harnesses, down from 31,228 (35% fewer, measured with wc -w). The six brief parts, sibling check, acceptance triggers and review policy remain available on entry. The reduction falls short of half.
 
 | Skill | Claude before | Claude after | Codex before | Codex after |
 | --- | ---: | ---: | ---: | ---: |
-| build | 6903 | 4210 | 6527 | 3972 |
-| code-review | 6481 | 3193 | 4815 | 2934 |
-| pr-review | 1751 | 1285 | 1725 | 1261 |
+| build | 6903 | 4291 | 6527 | 4053 |
+| code-review | 6481 | 3306 | 4815 | 3070 |
+| pr-review | 1751 | 1461 | 1725 | 1437 |
 | pr | 1462 | 1244 | 1564 | 1346 |
 
 ## Sibling check
@@ -19,10 +19,38 @@ The four entry points total 19,445 words across both harnesses, down from 31,228
 | PR facts and disclosures | Both helpers handle changed plans, branch fallback and explicit paths. Outcome and both scope aliases retain section boundaries. Decisions stays absent without that heading. Style, --check and PR creation or update use the same heading. Absent reviews require one line, in-progress and closed retain their own states. | Applied |
 | Builder route and fix ownership | App and native routes keep brief restrictions. The wrapper retains its own guard and log. Headless Claude starts and resumes inside a guarded subshell, then the orchestrator records completion, failure or interruption. Both review skills send fixes to the original builder unless the seat worked directly. Advisor follows the model guide’s prohibition on orchestration. | Applied |
 | Context timing | Both context-pass, code-review and pr-review skills and RUNBOOK use a single optional pass before review. Standalone context and docs slices remain available. | Applied. Runtime support for legacy docs fix checks is intentionally unchanged. |
-| References and rule ownership | Both build and review manifests feed lib/packs.js shippedSkills. The installer test checks Claude and Codex bytes and links. Antigravity consumes the Claude variant through the same iterator. The shared instructions own merge restrictions, tests by lane, runtime trust, disclosure and attribution. Command consumers and lint checks follow moved material. | Applied. No installer change needed. |
+| Default and dependency installs | Claude and Codex build, code-review rule 5 and pr-review Step 5 carry the merge ban. Code-review Step 3 sets lane tests. PR writers get the deferred heading, empty and absent cases, repo and all-repo lookup and merged PR search. The opt-in block and the acting steps agree by test. Grok uses Claude skills. | Applied. No global install default change needed. |
+| Antigravity paths | Install, update and status use shippedSkills and agySkillSource for Claude entry points and Markdown references. Both Grade calls consume the installed schema. The install fixture checks the arguments, schema bytes and whole skills tree. | Applied. Non-Markdown files and native Claude and Codex copies need no transformation. Uninstall uses recorded paths. |
+| Selection and launch | Both installed build entries point to selection, launch and gates beside the skill. A paused automatic pick points back to replacement in the entry. Named overrides retain their stop. | Applied. Brief and sibling text match the starting commit. |
+| Review references | Both code-review entries and both PR reviews point to installed CLI and merge references. Reviewer attribution, automatic picks, named tiers, slices and fix checks use the CLI guidance. Force, routing and named exceptions retain their own rules. | Applied. No runtime change needed. |
+| Close and reporting | Clean and fixed tips use lane tests. Phase reviews stay findings-only. The Grade criteria close passes the test command and requires fix-check coverage for fixed blocking or protected findings. Reports include fixed, deferred and filed scores after the fix check or extra slice. | Applied. Standalone security cannot close. |
+| Assertion placement | Build prose, picker, launch, Grade, review policy and protected finding assertions read their individual files. The wrapper assertion runs independently of stale manifest counts. | Applied. Known manual failures remain outside this round. |
 | Protected boundaries | Frozen review.test.mjs, ask-model, flag, installed copies and worktree wording | No edits needed. |
 
-## Checks
+## Default install and reference checks
+
+Claude build went from 4,210 to 4,291 words and Claude code-review from 3,193 to 3,306 in this round. The default skill files carry the rules even when the operator leaves global instructions off.
+
+| Command | Exit | Result |
+| --- | ---: | --- |
+| node tests/run.mjs packs --jobs 4 | 0 | 30 files passed in 259.0 seconds |
+| node tests/loop-references.mjs | 0 | 3 passed |
+| node tests/build-builder-skill.mjs | 0 | 44 passed |
+| node packs/review-gate/tests/review.skills.test.mjs | 1 | 33 passed, 4 known failures listed below |
+| node packs/review-gate/tests/review.close.test.mjs | 0 | 85 passed |
+| node packs/review-gate/tests/review.findings.test.mjs | 0 | 34 passed |
+| node packs/review-gate/tests/review.packs.test.mjs | 1 | 18 passed, 8 failures identical by name and diagnostic to 961d9c6b (17 passed, 8 failed) |
+
+Manual skills failures match the four approved names.
+
+- build (claude): both cross-vendor calls use the named owner’s effort from its role or flavor and omit an empty effort
+- close once: pr-review runs the optional context pass before review and closes once, at the tip, in both harnesses
+- close once: pr-review runs the fix check with the context commit; build and code-review name the last phase's review
+- build: both harness copies tell the orchestrator to run ask-model --record-build after a native subagent phase
+
+The manual pack checks reject orca, review-gate requirements, skillReferences, the agy variant and family names in KNOWN-LIMITS.md. Frontmatter, raw model calls and jq checks each expect 20 skills and find 22.
+
+## Earlier checks
 
 Commands below ran locally. Exit 1 means the suite stopped early unless otherwise specified.
 

@@ -8,10 +8,31 @@
 
 **Grok runs.** A grok review runs with an empty temporary HOME and the real GROK_HOME, so nothing grok borrows from `~/.claude` or `~/.cursor` (plugin MCP servers, hooks) starts, and its login is the usual one. It is refused while grok would still start an MCP server, run the project's hooks, or run in leader mode (set in any grok config layer or by macOS device management; a layer that can't be read counts as on). `grokMcpAllow` lists servers from grok's own `config.toml` that may start anyway (their tools stay denied): operator-only, in the home config or `REVIEW_GROK_MCP_ALLOW`, never a tracked repo config, and empty by default; ask-model reads the same key from the home config.
 
-**Cross-vendor.** Automatic picks (first or rotate without force, routing or a named reviewer) skip exhausted members and those below reserve with more than `reserveResetDays` (default 2) until reset. Author vendor names also work. `--show-config` only notes missing attribution. A named family, a classifier, a force rule, routing and `REVIEW_REVIEWER` ignore usage. `"off"`: the first usable member in role order. The home config is the floor: a tracked repo config, `REVIEW_CONFIG` or `REVIEW_CROSS_FAMILY` may turn it on, never off (`REVIEW_CROSS_FAMILY=off` counts only when no config sets `crossFamily`); `--cross-family` prints the setting in force.
+**Cross-vendor.** Set `REVIEW_AUTHOR=<builder family>` on reviews, slices and fix checks. A vendor name also works. Missing attribution stops automatic picks, though `--show-config` only notes it. With `crossFamily: "prefer"`, choose another vendor when usable, otherwise use the author’s vendor immediately and say why. Check availability with `model-id --pick reviewer --json`. Automatic picks (first or rotate without force, routing or a named reviewer) skip exhausted members and those below reserve with more than `reserveResetDays` (default 2) until reset. A named family, a classifier, a force rule, routing and `REVIEW_REVIEWER` ignore usage. `crossFamily: "off"` takes the first usable member in role order. The home config is the floor: a tracked repo config, `REVIEW_CONFIG` or `REVIEW_CROSS_FAMILY` may enable crossFamily, never disable it (`REVIEW_CROSS_FAMILY=off` counts only when no config sets `crossFamily`); `--cross-family` prints the setting in force.
 To name one reviewer for a run: `REVIEW_REVIEWER=<family>` (or `codex`, `claude` for the Claude multi-agent team on the role's Claude families, `grok`). Say which reviewer ran.
 
 Per-run knobs (env → config file → built-in): `REVIEW_EFFORT=xhigh` (raise codex reasoning), `REVIEW_BASE=origin/master` (non-standard default branch). The config files are `.claude/review-config.json` (this repo) and `~/.agent-config-studio/review-gate/config.json` (all projects). A repo file sets `verifyCmd`, `classifier`, `base` or a `pick` that names a command only while git doesn't track it; otherwise those are ignored with a warning. Check active config, the merge policy included: `node "$SCRIPT" --show-config`. The review log is `~/.agent-config-studio/review-log/review-log.jsonl` (an existing older log under `~/.claude` keeps being used until that folder exists).
+
+## Commands (reviewer tiers)
+
+| Command | Reviewer | When |
+|---|---|---|
+| `/code-review` | The pool pick — **one agent** (no `REVIEW_REVIEWER`, set `REVIEW_AUTHOR`) | The default tier, for spot checks and build phase checkpoints. A branch ready for its PR is reviewed through `/pr-review`. |
+| `/code-review premium` | **The `judge` role's family — ONE agent, one comprehensive pass, never a team** (`REVIEW_REVIEWER=<judge family>`) at its flavor effort | The premium judgment pass. Reserve for changes where being wrong is expensive (payments, order logic, auth, migrations). |
+| `/code-review both` | The pool pick, then the `judge` role's family as double-check | Maximum confidence: run both, present ONE merged list — findings both flagged first (near-certain real), then each one's uniques. If the pool pick is already that family, the second run is the first pool family on another vendor. |
+| `/code-review claude` | Claude multi-agent team (`REVIEW_REVIEWER=claude`; its lenses run on the reviewer role's Claude families, in role order) — the ONLY multi-agent tier | Only when the user names it. With no Claude family in the reviewer role, it stops and says so. |
+| `/code-review <family>` | That family, one agent (`REVIEW_REVIEWER=<family>`) | When the user names one. |
+
+Resolve the judge family with `eval "$(model-id --role judge || echo 'echo "model-id failed: run acs install-model-id (see the Agent Config Studio README)" >&2; exit 1')"` (it sets `family`, `id` and `effort`).
+
+**Plain English works too** — "code review this with <family>", "review it with both" — the phrase picks the tier for that run via the env overrides. These one-run choices never change the durable default (env var → config file → built-in default precedence).
+
+**Auto-routing (when the user doesn't name a tier).** Run `/code-review` with no reviewer named: the script's own rules choose, never model preference — a config `force` rule first (risk paths still force the configured family), then `pick`, then the review config's `routing` (see "Who reviews" and "Routing by size" above). Diff size alone never escalates to premium; **premium** and **both** run when the user names them.
+State which reviewer ran and why in one line — the script prints that line. The user's spoken choice always overrides the routing.
+
+For `both`: run the script twice (once with no reviewer named, once with `REVIEW_REVIEWER=<judge family>` — each writes its own `reviews/<ts>/` report), then merge the two findings lists before Step 2 of the adjacent `SKILL.md`. Do not double-fix: one merged list, one fix round.
+
+**The second run double-checks; it does not open a second hunt.** A finding only one model raised survives triage only if it names a concrete trigger (input or call path) you confirm in the code — otherwise record a rejection through the resolution rules in Steps 2–3 of the adjacent `SKILL.md`. Never run a third pass to settle a disagreement; settle it with --dispute or the safe fix.
 
 ## Test and slice output
 

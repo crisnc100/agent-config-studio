@@ -19,7 +19,7 @@ node "$SCRIPT" --show-config
 node "$SCRIPT" --lane-json
 ```
 
-`--lane-json` reports the branch lane and reasons from the committed diff. Carry an explicit raise through to the review with `--lane medium` or `--lane high`. Every lane gets the code review and the same security policy..
+`--lane-json` reports the branch lane and reasons from the committed diff. Carry an explicit raise through to the review with `--lane medium` or `--lane high`. Every lane gets the code review and the same security policy.
 
 The `--show-config` output’s `security` field is `security.run` as this review will use it.
 
@@ -32,6 +32,8 @@ The `--show-config` output’s `security` field is `security.run` as this review
 The builder commits changes to docs, comments and surrounding context made inaccurate by the work in their own commit before review. Commit the build folder as well.
 
 The orchestrator calls the context pass once before review when the branch still needs help with affected docs or comments. In PR mode, write `builds/<slug>/context-brief.json`, run `--check-brief`, and check the writer’s commit with `--check-commit`. The writer puts evidence in `builds/<slug>/docs-table.json` for `pr-facts --check`. When the builder’s updates already cover the change, proceed to review.
+
+Before running the review, read `../code-review/cli.md` relative to this installed SKILL.md. Use only the installed `~/.agent-config-studio/review-gate/review.mjs` (`<review.mjs>`), never a checkout copy.
 
 Run the review **without** `--code-only`, so the security pass runs beside the code reviewer:
 
@@ -52,7 +54,7 @@ Close once, at the tip: no `--close` runs before the fix check, so every fix is 
    ```bash
    REVIEW_AUTHOR="<builder family>" node "$SCRIPT" --fix-check <review-id> --plan <plan.md> "<intent>"
    ```
-   Follow code-review’s coverage rules. Defer every fix-check finding with a reason, including docs findings. Only a HIGH introduced by the fix itself (`inFix: true`) gets one more look under code-review rule 3. Whatever that slice's fix check finds is deferred.
+   It reads the full change from the base of every file changed since the review that the review did not read, and of every file a finding cites; its security pass reads the owed ones. Defer every fix-check finding with a reason, including docs findings. Only a HIGH introduced by the fix itself (`inFix: true`) gets one more look under code-review rule 3. Whatever that slice's fix check finds is deferred.
 3. **Close, once.** At the tip, after every fix is committed: `node "$SCRIPT" --close <review-id> --status builds/<slug>/status.json` with the lane’s tests. When the lane rises, the close names a security pass still owed. A clean review closes here too. A sliced review closes every slice at this same HEAD, one after another; a close lists what no pass read (`unseen`): slice exactly those files at the tip (`REVIEW_PATHS=…`) and close the slice.
 
 ## Step 4 — nothing left between the close and the push
@@ -61,9 +63,11 @@ The close is the last gate step. Qualifying docs and JS or TS comment edits can 
 
 ## Step 5 — push, then the PR description
 
+Every PR body must include a section titled exactly **Deferred findings**, using the deferred and filed findings in --summary with their scores (`none` for an empty closed review, `No review record.` when absent). Include the reviewer and security lines, unmet criteria and the paths of changed existing tests. When chasing a bug, first check `node <review.mjs> --deferred` and merged PR descriptions with `gh pr list --state merged --search "Deferred findings in:body"`. `--deferred` lists this repo by repoId, newest first. Add `--all` for every repo. The trigger is the input or call path named in the issue.
+
 Before a reviewed push, `node "$SCRIPT" --summary` must succeed at the tip. For an operator override, the summary records the reason and uncovered files after the push. Push the branch; a push-gate refusal names the uncovered files, so follow the code-review skill's slice rule. Only after the operator says “skip review” for the change may you provide the one-line push override command for the operator to run. Write the description with the pr skill when it is installed (it reads the docs table at `builds/<slug>/docs-table.json`; pass `--docs-table` to pr-facts when it lives elsewhere). Without the pr skill, follow the GitHub communication guide to write the body and open the PR with `gh pr create`.
 
-Before applying the merge policy, read the code-review skill’s `merge.md`. Unless policy is off, run once and report the output. A missing policy field leaves the decision to merge.mjs.
+Before applying the merge policy, read `../code-review/merge.md` relative to this installed SKILL.md. Agents merge only through merge.mjs, which follows the review gate's merge policy (default off: the operator merges). Never gh pr merge, auto-merge or the merge button. Unless policy is off, run once and report the output. A missing policy field leaves the decision to merge.mjs.
 ```bash
 POLICY=$(node "$SCRIPT" --tier-json 2>/dev/null | jq -r '.policy // "unknown"')
 [ "$POLICY" = off ] || node ~/.agent-config-studio/review-gate/merge.mjs

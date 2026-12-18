@@ -75,7 +75,7 @@ if ! OPERATOR_NAMED=$(jq -er 'select(.operatorNamed == (.mode == "explicit")) | 
 fi
 ```
 
-Before dispatching a worker, check the recorded owner's availability. When an automatic owner is confirmed paused, use the replacement procedure below. For a named override, confirm the explicit request from the task context. Review attribution uses the checked owner record even if that family has since been paused.
+Before dispatching a worker, check the recorded owner's availability. When an automatic owner is confirmed paused, follow the replacement procedure in “Choose the builder once per task” in the adjacent `SKILL.md`. For a named override, confirm the explicit request from the task context. Review attribution uses the checked owner record even if that family has since been paused.
 
 ```bash
 if [ "$BUILDER_LINEUP_STATE" = paused ] && [ "$OPERATOR_NAMED" = false ]; then
