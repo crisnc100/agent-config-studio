@@ -29,7 +29,7 @@ function run(shell, body, vars) {
   };
   if (body.startsWith('RESUME_FLAG=')) env.PHASE_RESULT = join(tempDir('acs-eval-phase-'), 'result');
   const stdout = execFileSync(shell, ['-euo', 'pipefail', '-c', script], { cwd: root, env, encoding: 'utf8' });
-  const output = env.PHASE_RESULT ? readFileSync(env.PHASE_RESULT, 'utf8') : stdout;
+  const output = stdout + (env.PHASE_RESULT ? readFileSync(env.PHASE_RESULT, 'utf8') : '');
   return output.split('\0').slice(0, -1);
 }
 
