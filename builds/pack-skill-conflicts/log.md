@@ -15,3 +15,11 @@
   - removed `|| prev.beside !== undefined` → only "refuses a step beside one that is itself beside another" FAILs, 110/1.
   - the HEAD version of the test with that last break: all three beside cases still "ok" (the chain case passed for the wrong reason).
 - Commits: builds/ log updates after commit 2 go in their own builds-only commit, since test-only commits never carry the build folder.
+
+## Fix round 1 (review 2026-12-18-02-30-12-ec8241)
+
+- f1: Cursor note keeps one bullet; `gpt-…`/`gemini-…` builders Cursor does not offer go to `ask-model --build`, a `claude-…` builder no app delegate or Task tool can run is `/build`'s configuration blocker (tools/ask-model.mjs refuses claude builders). Codex-commit sentence unchanged.
+- f2: `/build` both copies. Bounce: read `model-id --flavor` for the advisor family before writing the Bounce prompt (claude copy names `model-id --role advisor`; codex copy uses `$family` from its `eval "$(model-id --role advisor)"`, which prints `family=…`). Grade: after each `pick_grader` pick, replacement included, read `model-id --flavor "$family"` before that grader's `$GRADE_PROMPT` is used. Supersedes the earlier note that the Grade prompt has no family when written: the shared prompt still has none, the per-family copy does. Commands, prompt contracts and pick logic unchanged.
+- f3: tests/model-guide.mjs R6 fixture gains `resolveFlavor` assertions for sonnet (likes-only) and haiku (quirks-only), placed before the next `writeRolesFile`. Proof: dropping the likes line in `flavorText` fails only the likes-only assertion among the new ones (234/4); dropping the quirks line fails the quirks-only one (235/3); `git checkout lib/roles.js` after each.
+- f4/s1: lib/roles.js guideText comment and the tests/model-guide.mjs avoid comment now say only `--flavor <family> --json` (`flavor.avoid`) and the family's ACS card show the avoid list.
+- Sibling, not in OWNS: docs/guide.md:645 describes `--flavor` text without claiming the avoid list: correct as is. `/advisor` already reads `--flavor` per answering family.

@@ -284,11 +284,11 @@ if grep -q -- --supports "$REVIEW_SCRIPT" 2>/dev/null && node "$REVIEW_SCRIPT" -
 fi
 ```
 
-Write the gate's prompt to `$PROMPT_FILE` and run only its matching command in a fresh, read-only session with no MCP.
+Write the gate's prompt to `$PROMPT_FILE` and run only its matching command in a fresh, read-only session with no MCP. Before writing the Bounce prompt, read `model-id --flavor "$family"` for the advisor family resolved above.
 ```bash
 ask-model --role advisor --prompt-file "$PROMPT_FILE"     # GATE=bounce
 ```
-GATE=grade: pick the grader, write its prompt, then ask it. Set `ORCHESTRATOR` to the family running this build: a family never grades work it orchestrated, so the pick always excludes it. Write the Grade prompt to `$PROMPT_FILE` with the contract's `<resolved grader family>` and `<resolved model id>` left in; `pick_grader` fills them from its pick into the prompt that grader reads, and a replacement pick writes its own.
+GATE=grade: pick the grader, write its prompt, then ask it. Set `ORCHESTRATOR` to the family running this build: a family never grades work it orchestrated, so the pick always excludes it. Write the Grade prompt to `$PROMPT_FILE` with the contract's `<resolved grader family>` and `<resolved model id>` left in; `pick_grader` fills them from its pick into the prompt that grader reads, and a replacement pick writes its own. After each pick, a replacement included, read `model-id --flavor "$family"` before that grader's `$GRADE_PROMPT` is used.
 ```bash
 PICK_ARGS=(--pick judge --json)
 PICK_ARGS+=(--exclude "${ORCHESTRATOR:?set ORCHESTRATOR to the family running this build}")

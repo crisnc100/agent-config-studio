@@ -216,11 +216,11 @@ fi
 
 Verdict comes back on **stdout**; ask-model's one status line goes to **stderr**. Capture stdout. A role that does not resolve exits 64 — stop and fix the role in ACS → Models → Roles rather than running something else.
 
-**The gate command** — read-only, headless, never an in-session subagent (which may run on a different model). Write the gate's prompt to its file first. Run only the matching command and use Grade only when required.
+**The gate command** — read-only, headless, never an in-session subagent (which may run on a different model). Write the gate's prompt to its file first; before writing the Bounce prompt, read `model-id --flavor <family>` for the family `model-id --role advisor` resolves. Run only the matching command and use Grade only when required.
 ```
 ask-model --role advisor --prompt-file builds/<slug>/bounce-prompt.md     # Bounce
 ```
-The Grade: pick the grader, write its prompt, then ask it. Set `ORCHESTRATOR` to the family running this build: a family never grades work it orchestrated, so the pick always excludes it. Write the Grade prompt to `builds/<slug>/grade-prompt.md` with the contract's `<resolved grader family>` and `<resolved model id>` left in; `pick_grader` fills them from its pick into the prompt that grader reads, and a replacement pick writes its own.
+The Grade: pick the grader, write its prompt, then ask it. Set `ORCHESTRATOR` to the family running this build: a family never grades work it orchestrated, so the pick always excludes it. Write the Grade prompt to `builds/<slug>/grade-prompt.md` with the contract's `<resolved grader family>` and `<resolved model id>` left in; `pick_grader` fills them from its pick into the prompt that grader reads, and a replacement pick writes its own. After each pick, a replacement included, read `model-id --flavor "$family"` before that grader's `$GRADE_PROMPT` is used.
 ```bash
 PICK_ARGS=(--pick judge --json)
 PICK_ARGS+=(--exclude "${ORCHESTRATOR:?set ORCHESTRATOR to the family running this build}")
