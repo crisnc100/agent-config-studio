@@ -9,3 +9,9 @@
 - Guide renderer: the "Briefing each family" section is gone; `flavorText` stays (bin/model-id.mjs `--flavor` and lib/roles.js describe path use it). The marker-refusal message now says "change the role text" and the size message "Shorten some role notes.": flavor text no longer reaches the guide, so both old messages pointed at text that cannot cause them. `GUIDE_MAX_BYTES` unchanged. public/app.js `scriptsNote` (~5004) describes `model-id`, not the guide's contents: unchanged.
 - Guide size with the operator's roles (temp HOME): 7318 bytes / 1186 words before, 2949 bytes / 473 words after.
 - Outside OWNS, not edited: docs/guide.md:1059–1060 still says an agent loading the block gets "how to brief each family".
+- packs-workflow beside cases, proof (lib/packs.js:134, each break restored with `git checkout lib/packs.js`; `git diff lib/` empty after):
+  - removed `!prev ||` → only "refuses the first step beside anything" FAILs ("Cannot read properties of undefined (reading 'id')"), 110 passed, 1 failed.
+  - removed `s.beside !== prev.id ||` → only "refuses a step beside a step that is not the one before it" FAILs, 110/1.
+  - removed `|| prev.beside !== undefined` → only "refuses a step beside one that is itself beside another" FAILs, 110/1.
+  - the HEAD version of the test with that last break: all three beside cases still "ok" (the chain case passed for the wrong reason).
+- Commits: builds/ log updates after commit 2 go in their own builds-only commit, since test-only commits never carry the build folder.
