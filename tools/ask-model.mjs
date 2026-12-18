@@ -1011,22 +1011,34 @@ function agyAfterCall(logFile, home = os.homedir(), geminiDir = null) {
 function linkedGitArgs(cwd) {
   // A parent shell's GIT_DIR or GIT_COMMON_DIR must never grant write access to another checkout.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
-  const where = spawnSync('git', ['rev-parse', '--absolute-git-dir', '--git-common-dir'],
+  const git = which('git');
+  if (!git) return [];
+  const where = spawnSync(git, ['rev-parse', '--absolute-git-dir', '--git-common-dir'],
     { cwd, env, encoding: 'utf8', timeout: 15_000 });
   if (where.status !== 0) return [];
   const [gitDir, common, end] = where.stdout.split('\n');
   if (!gitDir || !common || end !== '') return [];
   const root = fs.realpathSync.native(path.resolve(cwd, common));
   const admin = fs.realpathSync.native(gitDir);
-  if (path.dirname(admin) !== path.join(root, 'worktrees')) return [];
+  if (root === cwd || root.startsWith(cwd + path.sep) || path.dirname(admin) !== path.join(root, 'worktrees')) return [];
   // Only the worktree registered for this checkout can justify expanding the sandbox.
-  const back = fs.readFileSync(path.join(admin, 'gitdir'), 'utf8').replace(/\r?\n$/, '');
-  if (path.resolve(admin, back) !== path.join(cwd, '.git')) return [];
+  const backlink = path.join(admin, 'gitdir');
+  if (!fs.lstatSync(backlink, { throwIfNoEntry: false })?.isFile()) return [];
+  const back = fs.readFileSync(backlink, 'utf8').replace(/\r?\n$/, '');
+  if (back !== path.join(cwd, '.git')) return [];
   // Ref updates can write loose refs even when packed-refs is read-only. Granting
   // the parent would also let a builder change the operator's config and hooks.
   const dirs = ['objects', 'refs', 'logs'].map(name => path.join(root, name))
     .filter(dir => fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory());
-  return [...dirs, admin].flatMap(dir => ['--add-dir', dir]);
+  // Git creates lockfiles on demand. Granting their parent would also allow
+  // rewriting commondir, gitdir and config.worktree before the next Git command.
+  const grants = [...dirs];
+  for (const name of ['index', 'index.lock', 'HEAD', 'HEAD.lock', 'COMMIT_EDITMSG', 'logs']) {
+    const target = path.join(admin, name);
+    const stat = fs.lstatSync(target, { throwIfNoEntry: false });
+    if (!stat || (name === 'logs' ? stat.isDirectory() : stat.isFile())) grants.push(target);
+  }
+  return grants.flatMap(target => ['--add-dir', target]);
 }
 
 function agyBuildRootProblem(cwd, home = os.homedir()) {
