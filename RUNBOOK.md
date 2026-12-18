@@ -691,12 +691,30 @@ Use the installed `~/.agent-config-studio/review-gate/review.mjs`.
 Run `--lane-json` for the lane and its reasons before review. An explicit
 `--lane medium` or `--lane high` raises the lane on the review record.
 
+Default lane subjects match a whole folder name or filename stem, such
+as `payments/` or `auth.ts`. A configured `lanePaths` folder (a directory
+segment or a glob ending in `/*` or `/**`) skips docs, tests and static
+assets. Explicit file matches, agent instructions, `.github/**` and
+`packs/review-gate/runtime/**` stay HIGH. Independent `riskPaths` and
+always-human matches still force HIGH, including the default `*auth*`
+risk pattern on a folder such as `(authed)`.
+
 The builder commits affected docs and comments with the build, in their
 own commit. When the orchestrator calls a context pass, it runs before
 review. Commit the fix round, run its fix check and close once at the tip.
 Pass explicit intent and the plan when available to reviews, slices and fix checks. Defer fix-check
 findings with reasons. A HIGH introduced by a fix gets one more look
 under code-review rule 3.
+
+For a writer commit, run `context-pass.mjs --check-commit HEAD --brief <file>`.
+When the scanner cannot map a file, the checker compares the remaining
+text after removing verified whole-line comments. For ambiguous multiline
+JavaScript it uses Node's syntax check without executing the source.
+Python files with multiline strings need `python3` for isolated tokenization.
+If verification fails, leave those edits as proposals. Generated blocks
+stay protected and the refusal names the block. The checker exempts
+`builds/<slug>/docs-table.json` from code checks. The PR helper validates
+the table's rows.
 
 Use `--test-cmd "<targeted command>"` at every close. At HIGH the close
 records the operator's `fullSuite` home-config setting (`"ci"`: this
