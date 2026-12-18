@@ -1064,7 +1064,8 @@ const skillFiles = (root, entry) => {
 test('5.3 default skills and global instructions agree on merge, close tests and the deferred PR paper trail', () => {
   const source = resolve(dirname(SCRIPT), '../..')
   const shared = readFileSync(join(source, 'review-gate/instructions/review-gate.md'), 'utf8')
-  const merge = shared.match(/Agents merge only through merge\.mjs.*?merge button\./)[0]
+  const merge = "Agents merge only through merge.mjs, which follows the review gate's merge policy (default off: the operator merges). Never gh pr merge, auto-merge or the merge button."
+  assert.ok(shared.includes(merge), 'shared merge policy')
   const lane = 'LOW and MEDIUM close with targeted tests; HIGH closes with the test command CI runs when it finishes locally in about 15 minutes without Docker, otherwise with targeted tests and CI running the rest.'
   assert.ok(shared.includes(lane), 'shared lane test policy')
   const trail = shared.match(/Every PR body must include .*$/m)[0]

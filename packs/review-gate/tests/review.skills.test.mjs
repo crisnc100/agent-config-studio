@@ -220,12 +220,13 @@ test('build (claude): its gates send their own prompt files through ask-model, s
 })
 
 test('build (claude): both cross-vendor calls use the named owner’s effort from its role or flavor and omit an empty effort', () => {
-  const claudeSkill = skill('build/skills/claude/build/SKILL.md')
+  const claudeSkill = skill('build/skills/claude/build/selection.md')
   const select = block(claudeSkill, /^if \[ -z "\$\{BUILDER_RECORD:-\}" \]/m)
   const restore = block(claudeSkill, /^BUILDER=\$\(jq -er/m)
-  const effort = block(claudeSkill, /^EFFORT_FLAG=\(\)/m)
-  const phase1 = block(claudeSkill, /^codex exec .*--sandbox workspace-write/m)
-  const resume = block(claudeSkill, /^codex exec resume/m)
+  const launch = skill('build/skills/claude/build/launch.md')
+  const effort = block(launch, /^EFFORT_FLAG=\(\)/m)
+  const phase1 = block(launch, /^codex exec .*--sandbox workspace-write/m)
+  const resume = block(launch, /^codex exec resume/m)
   const memberEffort = { roles: { builder: { use: [{ family: 'opus', effort: 'xhigh' }, 'sol'] } } }
   const cases = [
     ['fresh defaults: the first builder family takes the role effort', null, 'opus', '', 'medium'],
@@ -591,6 +592,9 @@ for (const harness of ['claude', 'codex']) {
 const MERGE_RULE = "Agents merge only through merge.mjs, which follows the review gate's merge policy (default off: the operator merges). Never gh pr merge, auto-merge or the merge button."
 const CROSS_RULE = "Cross-vendor checks follow the review gate's crossFamily setting (default prefer: another vendor when available, never a blocker; the run names who checked and why)."
 const shipped = (path) => readFileSync(join(PACKAGE, path), 'utf8')
+const shippedFiles = (entry) => entry.endsWith('/SKILL.md')
+  ? [entry, ...references(entry.slice('packs/'.length)).map(file => join('packs', file))]
+  : [entry]
 const SKILLS = (name, pack = 'review-gate') => ['claude', 'codex'].map((h) => `packs/${pack}/skills/${h}/${name}/SKILL.md`)
 
 test('text: every shipped text that speaks of merging or cross-vendor checks says it the one way, and none forbids what the settings allow', () => {
@@ -598,7 +602,7 @@ test('text: every shipped text that speaks of merging or cross-vendor checks say
   const crossFiles = [...SKILLS('code-review'), ...SKILLS('build', 'build'), 'packs/review-gate/instructions/review-gate.md']
   for (const f of mergeFiles) assert.ok(shipped(f).includes(MERGE_RULE), `${f}: the merge wording`)
   for (const f of crossFiles) assert.ok(shipped(f).includes(CROSS_RULE), `${f}: the cross-vendor wording`)
-  for (const f of new Set([...mergeFiles, ...crossFiles])) {
+  for (const f of new Set([...mergeFiles, ...crossFiles].flatMap(shippedFiles))) {
     const text = shipped(f).split(MERGE_RULE).join('')
     for (const banned of [/driver alone merges/i, /only the operator merges/i, /never merge, never push/i, /the operator merges/i, /operator's merge is the approval/i,
       /must .{0,40}another vendor/i, /different family always/i])
@@ -744,7 +748,8 @@ test('manifests: the skills state the coverage rule, the fix check\'s reads, its
     assert.match(text, /defer every fix-check finding with a reason/i, f)
     assert.match(text, /only a HIGH introduced by the fix .* gets one more look/i, f)
     assert.match(text, /whatever that (?:look|slice)'s .* finds is deferred/i, f)
-    assert.doesNotMatch(text, /fix it, defer it, and slice its files at the tip/i, f)
+    for (const file of shippedFiles(f))
+      assert.doesNotMatch(shipped(file), /fix it, defer it, and slice its files at the tip/i, file)
   }
 })
 
@@ -774,7 +779,13 @@ test('x1: every review skill and the pack instructions run only the installed ru
 test('build: both harness copies tell the orchestrator to run ask-model --record-build after a native subagent phase', () => {
   for (const harness of ['claude', 'codex']) {
     const body = skill(`build/skills/${harness}/build/SKILL.md`)
-    const recordBlock = block(body, /ask-model --record-build/)
+    const launch = skill(`build/skills/${harness}/build/launch.md`)
+    // Codex also logs the headless Claude CLI outcome inside its exit handler.
+    const recordBlock = block(launch, /^ask-model --record-build .*--outcome "\$OUTCOME"$/m)
+    const commands = [launch.path, ...references(launch.path)].flatMap(file =>
+      blocks(skill(file).text).flatMap(code => code.match(/^ask-model --record-build.*$/gm) ?? []))
+    assert.equal(commands.length, harness === 'codex' ? 2 : 1)
+    if (harness === 'codex') assert.ok(commands.some(command => command.endsWith(' || exit 2')))
     assert.match(body.text, /native .*subagent/i, `${harness}: names native subagent`)
     assert.match(recordBlock, /--outcome\b/, `${harness}: passes --outcome`)
     for (const shell of SHELLS) {
