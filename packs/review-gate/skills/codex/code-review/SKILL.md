@@ -13,7 +13,7 @@ One pass, read-only reviewer, findings come back to the seat, the branch builder
 Commit the work first, including the build folder (it reviews the committed diff). Then run the same `review.mjs` every tool shares, the installed runtime, never a copy in the checkout, which is the branch's own code and could write false review evidence:
 ```bash
 SCRIPT="$HOME/.agent-config-studio/review-gate/review.mjs"
-REVIEW_AUTHOR="<builder family>" node "$SCRIPT" --code-only ${PLAN_FILE:+--plan "$PLAN_FILE"} "<intent: what the branch delivers, its acceptance criteria, and anything deliberately out of scope>"
+REVIEW_AUTHOR="<builder family>" node "$SCRIPT" --code-only ${PLAN_FILE:+--plan} ${PLAN_FILE:+"$PLAN_FILE"} "<intent: what the branch delivers, its acceptance criteria, and anything deliberately out of scope>"
 ```
 Set `PLAN_FILE` to the branch plan path, leaving it unset only when no plan exists. For every review, including slices, follow-up reviews and fix checks, pass `--plan <plan.md>` whenever a plan exists and always supply explicit intent covering approved decisions, criteria and exclusions. Never let the script infer intent from the diff. Never include a LOW finding in a fix brief. The script also reads the adjacent log.md and decided findings. A missing supplied plan refuses. Decided stays decided: same-branch, same-repository rejections arrive as "already decided; don't re-raise without new evidence".
 It writes `reviews/<ts>/code-review.md` and prints findings as JSON after a `===FINDINGS_JSON===` marker. Parse that block; keep reviewId and each finding's id, including disputed and carried unlocated findings, for the status file. All retain their stored derived severity; every non-filed finding needs a status.
