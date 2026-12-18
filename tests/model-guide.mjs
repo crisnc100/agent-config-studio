@@ -115,7 +115,7 @@ try {
     ok('…and another role on the same families keeps the flavor efforts',
       me.includes('- **reviewer**: opus at high effort; fallbacks: sol at xhigh effort; second opinion: fable at low effort'), me.split('\n').find((l) => l.includes('reviewer')));
 
-    // Avoid lists stay on the family's card and in `model-id --flavor <family> --json`, never in the guide.
+    // Avoid lists stay on the family's card and in `model-id --flavor <family>`, never in the guide.
     writeRolesFile({ version: 1, flavor: { grok: { avoid: ['builder'] }, astra: { avoid: ['reviewer', 'investigator'] }, terra: { brief: null, likes: null, quirks: null, avoid: ['judge'] } } });
     const av = guideText(loadRoles({ home }));
     ok('avoid: no "Avoid for" line and no per-family briefing section', !av.includes('Avoid for') && !av.includes('Briefing each family'), av.split('\n').filter((l) => /Avoid|Briefing/.test(l)).join(' | '));

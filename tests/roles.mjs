@@ -238,14 +238,20 @@ console.log('\nroles: A3 — every malformed case refused, with a precise messag
   ok('...or --table (exit 0, families, nothing on stderr — it never reads roles)', t.code === 0 && /^opus\s/m.test(t.out) && t.err === '');
 }
 
-console.log('\nroles: avoid — accepted, merged, and invisible to the plain flags');
+console.log('\nroles: avoid — accepted, merged, and shown by --flavor, never by the other role flags');
 {
   const home = tempHome({ roles: { version: 1, flavor: { grok: { avoid: ['builder', 'nobody'] } } } });
   const r = now(home, '--role', 'builder');
   ok('an avoid list (an unknown role name included) is valid: --role still resolves', r.code === 0 && r.err === '', r.err);
   const f = now(home, '--flavor', 'grok');
-  ok('--flavor text is unchanged by avoid', f.code === 0 && f.out === `Briefing grok: ${ROLES.flavor.grok.brief}\nGood at: ${ROLES.flavor.grok.likes.join('; ')}.\nWatch for: ${ROLES.flavor.grok.quirks.join('; ')}.\n`, f.out);
+  const grokText = `Briefing grok: ${ROLES.flavor.grok.brief}\nGood at: ${ROLES.flavor.grok.likes.join('; ')}.\nWatch for: ${ROLES.flavor.grok.quirks.join('; ')}.\n`;
+  ok('--flavor text is the notes in order, then the avoid list as its last line', f.code === 0 && f.out === `${grokText}Avoid for: builder, nobody\n`, f.out);
+  const plain = now(tempHome({ roles: { version: 1 } }), '--flavor', 'grok');
+  ok('--flavor for a family with no avoid list prints the notes only, no Avoid for line', plain.code === 0 && plain.out === grokText && !plain.out.includes('Avoid for'), plain.out);
+  const onlyAvoid = now(tempHome({ roles: { version: 1, flavor: { grok: { brief: null, likes: null, quirks: null, avoid: ['judge'] } } } }), '--flavor', 'grok');
+  ok('--flavor for a family whose only flavor note is avoid prints just that line', onlyAvoid.code === 0 && onlyAvoid.out === 'Avoid for: judge\n', onlyAvoid.out);
   const fj = json(now(home, '--flavor', 'grok', '--json'));
+  ok('--flavor --json text has no Avoid for line', fj?.text === grokText && !fj.text.includes('Avoid for'), fj?.text);
   ok('--flavor --json carries it in the merged flavor, with its provenance', JSON.stringify(fj?.flavor?.avoid) === '["builder","nobody"]' && fj?.provenance?.avoid === 'user', JSON.stringify(fj));
   const cleared = tempHome({ roles: { version: 1, flavor: { grok: { avoid: null } } } });
   const cj = json(now(cleared, '--flavor', 'grok', '--json'));
