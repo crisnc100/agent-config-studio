@@ -24,10 +24,12 @@ function run(shell, body, vars) {
     ${body}`;
   const env = {
     PATH: '/usr/bin:/bin', BUILDER: 'opus', BUILDER_ID: 'fixture', EFFORT: 'medium',
-    BRIEF_FILE: join(root, 'tests/build-eval-fields.mjs'), PHASE_RESULT: '/dev/stdout',
+    BRIEF_FILE: join(root, 'tests/build-eval-fields.mjs'),
     HEAD_BEFORE: 'HEAD', OUTCOME: 'completed', ...vars,
   };
-  const output = execFileSync(shell, ['-euo', 'pipefail', '-c', script], { cwd: root, env, encoding: 'utf8' });
+  if (body.startsWith('RESUME_FLAG=')) env.PHASE_RESULT = join(tempDir('acs-eval-phase-'), 'result');
+  const stdout = execFileSync(shell, ['-euo', 'pipefail', '-c', script], { cwd: root, env, encoding: 'utf8' });
+  const output = env.PHASE_RESULT ? readFileSync(env.PHASE_RESULT, 'utf8') : stdout;
   return output.split('\0').slice(0, -1);
 }
 
