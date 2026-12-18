@@ -21,7 +21,7 @@ const mkdir = (tag) => { const d = fs.realpathSync(tempDir(`acs-guide-${tag}-`))
 const home = mkdir('home');
 process.env.HOME = home;
 
-const { guideText, loadRoles, rolesUserPath, GUIDE_MAX_BYTES } = await import('../lib/roles.js');
+const { guideText, loadRoles, resolveFlavor, rolesUserPath, GUIDE_MAX_BYTES } = await import('../lib/roles.js');
 const { loadRegistry } = await import('../lib/models.js');
 const harnesses = await import('../lib/harnesses.js');
 const guide = await import('../lib/model-guide.js');
@@ -92,6 +92,10 @@ try {
     ok('R6 an alt has its own effort', t.includes('- **advisor**: fable at max effort; second opinion: sol at xhigh effort'), t.split('\n').find((l) => l.includes('advisor')));
     ok('R6 no effort anywhere reads "default"', t.includes('- **scout**: haiku at default effort'));
     ok('R6 flavor text stays out of the guide: no briefing section, no likes or quirks lines', !t.includes('Briefing each family') && !/^ {2}- (Good at|Watch for|Briefing \w+):/m.test(t));
+    const sonnetText = resolveFlavor('sonnet', { home }).text;
+    ok('R6 a likes-only family still yields briefing text from model-id --flavor', sonnetText.startsWith('Good at: mechanical') && !sonnetText.includes('Briefing sonnet'), sonnetText);
+    const haikuText = resolveFlavor('haiku', { home }).text;
+    ok('R6 a quirks-only family still yields briefing text from model-id --flavor', haikuText.startsWith('Watch for: shallow') && !haikuText.includes('Briefing haiku'), haikuText);
     ok('R6 a family that is in no role is not listed', !t.includes('**sonnet**') && !t.includes('**terra**'));
     ok('R7 a note with | * backticks and < is kept as written, on one line', t.split('\n').includes('- **scout**: haiku at default effort — pipes | stars * `ticks` and <angles>'));
     ok('no avoid list: no "Avoid for" line anywhere', !t.includes('Avoid for'));
@@ -111,7 +115,7 @@ try {
     ok('…and another role on the same families keeps the flavor efforts',
       me.includes('- **reviewer**: opus at high effort; fallbacks: sol at xhigh effort; second opinion: fable at low effort'), me.split('\n').find((l) => l.includes('reviewer')));
 
-    // Avoid lists stay on the family's card and in model-id --flavor, never in the guide.
+    // Avoid lists stay on the family's card and in `model-id --flavor <family> --json`, never in the guide.
     writeRolesFile({ version: 1, flavor: { grok: { avoid: ['builder'] }, astra: { avoid: ['reviewer', 'investigator'] }, terra: { brief: null, likes: null, quirks: null, avoid: ['judge'] } } });
     const av = guideText(loadRoles({ home }));
     ok('avoid: no "Avoid for" line and no per-family briefing section', !av.includes('Avoid for') && !av.includes('Briefing each family'), av.split('\n').filter((l) => /Avoid|Briefing/.test(l)).join(' | '));
