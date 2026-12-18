@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { ROOT, sandbox } from './fixtures/packs-sandbox.mjs'
@@ -18,10 +18,27 @@ test('build and review references ship beside both skill entry points', t => {
       const folder = join(home, 'skills', skill)
       const entry = readFileSync(join(folder, 'SKILL.md'), 'utf8')
       for (const file of files) {
-        assert.ok(entry.includes('read `' + file + '`'), variant + '/' + file)
+        assert.ok(entry.includes('read `' + file + '` beside this SKILL.md'), variant + '/' + file)
         assert.equal(readFileSync(join(folder, file), 'utf8'), readFileSync(join(ROOT, 'packs', pack, 'skills', variant, skill, file), 'utf8'))
       }
     }
+  }
+})
+
+test('an Antigravity-only install resolves both Grade calls inside its own skills folder', t => {
+  const box = sandbox('loop-agy', { clis: ['agy'] })
+  t.after(() => box.cleanup())
+  const install = box.packs(['install', 'build', '--yes', '--with-deps'])
+  assert.equal(install.code, 0, install.out)
+  const root = join(box.home, '.gemini/config/skills')
+  const gates = readFileSync(join(root, 'build/gates.md'), 'utf8')
+  const schema = 'build/grade.schema.json'
+  assert.equal(gates.split('--schema "$HOME/.gemini/config/skills/' + schema + '"').length - 1, 2)
+  assert.deepEqual(readFileSync(join(root, schema)), readFileSync(join(ROOT, 'packs/build/skills/claude', schema)))
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue
+    const file = join(entry.parentPath, entry.name)
+    assert.ok(!readFileSync(file).includes('$HOME/.claude/skills/'), file)
   }
 })
 

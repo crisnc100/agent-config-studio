@@ -239,22 +239,23 @@ test('no shipped file names a model: no registry family name and no model id', (
   assert.deepEqual(hits, [])
 })
 
-function buildFiles(harness) {
-  const dir = join(PACKS, 'build/skills', harness, 'build')
-  const skill = readFileSync(join(dir, 'SKILL.md'), 'utf8')
-  return [skill, ...['selection.md', 'launch.md', 'gates.md'].map(file => {
-    assert.ok(skill.split('\n').some(line => line.startsWith('Before ') && line.includes('read `' + file + '`')), file)
-    return readFileSync(join(dir, file), 'utf8')
-  })].join('\n')
-}
+const buildFile = (harness, file) => readFileSync(join(PACKS, 'build/skills', harness, 'build', file), 'utf8')
 
 test('skills that run models name roles through model-id, and point at the shared review runtime', () => {
-  const skill = (id, harness, name) => id === 'build' ? buildFiles(harness) : readFileSync(join(PACKS, id, 'skills', harness, name, 'SKILL.md'), 'utf8')
+  const skill = (id, harness, name) => readFileSync(join(PACKS, id, 'skills', harness, name, 'SKILL.md'), 'utf8')
   for (const harness of HARNESSES) {
     for (const [id, name, role, how = 'role'] of [['review-gate', 'code-review', 'reviewer'], ['build', 'build', 'advisor'], ['build', 'build', 'judge', 'pick'], ['advisor', 'advisor', 'advisor'], ['second-opinion', 'second-opinion', 'reviewer']])
-      assert.match(skill(id, harness, name), new RegExp(`model-id --${how} ${role}`), `${id}/${harness}: ${role}`)
+      assert.match(id === 'build' && role === 'advisor' ? buildFile(harness, 'gates.md') : skill(id, harness, name), new RegExp(`model-id --${how} ${role}`), `${id}/${harness}: ${role}`)
     for (const [id, name] of [['review-gate', 'code-review'], ['build', 'build']]) {
       const body = skill(id, harness, name)
+      if (id === 'build') {
+        for (const file of ['selection.md', 'launch.md', 'gates.md']) {
+          assert.ok(body.split('\n').some(line => line.startsWith('Before ') && line.includes('read `' + file + '` beside this SKILL.md')), file)
+          const ref = buildFile(harness, file)
+          assert.doesNotMatch(ref, /scripts\/review\.mjs|\.claude\/skills\/code-review\/review\.mjs/)
+        }
+        assert.match(buildFile(harness, 'gates.md'), /^REVIEW_SCRIPT="\$HOME\/\.agent-config-studio\/review-gate\/review\.mjs"$/m)
+      }
       assert.match(body, /\$HOME\/\.agent-config-studio\/review-gate\/review\.mjs/, `${id}/${harness}`)
       assert.match(body, /^[A-Z_]+="\$HOME\/\.agent-config-studio\/review-gate\/review\.mjs"$/m, `${id}/${harness}: the installed runtime`)
       assert.doesNotMatch(body, /scripts\/review\.mjs/, `${id}/${harness}: never a checkout copy`)
@@ -358,11 +359,15 @@ test('no shipped skill makes a raw claude -p, codex exec or grok -p model call: 
   const files = shipped().filter((path) => relative(PACKS, path).split('/')[1] === 'skills')
   assert.equal(files.filter((path) => basename(path) === 'SKILL.md').length, 20, 'ten skills, each for both harnesses')
   assert.deepEqual(files.flatMap((path) => rawModelCalls(relative(PACKS, path), readFileSync(path, 'utf8'))), [])
-  const skill = (id, harness) => id === 'build' ? buildFiles(harness) : readFileSync(join(PACKS, id, 'skills', harness, id, 'SKILL.md'), 'utf8')
+})
+
+test('both build references and the advice skills use the wrapper for model calls', () => {
+  const skill = (id, harness) => readFileSync(join(PACKS, id, 'skills', harness, id, 'SKILL.md'), 'utf8')
   for (const harness of HARNESSES) {
-    for (const id of ['advisor', 'second-opinion', 'build']) assert.match(skill(id, harness), /^(?:\s|\(\s*)*ask-model (?:--role|--family|"\$\{who\[@\]\}") /m, `${id}/${harness} calls ask-model`)
+    for (const id of ['advisor', 'second-opinion', 'build']) assert.match(id === 'build' ? buildFile(harness, 'gates.md') : skill(id, harness), /^(?:\s|\(\s*)*ask-model (?:--role|--family|"\$\{who\[@\]\}") /m, `${id}/${harness} calls ask-model`)
+    assert.match(buildFile(harness, 'launch.md'), /^ask-model --family "\$BUILDER" --build /m)
     assert.match(skill('advisor', harness), /^ask-model "\$\{who\[@\]\}" --investigate --prompt-file /m, `advisor/${harness}: --investigate`)
-    assert.doesNotMatch(skill('build', harness), /ask-model [^\n]*--investigate/, `build/${harness}: the gates never get a shell`)
+    for (const file of ['SKILL.md', 'selection.md', 'launch.md', 'gates.md']) assert.doesNotMatch(buildFile(harness, file), /ask-model [^\n]*--investigate/, `build/${harness}: the gates never get a shell`)
   }
 })
 
@@ -401,7 +406,7 @@ test('no shipped skill looks up a role\'s alt or a family\'s effort with jq: ask
   assert.equal(files.length, 20, 'ten skills, each for both harnesses')
   files.push(...shipped().filter(path => path.includes('/skills/') && path.endsWith('.md') && basename(path) !== 'SKILL.md'))
   assert.deepEqual(files.flatMap((path) => roleLookups(relative(PACKS, path), readFileSync(path, 'utf8'))), [])
-  const skill = (id, harness) => id === 'build' ? buildFiles(harness) : readFileSync(join(PACKS, id, 'skills', harness, id, 'SKILL.md'), 'utf8')
+  const skill = (id, harness) => readFileSync(join(PACKS, id, 'skills', harness, id, 'SKILL.md'), 'utf8')
   for (const harness of HARNESSES) {
     assert.match(skill('advisor', harness), /^\s*second\)\s+who=\(--role advisor --second\)/m, `advisor/${harness}: second asks --second`)
     assert.match(readFileSync(join(PACKS, 'build/skills', harness, 'build/gates.md'), 'utf8'), /^ask-model --family "\$family" --effort-from judge --prompt-file /m, `build/${harness}: the Grade asks its picked grader's effort with --effort-from`)

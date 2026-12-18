@@ -60,8 +60,7 @@ beforeEach(() => {
   put(join(HOME, '.agent-config-studio/roles.json'), J({ version: 1 }))
 })
 
-const skill = (path) => (path.startsWith('build/') ? ['SKILL.md', 'selection.md', 'launch.md', 'gates.md'] : ['SKILL.md'])
-  .map(file => readFileSync(join(PACKS, dirname(path), file), 'utf8')).join('\n')
+const skill = (path) => readFileSync(join(PACKS, path), 'utf8')
 /** Every fenced code block of a markdown file, its fence indentation removed. */
 function blocks(markdown) {
   return [...markdown.matchAll(/^([ \t]*)```[a-z]*\n([\s\S]*?)\n\1```$/gm)]
@@ -155,7 +154,7 @@ test('fixture: bash, the stub CLIs, model-id and jq are on the test PATH', () =>
 
 // ── build: each gate reads its own prompt; the builder's effort is never empty ──
 test('build (codex): the Bounce runs on bounce-prompt.md and the Grade on grade-prompt.md, each on its role\'s model', () => {
-  const codexSkill = skill('build/skills/codex/build/SKILL.md')
+  const codexSkill = skill('build/skills/codex/build/gates.md')
   const setup = block(codexSkill, /^GATE=bounce/m)
   const bounce = block(codexSkill, /^ask-model --role advisor/m).split('\n').find((line) => line.startsWith('ask-model --role advisor '))
   assert.match(bounce, /# GATE=bounce$/, 'the advisor line is the bounce')
@@ -181,7 +180,7 @@ test('build (codex): the Bounce runs on bounce-prompt.md and the Grade on grade-
 })
 
 test('build (claude): its gates send their own prompt files through ask-model, so the Bounce cannot get the Grade\'s', () => {
-  const claudeSkill = skill('build/skills/claude/build/SKILL.md')
+  const claudeSkill = skill('build/skills/claude/build/gates.md')
   assert.doesNotMatch(claudeSkill, /\$\(cat [^)]*-prompt\.md/)
   const bounce = block(claudeSkill, /^ask-model --role advisor/m).split('\n').find((line) => line.startsWith('ask-model --role advisor '))
   assert.match(bounce, /# Bounce$/, 'the advisor line is the Bounce')
@@ -313,7 +312,7 @@ for (const harness of ['claude', 'codex']) {
 // ── build: the Grade runs the grader its pick chose, at that grader's effort in the judge role ──
 for (const harness of ['claude', 'codex']) {
   test(`build (${harness}): the Grade runs the picked grader at its judge-role effort, and with none set passes no --effort`, () => {
-    const body = skill(`build/skills/${harness}/build/SKILL.md`)
+    const body = skill(`build/skills/${harness}/build/gates.md`)
     // The codex copy's command reads $PROMPT_FILE, which its gate setup sets for GATE=grade.
     const setup = harness === 'codex' ? `${fill(block(body, /^GATE=bounce/m).replace(/^GATE=bounce/m, 'GATE=grade'))}\n` : ''
     // [label, roles, builder (null: one on another CLI than the role's first member), the graded family (null: the role's first), CLI effort]
@@ -352,7 +351,7 @@ for (const harness of ['claude', 'codex']) {
 // ── build: under prefer the Grade skips the builder's vendor; with cross-vendor checks off it takes role order ──
 for (const harness of ['claude', 'codex']) {
   test(`build (${harness}): the Grade's pick skips the builder's vendor under prefer and keeps role order under off`, () => {
-    const body = skill(`build/skills/${harness}/build/SKILL.md`)
+    const body = skill(`build/skills/${harness}/build/gates.md`)
     const setup = harness === 'codex' ? `${fill(block(body, /^GATE=bounce/m).replace(/^GATE=bounce/m, 'GATE=grade'))}\n` : ''
     roles({ roles: { judge: { use: ['fable', 'sol'] } } })
     freshUsage()
@@ -371,7 +370,7 @@ const CONTRACT = '{"family":"<resolved grader family>","model":"<resolved model 
 const contractFor = (family) => `THE GRADE PROMPT\n{"family":"${family}","model":"${models[family]}","criteria":[]}`
 for (const harness of ['claude', 'codex']) {
   test(`build (${harness}): the Grade prompt carries the picked grader's family and id, and a replacement pick's own`, () => {
-    const body = skill(`build/skills/${harness}/build/SKILL.md`)
+    const body = skill(`build/skills/${harness}/build/gates.md`)
     const code = block(body, /^PICK_ARGS=\(--pick judge --json\)/m).split('\n')
     const at = (pattern) => code.findIndex((line) => pattern.test(line))
     assert.ok(at(/^pick_grader \|\| exit 2$/) > 0 && at(/^pick_grader \|\| exit 2$/) < at(/^ask-model /), 'the pick and its prompt come before the ask')
@@ -403,7 +402,7 @@ for (const harness of ['claude', 'codex']) {
 // ── build: the Grade block's exit status is the last ask's, so a caller in a later shell call can branch on it ──
 for (const harness of ['claude', 'codex']) {
   test(`build (${harness}): the Grade block exits with the last ask's code, the replacement's when the first fails with 3 or 4`, () => {
-    const body = skill(`build/skills/${harness}/build/SKILL.md`)
+    const body = skill(`build/skills/${harness}/build/gates.md`)
     const setup = harness === 'codex' ? `${fill(block(body, /^GATE=bounce/m).replace(/^GATE=bounce/m, 'GATE=grade'))}\n` : ''
     roles({ roles: { judge: { use: ['fable', 'sol'] } } })
     freshUsage()
@@ -431,7 +430,7 @@ for (const harness of ['claude', 'codex']) {
 // ── build: the Grade never picks the family that orchestrated the build, whatever the judge role's notes say ──
 for (const harness of ['claude', 'codex']) {
   test(`build (${harness}): the Grade's pick excludes the orchestrator's family, the replacement pick too`, () => {
-    const body = skill(`build/skills/${harness}/build/SKILL.md`)
+    const body = skill(`build/skills/${harness}/build/gates.md`)
     const setup = harness === 'codex' ? `${fill(block(body, /^GATE=bounce/m).replace(/^GATE=bounce/m, 'GATE=grade'))}\n` : ''
     roles({ roles: { judge: { use: ['fable', 'sol', 'grok'] } } })
     freshUsage()
@@ -519,7 +518,7 @@ for (const harness of ['claude', 'codex']) {
 }
 
 test('the build skill’s direct effort lookup ignores the builder alt and retains flavor fallback outside the lineup', () => {
-  const claudeSkill = skill('build/skills/claude/build/SKILL.md')
+  const claudeSkill = skill('build/skills/claude/build/selection.md')
   const select = block(claudeSkill, /^if \[ -z "\$\{BUILDER_RECORD:-\}" \]/m)
   const lookup = select.split('\n').find((line) => line.includes('model-id --effort'))
   assert.match(lookup, /--role builder --no-alt/)
@@ -540,7 +539,7 @@ test('the build skill’s direct effort lookup ignores the builder alt and retai
 // ── build: both Grade calls ask for the shipped verdict schema, through each CLI's own structured-output flag ──
 for (const harness of ['claude', 'codex']) {
   test(`build (${harness}): the Grade asks with --schema, the grade.schema.json installed beside the skill`, () => {
-    const body = skill(`build/skills/${harness}/build/SKILL.md`)
+    const body = skill(`build/skills/${harness}/build/gates.md`)
     const shipped = readFileSync(join(PACKS, 'build/skills', harness, 'build/grade.schema.json'), 'utf8')
     assert.equal(shipped, readFileSync(join(PACKS, 'build/skills', harness === 'claude' ? 'codex' : 'claude', 'build/grade.schema.json'), 'utf8'), 'both twins ship the same schema')
     const schema = JSON.parse(shipped)
@@ -600,7 +599,7 @@ test('text: every shipped text that speaks of merging or cross-vendor checks say
 test('build: the Grade reads the review gate\'s crossFamily, prefer when no review gate answers', () => {
   if (!existsSync(join(BIN, 'node'))) symlinkSync(process.execPath, join(BIN, 'node'))
   for (const harness of ['claude', 'codex']) {
-    const code = block(skill(`build/skills/${harness}/build/SKILL.md`), /--cross-family/)
+    const code = block(skill(`build/skills/${harness}/build/gates.md`), /--cross-family/)
     const probe = `${fill(code)}\necho "CROSS=$CROSS_FAMILY" >&2\n`
     const cross = (shell) => {
       writeFileSync(join(ROOT, 'snippet.sh'), probe)
@@ -637,7 +636,7 @@ test('build: CROSS_FAMILY is prefer unless the runtime supports --cross-family a
     ['a copy that does not support it', "if (a[0] === '--supports') process.exit(1); console.log('off')", 'prefer'],
   ]
   for (const harness of ['claude', 'codex']) {
-    const code = block(skill(`build/skills/${harness}/build/SKILL.md`), /--cross-family/)
+    const code = block(skill(`build/skills/${harness}/build/gates.md`), /--cross-family/)
     for (const shell of SHELLS)
       for (const [what, body, want] of cases) {
         fakeRuntime(runtime, body)
