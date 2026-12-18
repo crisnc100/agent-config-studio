@@ -1056,15 +1056,16 @@ test('5.3 fixed filed findings leave the deferred list and summary; foreign repo
   assert.ok(calls().every((c) => !c.prompt.includes('foreign-only filed bug')))
 })
 
-test('5.3 both skill copies and global instruction files require the deferred PR paper trail', () => {
+test('5.3 the shared instruction block requires the deferred PR paper trail for both harnesses', () => {
   const source = resolve(dirname(SCRIPT), '../..')
   // The instruction block is the one file the instructions part puts into both global instruction files.
   for (const path of ['build/skills/claude/build/SKILL.md', 'build/skills/codex/build/SKILL.md', 'review-gate/skills/claude/code-review/SKILL.md', 'review-gate/skills/codex/code-review/SKILL.md', 'review-gate/instructions/review-gate.md']) {
     const text = readFileSync(join(source, path), 'utf8')
+    assert.doesNotMatch(text, /File LOW, don't fix it/, path)
+    if (!path.endsWith('review-gate.md')) continue
     assert.ok(text.includes('**Deferred findings**'), path)
     assert.ok(text.includes('node <review.mjs> --deferred'), path)
     assert.ok(text.includes('gh pr list --state merged --search "Deferred findings in:body"'), path)
-    assert.doesNotMatch(text, /File LOW, don't fix it/, path)
   }
 })
 
@@ -1227,7 +1228,9 @@ test('6.4 the multi-agent review re-asks only its lead family once', () => {
 test('6.1 Grade and skill JSON contracts describe derived scores without changing phase or pass rules', () => {
   const root = resolve(dirname(SCRIPT), '../..')
   for (const name of ['build/skills/claude/build/SKILL.md', 'build/skills/codex/build/SKILL.md', 'review-gate/skills/claude/code-review/SKILL.md', 'review-gate/skills/codex/code-review/SKILL.md']) {
-    const text = readFileSync(join(root, name), 'utf8')
+    const skill = readFileSync(join(root, name), 'utf8')
+    const grade = name.includes('/build/') ? readFileSync(join(root, dirname(name), 'gates.md'), 'utf8') : ''
+    const text = skill + '\n' + grade
     for (const part of ['likelihood', 'impact', 'protected', 'trigger', 'unscored', 'HIGH first, then MEDIUM', 'calibration.md', '--calibrate']) assert.ok(text.includes(part), `${name}: ${part}`)
     assert.doesNotMatch(text, /Keep the reviewer's severity|picks.*severity/)
     if (name.includes('/code-review/')) {
@@ -1235,7 +1238,8 @@ test('6.1 Grade and skill JSON contracts describe derived scores without changin
       assert.match(text, /[Gg]uard command phrasings.*not protected.*likelihood × impact/)
     }
     if (name.includes('/build/')) {
-      assert.match(text, /severity is optional|optional severity/)
+      assert.match(skill, /Before .*read `gates.md`/)
+      assert.match(grade, /severity is optional|optional severity/)
       assert.match(text, /at most two review passes per phase|At most two review passes per phase/)
       assert.match(text, /recheck.*once|Recheck.*once/)
       const raw = name.includes('/codex/') ? text.replaceAll('\\"', '"') : text

@@ -356,7 +356,7 @@ test('F1 the retired fixCheck key, in the home config, a repo config or REVIEW_F
 test('K1 both code-review skills describe pre-existing, grouped findings, responses and --noise-report, the fixed rule, and the one-slice flow for a fix-check HIGH', () => {
   const skills = join(dirname(SCRIPT), '..', 'skills')
   for (const harness of ['claude', 'codex']) {
-    const text = readFileSync(join(skills, harness, 'code-review', 'SKILL.md'), 'utf8')
+    const text = readFileSync(join(skills, harness, 'code-review', 'SKILL.md'), 'utf8') + '\n' + readFileSync(join(skills, harness, 'code-review', 'merge.md'), 'utf8')
     const has = (phrase) => assert.ok(text.includes(phrase), `${harness}: ${phrase}`)
     for (const phrase of ['**Pre-existing findings.**', '`preExisting: true`', '`inDiff`', 'Pre-existing (not introduced here)', '"Pre-existing HIGH"',
       'makes the merge tier HIGH', '**Grouped findings.**', '`instances`', 'one status covers them all',

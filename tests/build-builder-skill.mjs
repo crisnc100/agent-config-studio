@@ -8,7 +8,8 @@ import { tempDir } from './fixtures/cleanup.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const models = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.default.json'), 'utf8')).models;
-const source = (harness) => fs.readFileSync(path.join(ROOT, `packs/build/skills/${harness}/build/SKILL.md`), 'utf8');
+const source = (harness) => ['SKILL.md', 'selection.md', 'launch.md', 'gates.md']
+  .map(file => fs.readFileSync(path.join(ROOT, `packs/build/skills/${harness}/build`, file), 'utf8')).join('\n');
 
 function snippet(skill, prefix) {
   const blocks = [...skill.matchAll(/^```bash\n([\s\S]*?)\n^```$/gm)]

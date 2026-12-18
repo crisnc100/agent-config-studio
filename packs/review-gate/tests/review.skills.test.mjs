@@ -60,7 +60,8 @@ beforeEach(() => {
   put(join(HOME, '.agent-config-studio/roles.json'), J({ version: 1 }))
 })
 
-const skill = (path) => readFileSync(join(PACKS, path), 'utf8')
+const skill = (path) => (path.startsWith('build/') ? ['SKILL.md', 'selection.md', 'launch.md', 'gates.md'] : ['SKILL.md'])
+  .map(file => readFileSync(join(PACKS, dirname(path), file), 'utf8')).join('\n')
 /** Every fenced code block of a markdown file, its fence indentation removed. */
 function blocks(markdown) {
   return [...markdown.matchAll(/^([ \t]*)```[a-z]*\n([\s\S]*?)\n\1```$/gm)]

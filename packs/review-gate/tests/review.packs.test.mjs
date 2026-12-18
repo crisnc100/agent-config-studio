@@ -239,8 +239,17 @@ test('no shipped file names a model: no registry family name and no model id', (
   assert.deepEqual(hits, [])
 })
 
+function buildFiles(harness) {
+  const dir = join(PACKS, 'build/skills', harness, 'build')
+  const skill = readFileSync(join(dir, 'SKILL.md'), 'utf8')
+  return [skill, ...['selection.md', 'launch.md', 'gates.md'].map(file => {
+    assert.ok(skill.split('\n').some(line => line.startsWith('Before ') && line.includes('read `' + file + '`')), file)
+    return readFileSync(join(dir, file), 'utf8')
+  })].join('\n')
+}
+
 test('skills that run models name roles through model-id, and point at the shared review runtime', () => {
-  const skill = (id, harness, name) => readFileSync(join(PACKS, id, 'skills', harness, name, 'SKILL.md'), 'utf8')
+  const skill = (id, harness, name) => id === 'build' ? buildFiles(harness) : readFileSync(join(PACKS, id, 'skills', harness, name, 'SKILL.md'), 'utf8')
   for (const harness of HARNESSES) {
     for (const [id, name, role, how = 'role'] of [['review-gate', 'code-review', 'reviewer'], ['build', 'build', 'advisor'], ['build', 'build', 'judge', 'pick'], ['advisor', 'advisor', 'advisor'], ['second-opinion', 'second-opinion', 'reviewer']])
       assert.match(skill(id, harness, name), new RegExp(`model-id --${how} ${role}`), `${id}/${harness}: ${role}`)
@@ -297,7 +306,7 @@ const CONTEXT_PASS_SKILLS = [
   'review-gate/skills/claude/context-pass/SKILL.md',
   'review-gate/skills/codex/context-pass/SKILL.md',
 ]
-const CODEX_BUILD_SKILL = 'build/skills/codex/build/SKILL.md'
+const CODEX_BUILD_SKILL = 'build/skills/codex/build/launch.md'
 const CLAUDE_BUILDER_CALL = 'claude -p "$(cat "$BRIEF_FILE")" --model "$BUILDER_ID" ${EFFORT_FLAG[@]+"${EFFORT_FLAG[@]}"} ${SESSION_FLAG[@]+"${SESSION_FLAG[@]}"} --allowedTools "${CLAUDE_BASH_RULES[@]}" --permission-mode acceptEdits --strict-mcp-config --mcp-config \'{"mcpServers":{}}\' --output-format json </dev/null'
 const allowedModelCall = (rel, line) => rel.startsWith('build/') && (/^\s*codex\s+exec\s+resume\b/.test(line) || /^\s*codex\s+exec\b.*\s--sandbox\s+workspace-write\b/.test(line)) ||
   rel === CODEX_BUILD_SKILL && line === CLAUDE_BUILDER_CALL ||
@@ -349,7 +358,7 @@ test('no shipped skill makes a raw claude -p, codex exec or grok -p model call: 
   const files = shipped().filter((path) => relative(PACKS, path).split('/')[1] === 'skills')
   assert.equal(files.filter((path) => basename(path) === 'SKILL.md').length, 20, 'ten skills, each for both harnesses')
   assert.deepEqual(files.flatMap((path) => rawModelCalls(relative(PACKS, path), readFileSync(path, 'utf8'))), [])
-  const skill = (id, harness) => readFileSync(join(PACKS, id, 'skills', harness, id, 'SKILL.md'), 'utf8')
+  const skill = (id, harness) => id === 'build' ? buildFiles(harness) : readFileSync(join(PACKS, id, 'skills', harness, id, 'SKILL.md'), 'utf8')
   for (const harness of HARNESSES) {
     for (const id of ['advisor', 'second-opinion', 'build']) assert.match(skill(id, harness), /^(?:\s|\(\s*)*ask-model (?:--role|--family|"\$\{who\[@\]\}") /m, `${id}/${harness} calls ask-model`)
     assert.match(skill('advisor', harness), /^ask-model "\$\{who\[@\]\}" --investigate --prompt-file /m, `advisor/${harness}: --investigate`)
@@ -361,7 +370,7 @@ test('no shipped skill makes a raw claude -p, codex exec or grok -p model call: 
 // role or flavor JSON piped into jq. ask-model --second and --effort-from, and model-id --effort, are the one place
 // that rule lives (C1 in the reusable-pieces sweep); two jq copies of it had already drifted apart.
 const ROLE_JQ = /\bjq\b[^\n]*(?:\.alt(?:Effort)?\b|\.members\b|\.effort\b|\.flavor\b)|model-id\s+--(?:role|flavor)\b[^\n]*\|\s*jq\b/
-const BUILD_SKILLS = HARNESSES.map((harness) => `build/skills/${harness}/build/SKILL.md`)
+const BUILD_SKILLS = HARNESSES.map((harness) => `build/skills/${harness}/build/selection.md`)
 const RECORDED_BUILDER_EFFORT = 'if ! EFFORT=$(jq -er \'.effort | select(IN("", "low", "medium", "high", "xhigh", "max"))\' <<< "$BUILDER_RECORD"); then'
 function roleLookups(rel, source) {
   return source.split('\n').flatMap((line, i) => (ROLE_JQ.test(line) && !(BUILD_SKILLS.includes(rel) && line === RECORDED_BUILDER_EFFORT) ? [`${rel}:${i + 1}: ${line.trim().slice(0, 100)}`] : []))
@@ -377,8 +386,8 @@ test('the role-lookup lint finds planted jq lookups and lets prose and other jq 
     `jq -r '[(.members // [])[] | .effort][0]' role.json`,
     'model-id --role builder --json | jq -r .role',
   ]) assert.equal(roleLookups('advisor/skills/claude/advisor/SKILL.md', planted).length, 1, planted)
-  assert.equal(roleLookups(CODEX_BUILD_SKILL, RECORDED_BUILDER_EFFORT).length, 0)
-  assert.equal(roleLookups(CODEX_BUILD_SKILL, RECORDED_BUILDER_EFFORT.replace('$BUILDER_RECORD', '$ROLE_REPORT')).length, 1)
+  assert.equal(roleLookups('build/skills/codex/build/selection.md', RECORDED_BUILDER_EFFORT).length, 0)
+  assert.equal(roleLookups('build/skills/codex/build/selection.md', RECORDED_BUILDER_EFFORT.replace('$BUILDER_RECORD', '$ROLE_REPORT')).length, 1)
   assert.equal(roleLookups('advisor/skills/codex/advisor/SKILL.md', RECORDED_BUILDER_EFFORT).length, 1)
   for (const fine of [
     "Pipe through `head -1` or parse with `jq -r 'select(.type==\"thread.started\").thread_id'`.",
@@ -390,11 +399,12 @@ test('the role-lookup lint finds planted jq lookups and lets prose and other jq 
 test('no shipped skill looks up a role\'s alt or a family\'s effort with jq: ask-model --second, --effort-from and model-id --effort do', () => {
   const files = shipped().filter((path) => basename(path) === 'SKILL.md')
   assert.equal(files.length, 20, 'ten skills, each for both harnesses')
+  files.push(...shipped().filter(path => path.includes('/skills/') && path.endsWith('.md') && basename(path) !== 'SKILL.md'))
   assert.deepEqual(files.flatMap((path) => roleLookups(relative(PACKS, path), readFileSync(path, 'utf8'))), [])
-  const skill = (id, harness) => readFileSync(join(PACKS, id, 'skills', harness, id, 'SKILL.md'), 'utf8')
+  const skill = (id, harness) => id === 'build' ? buildFiles(harness) : readFileSync(join(PACKS, id, 'skills', harness, id, 'SKILL.md'), 'utf8')
   for (const harness of HARNESSES) {
     assert.match(skill('advisor', harness), /^\s*second\)\s+who=\(--role advisor --second\)/m, `advisor/${harness}: second asks --second`)
-    assert.match(skill('build', harness), /^ask-model --family "\$family" --effort-from judge --prompt-file /m, `build/${harness}: the Grade asks its picked grader's effort with --effort-from`)
+    assert.match(readFileSync(join(PACKS, 'build/skills', harness, 'build/gates.md'), 'utf8'), /^ask-model --family "\$family" --effort-from judge --prompt-file /m, `build/${harness}: the Grade asks its picked grader's effort with --effort-from`)
     assert.equal(skill('second-opinion', harness).match(/^\s*\(?\s*ask-model --family "\$family" --effort-from "\$ROLES" --prompt-file /gm)?.length, 2, `second-opinion/${harness}: one call and the parallel one`)
     const rolesLine = 'ROLES=second-opinion,advisor,reviewer; case "$(model-id --role second-opinion --json 2>&1 || true)" in *\'unknown role "second-opinion"\'*) ROLES=advisor,reviewer ;; esac'
     const so = skill('second-opinion', harness).split('\n')
@@ -406,7 +416,7 @@ test('no shipped skill looks up a role\'s alt or a family\'s effort with jq: ask
     assert.match(so[at[1] + 2], /^\s*\(\s*ask-model --family "\$family" --effort-from "\$ROLES" --prompt-file /, `second-opinion/${harness}: the loop's call uses it`)
   }
   for (const harness of HARNESSES) {
-    const build = skill('build', harness)
+    const build = readFileSync(join(PACKS, 'build/skills', harness, 'build/selection.md'), 'utf8')
     assert.match(build, /^    \[ -n "\$EFFORT" \] \|\| EFFORT=\$\(model-id --effort "\$BUILDER" --role builder --no-alt \|\| exit 2\) \|\| exit 2$/m, `build/${harness}: a named builder's effort, members only`)
     assert.ok(build.split('\n').includes(RECORDED_BUILDER_EFFORT), `build/${harness}: the selected packet's effort survives resume`)
   }
