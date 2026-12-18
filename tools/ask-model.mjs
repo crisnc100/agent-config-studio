@@ -692,9 +692,15 @@ function argvFor(vendor, { id, effort, prompt, cwd, mode, mcpOff = [], schema = 
   if (vendor === 'codex' && mode === 'build') {
     if (!resultFile) throw new Error('a codex build needs a result file for the call');
     if (resume !== null && !THREAD_ID_RE.test(resume)) throw new Error('--resume takes a codex thread id');
+    const gitArgs = linkedGitArgs(cwd);
+    const commitGuide = gitArgs.length
+      ? 'In this linked worktree, use git add <paths>, then git commit -m "<msg>" with no pathspec. '
+        + 'Git stash, merge, rebase and cherry-pick are unavailable here.\n\n'
+      : '';
+    prompt = BUILD_PREAMBLE + commitGuide + prompt;
     // codex rebuilds a resumed session's permissions from this invocation's config, so the sandbox is pinned on resume
     // too; `resume` takes no --sandbox of its own, so it goes on `exec` before the subcommand.
-    return ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', ...linkedGitArgs(cwd), ...(resume === null ? [] : ['resume', resume]), '-m', id, ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), ...mcpOff, '--json', '-o', resultFile, prompt];
+    return ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', ...gitArgs, ...(resume === null ? [] : ['resume', resume]), '-m', id, ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), ...mcpOff, '--json', '-o', resultFile, prompt];
   }
   if (vendor === 'codex') {
     const min = mode === 'min-tools' ? [...CODEX_TOOL_FEATURES.flatMap((f) => ['--disable', f]), '-c', 'web_search="disabled"'] : [];
@@ -2613,7 +2619,6 @@ async function main(argv) {
     try { codexTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'acs-codex-build-')); }
     catch { result.error = 'a private folder for the result could not be created, so codex was not run'; return finish(4); }
     resultFile = path.join(codexTmp, 'last-message.md');
-    prompt = BUILD_PREAMBLE + prompt;
   } else if (vendor === 'agy') {
     // The workspace first: it needs no agy process, and an unprobed agy could load what it would refuse.
     const workspace = agyWorkspaceFiles(cwd);

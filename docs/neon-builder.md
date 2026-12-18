@@ -82,13 +82,14 @@ A family whose id starts `gpt-` runs as:
 codex exec --skip-git-repo-check --sandbox workspace-write [--add-dir <path>]… -m <id> [-c model_reasoning_effort=<effort>] --json -o <private result file> <brief>
 ```
 
-from `--cwd`, with stdin from `/dev/null`, the same prompt preamble, the MCP servers switched off as for every codex call, and the same process-group cancellation as an agy build. The `--cwd` checks above apply; the agy version and token checks do not.
+from `--cwd`, with stdin from `/dev/null`, the builder preamble, the MCP servers switched off as for every codex call, and the same process-group cancellation as an agy build. The `--cwd` checks above apply; the agy version and token checks do not.
 
 - `--resume <thread-id>` runs `codex exec --skip-git-repo-check --sandbox workspace-write [--add-dir <path>]… resume <thread-id> …` instead, for a callback within a phase. codex rebuilds a resumed session's permissions from the current invocation, so the sandbox is pinned again on every resume. The id must be a lowercase UUID, as codex prints it: codex takes any other value as a thread name and starts a new thread when none matches. A resume whose stream reports another thread, or none, fails with exit 4. It is codex-only and `--build`-only; anything else exits 64.
 - `--allow-command` exits 64 with a codex family: codex's `workspace-write` sandbox decides what commands may do.
 - Success needs codex to exit 0, its stream to report `turn.completed` with no `turn.failed`, and a non-empty last message. It then exits 0 with `build: { execution: "native", completed: true }`, `served: { verified: false }` (codex does not report the model that answered) and the last message as `answer`. Anything else, including cancellation, exits 4 with `answer: null`, `build: { execution: "native", completed: false, git }` (plus `answerMissing: true` for an empty last message), and an error that says to inspect the worktree. A codex CLI that cannot start exits 3 or 4 with no `build`.
 - `threadId` carries the thread id from codex's `thread.started` event, on success and failure, or `null` when the stream gave no lowercase UUID there.
 - A command codex reports as `declined` is listed in `denied` by item type only. It does not fail the build by itself.
+- In a linked worktree, use `git add <paths>`, then `git commit -m "<msg>"` with no pathspec. For all tracked changes, `git commit -am "<msg>"` also works. Pathspec commits need an extra lock outside the grants. Stash, merge, rebase and cherry-pick are unavailable.
 - For linked builds and resumes, the Git admin directory must point back to the checkout’s `.git` file. Each `--add-dir` grants one shared directory (`objects/`, `refs/`, `logs/` when present) or one worktree path (`index`, `index.lock`, `HEAD`, `HEAD.lock`, `COMMIT_EDITMSG`, `logs/`). Worktree paths may be created on demand. Symlinks and paths of the wrong type are skipped. Neither parent directory, shared config, hooks, `commondir`, `gitdir` nor `config.worktree` receives a grant. Check `build.git` (or `git status` and the log) after every call.
 
 ## Limits
