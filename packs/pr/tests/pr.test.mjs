@@ -270,7 +270,7 @@ test('C2 "Deferred findings" keeps its title, and stays on while a review exists
   b.setStyle({ sections })
   const open = b.facts()
   const d = open.style.sections.find((s) => s.id === 'deferred')
-  assert.deepEqual([d.title, d.on], ['Deferred findings', false], 'no review: off is allowed, the title is not')
+  assert.deepEqual([d.title, d.on], ['Deferred findings', true], 'no review: the section and its title are mandatory')
   assert.ok(open.warnings.some((w) => /the title stays "Deferred findings"/.test(w)), JSON.stringify(open.warnings))
   closedGate(b)
   const f = b.facts()
@@ -499,11 +499,13 @@ test('C3 --check: a finding claim in prose ("f1 is fixed", "s4 was rejected") mu
   assert.deepEqual(add('Here x1 is deferred and f1 was fixed.'), [])
 })
 
-test('C3 --check with no review: Deferred findings is not required, and a finding id is invented', () => {
+test('C3 --check with no review: Deferred findings discloses no record and a finding id is invented', () => {
   const b = fixture()
   const f = b.facts()
   const body = good({ ...f, review: { criteria: [], deferredHigh: [], deferred: [], reviewer: ['not reviewed (no review gate)'], fixed: [''] } })
-    .replace('## Deferred findings\n\n', '')
+    .replace('## Deferred findings\n\n', '## Deferred findings\nNo review record.\n\n')
+  assert.deepEqual(checked(b, body.replace('## Deferred findings\nNo review record.', '')).problems, ['missing section "## Deferred findings"'])
+  assert.deepEqual(checked(b, body.replace('No review record.', 'none')).problems, ['Write "No review record." under "## Deferred findings"'])
   assert.deepEqual(checked(b, body).problems, [])
   assert.deepEqual(checked(b, body.replace('I kept it small.', 'f1 is fixed.')).problems, ['finding id f1 is not in the facts'])
 })
