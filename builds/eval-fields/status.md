@@ -29,11 +29,15 @@ reversible, executable checks cover the snippets.
 
 | ID | Criterion | Verification | Result |
 |---|---|---|---|
-| A1 | Every ask-model --build snippet in both launch.md files passes --goal and --stage when set | new test runs the real snippets with a stub ask-model | pending |
-| A2 | Every --record-build snippet passes --goal and --stage, and --duration-ms only when a measured duration exists | new test, with and without DURATION_MS | pending |
-| A3 | --duration-ms never reaches an ask-model --build call | new test | pending |
-| A4 | Docs say ask-model --build logs itself; no extra --record-build for it (one record per run) | read launch.md both harnesses | pending |
-| A5 | Resume and fix launches carry stage resume / fix through | new test | pending |
-| A6 | Real ask-model --record-build, given the snippet's args, logs goal, stage, durationMs | new test against tools/ask-model.mjs with a temp HOME | pending |
-| A7 | Existing suites pass: loop-references, build-builder-skill, loop-report, suite-coverage | commands below | pending |
-| A8 | No existing test file changes; flags are omitted when the variables are unset, so a missing label never blocks a build | git diff --stat main + existing suites unchanged | pending |
+| A1 | Every ask-model --build snippet in both launch.md files passes --goal and --stage when set | new test runs the real snippets with a stub ask-model | PASS — tests/build-eval-fields.mjs 6/6 (orchestrator run), bash+zsh, both harnesses |
+| A2 | Every --record-build snippet passes --goal and --stage, and --duration-ms only when a measured duration exists | new test, with and without DURATION_MS | PASS — same test: fields only when supplied; --outcome last |
+| A3 | --duration-ms never reaches an ask-model --build call | new test | PASS — same test: duration only on record calls |
+| A4 | Docs say ask-model --build logs itself; no extra --record-build for it (one record per run) | read launch.md both harnesses | PASS — launch.md both harnesses, first two paragraphs |
+| A5 | Resume and fix launches carry stage resume / fix through | new test | PASS — same test: THREAD_ID resume with stage resume; fix on record |
+| A6 | Real ask-model --record-build, given the snippet's args, logs goal, stage, durationMs | new test against tools/ask-model.mjs with a temp HOME | PASS — same test writes via real tools/ask-model.mjs; live: two installed --record-build lines (stage phase, resume) with goal eval-fields, durationMs null (delegate reports none) |
+| A7 | Existing suites pass: loop-references, build-builder-skill, loop-report, suite-coverage | commands below | PASS — build-builder-skill 44, loop-references 3, loop-report 5, ask-model-allow-command 10, suite-coverage 33; pack review.skills+packs 52/11 identical failing set on af9e41ec; models-scripts and models-backup (local-only, real home) fail on af9e41ec too |
+| A8 | No existing test file changes; flags are omitted when the variables are unset, so a missing label never blocks a build | git diff --stat main + existing suites unchanged | PASS — git diff origin/main: tests/ only adds build-eval-fields.mjs and one SUITE line |
+
+## Review
+
+Review 2026-12-18-19-48-14-54f5d8 (fable, cross-vendor from astra): 0 high, 0 medium, 2 low filed (f1 zsh without -f in the new test; f2 invalid optional label makes the Claude CLI record exit 2). Security: required, not run (only docs and tests changed). No fix round.
