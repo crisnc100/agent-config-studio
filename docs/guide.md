@@ -643,7 +643,8 @@ model-id --roles
   absent, so a script reading them falls back to `use` and `ids` with the
   role's `effort`, else each family's `--flavor` effort.
 - `--flavor <family>` prints what the family is good at, its quirks and how to
-  brief it, as plain text for a delegation brief.
+  brief it, as plain text for a delegation brief. When the family has roles to
+  avoid, it ends with an `Avoid for: <roles>` line.
 - `--table` is unchanged: families only. Roles are listed by `--roles`.
 - An unknown role or family, or an invalid `roles.json`, exits 2 and says why;
   `--role` then prints `MODEL-ID-UNRESOLVED-<name>` in place of every value. A

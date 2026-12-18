@@ -14,7 +14,7 @@
  *   model-id --pick <role> --json [--author <family>] [--exclude <family>]…
  *                            any other role: the first usable member, on a vendor other than the author's when one is
  *                            usable (lib/roles.js pickRole)
- *   model-id --flavor <fam>  how to brief that family, as plain text
+ *   model-id --flavor <fam>  how to brief that family, as plain text, ending with the roles to avoid it for
  *   model-id --roles         every role → family, id, effort, alt (--table is families only)
  *   model-id --effort <fam> [--role <role>[,<role>…]] [--no-alt]
  *                            that family's effort: from the first listed role that gives it one, else its flavor;
@@ -403,7 +403,7 @@ function rolesCli(argv, R) {
     const f = resolveFlavor(opts.flavor);
     if (f.error) die(f.error);
     if (opts.json) process.stdout.write(JSON.stringify(f, null, 2) + '\n');
-    else process.stdout.write(f.text);
+    else process.stdout.write(f.text + (f.flavor.avoid?.length ? `Avoid for: ${f.flavor.avoid.join(', ')}\n` : ''));
   } else if (opts.json) {
     const loaded = loadRoles();
     if (loaded.error) die(`roles are invalid — ${loaded.error}`);

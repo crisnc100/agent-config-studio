@@ -23,3 +23,12 @@
 - f3: tests/model-guide.mjs R6 fixture gains `resolveFlavor` assertions for sonnet (likes-only) and haiku (quirks-only), placed before the next `writeRolesFile`. Proof: dropping the likes line in `flavorText` fails only the likes-only assertion among the new ones (234/4); dropping the quirks line fails the quirks-only one (235/3); `git checkout lib/roles.js` after each.
 - f4/s1: lib/roles.js guideText comment and the tests/model-guide.mjs avoid comment now say only `--flavor <family> --json` (`flavor.avoid`) and the family's ACS card show the avoid list.
 - Sibling, not in OWNS: docs/guide.md:645 describes `--flavor` text without claiming the avoid list: correct as is. `/advisor` already reads `--flavor` per answering family.
+
+## Fix 2: plain `model-id --flavor` shows the avoid list
+
+- The line is added in the plain branch of `bin/model-id.mjs` only (`f.text` plus `Avoid for: <roles>` when `f.flavor.avoid` is non-empty), no helper in `lib/roles.js`: one expression, one caller. `flavorText` and `resolveFlavor` unchanged, so `--json` (its `text` included) is byte-identical. `guideText` does not call `flavorText` (its only caller is `resolveFlavor`, lib/roles.js:872).
+- `tools/ask-model.mjs:1259` reads `resolveFlavor(...).flavor.effort` only: unaffected. public/app.js shows avoid on the family card from the JSON: unaffected.
+- `lib/commands.md` has no `--flavor` description: unchanged. Pack skills say "read model-id --flavor": still true. `FULL_USAGE` lists flags only: unchanged; the header usage comment at bin/model-id.mjs:17 now says the text ends with the roles to avoid.
+- Added a fourth assertion beyond the brief's three: a family whose only flavor field is avoid prints just `Avoid for: judge` (a DONE MEANS outcome with no other check).
+- Proof: plain branch reverted to `f.text` → "notes then avoid" and "only avoid" FAIL (208/2). Line printed unconditionally → "no avoid list" FAILs (plus two existing --flavor checks; 207/3). Avoid line put into `flavorText` → "notes then avoid", "only avoid" and "--json text has no Avoid for" FAIL (207/3). Each break restored from a copy; `git diff` showed only the intended edits after.
+- Installed resolver: `~/.local/bin/model-id` → `~/.agent-config-studio/bin/model-id`, a shell wrapper that runs a copy at `~/.agent-config-studio/resolver/bin/model-id.mjs` (still `process.stdout.write(f.text)`). It needs `model-id --install` from this checkout once merged; not reinstalled.
