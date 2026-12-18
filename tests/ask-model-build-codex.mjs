@@ -766,6 +766,10 @@ test('only linked Codex builds and resumes receive the exact commit paths', t =>
     const { argv } = f.call();
     const granted = argv.flatMap((arg, i) => arg === '--add-dir' ? [argv[i + 1]] : []);
     assert.deepEqual(granted, roots);
+    const prompt = argv.at(-1);
+    assert.ok(prompt.startsWith(PREAMBLE) && prompt.endsWith(BRIEF));
+    assert.match(prompt, /git add <paths>.*then git commit -m "<msg>" with no pathspec/);
+    assert.match(prompt, /stash, merge, rebase and cherry-pick are unavailable/);
     for (const denied of [common, path.join(common, 'config'), path.join(common, 'hooks'), admin, ...redirects]) {
       assert.ok(!granted.includes(denied), denied);
     }
@@ -791,6 +795,17 @@ test('plain Git commits a packed linked branch with config redirects read-only',
   // paths as the launcher. On every platform also compare the ungranted admin files.
   const profile = ['(version 1)', '(allow default)', `(deny file-write* (subpath ${JSON.stringify(common)}))`,
     ...roots.map(file => `(allow file-write* (${files.includes(file) ? 'literal' : 'subpath'} ${JSON.stringify(file)}))`)].join('\n');
+  if (process.platform === 'darwin') {
+    const probe = spawnSync('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)', '/usr/bin/true'], { encoding: 'utf8' });
+    assert.equal(probe.status, 0, `sandbox-exec runs here (run this file from a shell outside any sandbox): ${probe.error || probe.stderr}`);
+    // Probe before chmod so only the sandbox can be responsible for denying the write.
+    const commondir = path.join(admin, 'commondir');
+    fs.accessSync(commondir, fs.constants.W_OK);
+    const denied = spawnSync('/usr/bin/sandbox-exec', ['-p', profile, '/bin/sh', '-c', 'printf x >> "$1"', 'probe', commondir],
+      { cwd, env: { ...f.env, LC_ALL: 'C' }, encoding: 'utf8' });
+    assert.notEqual(denied.status, 0);
+    assert.match(denied.stderr, /commondir: Operation not permitted/);
+  }
   function git(...args) {
     if (process.platform !== 'darwin') return f.gitIn('-C', cwd, ...args);
     const r = spawnSync('/usr/bin/sandbox-exec', ['-p', profile, '/usr/bin/git',
@@ -827,6 +842,10 @@ test('plain Git commits a packed linked branch with config redirects read-only',
     git('commit', '-qm', 'Linked change');
     assert.deepEqual(protectedFiles(), before);
     assert.equal(f.gitIn('show', 'linked:source.txt'), 'linked change');
+    fs.writeFileSync(path.join(cwd, 'source.txt'), 'tracked change');
+    git('commit', '-am', 'Commit tracked changes');
+    assert.equal(f.gitIn('show', 'linked:source.txt'), 'tracked change');
+    assert.deepEqual(protectedFiles(), before);
     assert.equal(f.gitIn('show', 'HEAD:source.txt'), 'original');
   } finally {
     for (const [file, mode] of modes) fs.chmodSync(file, mode);
@@ -881,4 +900,31 @@ test('unsafe admin targets are omitted individually and missing locks and logs c
   fs.unlinkSync(logs);
   fs.writeFileSync(logs, '');
   check([lock, msg, logs]);
+});
+
+test('index, HEAD and HEAD.lock grants reject directories, symlinks and dangling links individually', t => {
+  const { f, cwd, common, admin, roots } = linkedCheckout(t);
+  // Git itself rejects a malformed HEAD before the path checks run. Pin only
+  // the discovery result so each unsafe target still reaches the grant filter.
+  fs.writeFileSync(path.join(f.stubs, 'git'), '#!/bin/sh\nprintf "%s\\n" "$ADMIN" "$COMMON"\n', { mode: 0o700 });
+  const script = `
+    const { argvFor } = await import(process.env.ASK);
+    const argv = argvFor('codex', { cwd: process.cwd(), mode: 'build', resultFile: 'out', prompt: 'brief', id: 'fixture' });
+    console.log(JSON.stringify(argv.flatMap((arg, i) => arg === '--add-dir' ? [argv[i + 1]] : [])));
+  `;
+  for (const name of ['index', 'HEAD', 'HEAD.lock']) {
+    const target = path.join(admin, name);
+    if (fs.existsSync(target)) fs.renameSync(target, target + '.saved');
+    for (const kind of ['directory', 'link', 'dangling']) {
+      if (kind === 'directory') fs.mkdirSync(target);
+      else fs.symlinkSync(path.join(common, kind === 'link' ? 'config' : 'missing'), target);
+      const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+        cwd, env: { ...f.env, ASK, ADMIN: admin, COMMON: common }, encoding: 'utf8',
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout), roots.filter(file => file !== target), name + ' ' + kind);
+      fs.rmSync(target, { recursive: true });
+    }
+    if (fs.existsSync(target + '.saved')) fs.renameSync(target + '.saved', target);
+  }
 });
