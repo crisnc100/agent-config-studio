@@ -381,6 +381,23 @@ never reads it, so new data cannot break it.
   `runContained` `maxTextBytes`, killed the moment it is passed), 120 s, proposals kept 10
   minutes under a random id; Accept writes exactly the stored bytes.
 
+## Loop report
+
+Run `node tools/loop-report.mjs --since 14d` for a read-only summary by branch.
+Add `--json` for structured output. Build totals include a breakdown by goal when supplied.
+Review time includes fix checks. The latest real merge outcome uses the branch or
+a unique match between the merge tip and a build, review or close. Unmatched tips
+appear under `(unknown)`. Field reports count only explicit re-asks. Use `/flag review`
+for 30-day totals by cause. Older reports have unknown cause and re-ask status.
+
+The Claude transcript phrase scan undercounts corrections and can match unrelated
+messages. Inspect the file and line before drawing conclusions. Instruction changes
+older than 14 days without a **Result** appear regardless of the log window.
+Use `--log-dir` for the review log folder or override individual sources with
+`--build-log`, `--review-log`, `--merge-log`, `--field-reports`, `--projects` and `--changelog`.
+Defaults follow the build log location, ACS field reports and instruction changelog,
+and `~/.claude/projects`.
+
 ## ask-model (`tools/ask-model.mjs`)
 
 - It lives in `tools/`, not `bin/`: it spawns claude, codex and grok, and
@@ -426,6 +443,9 @@ never reads it, so new data cannot break it.
   `review.mjs` stops in every mode but `--gate`, the pre-push hook's check, and
   `--supports`, which answers before the guard and runs nothing. It
   is a nudge for a builder that forgot its brief: the builder can unset it.
+- `--build` records builder wall time as `durationMs`. For `--record-build`, supply
+  `--duration-ms <n>` when measured. Missing times count as untimed. Both modes
+  accept `--goal <text>` and `--stage phase|fix|polish|resume` for the log.
 - Every `--build` whose child started also appends one line to `build-log.jsonl`,
   in the folder the review log resolves to (family, model, effort, route, cwd,
   branch, brief hash, exit code, `completed`, `build.git`), so real builds can

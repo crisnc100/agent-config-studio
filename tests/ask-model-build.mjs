@@ -783,8 +783,10 @@ test('an agy build appends one build-log line with route agy on success and fail
   assert.equal(lines.length, 1);
   assert.equal(typeof lines[0].ts, 'string');
   assert.ok(!Number.isNaN(Date.parse(lines[0].ts)), lines[0].ts);
+  assert.ok(Number.isSafeInteger(lines[0].durationMs) && lines[0].durationMs > 0);
   assert.deepEqual({ ...lines[0], ts: null }, {
     ts: null,
+    durationMs: lines[0].durationMs,
     family: 'neon',
     model: neon,
     effort: 'high',
