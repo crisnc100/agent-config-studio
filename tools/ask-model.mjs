@@ -1020,7 +1020,11 @@ function linkedGitArgs(cwd) {
   // Only the worktree registered for this checkout can justify expanding the sandbox.
   const back = fs.readFileSync(path.join(admin, 'gitdir'), 'utf8').replace(/\r?\n$/, '');
   if (path.resolve(admin, back) !== path.join(cwd, '.git')) return [];
-  return ['--add-dir', root];
+  // Ref updates can write loose refs even when packed-refs is read-only. Granting
+  // the parent would also let a builder change the operator's config and hooks.
+  const dirs = ['objects', 'refs', 'logs'].map(name => path.join(root, name))
+    .filter(dir => fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory());
+  return [...dirs, admin].flatMap(dir => ['--add-dir', dir]);
 }
 
 function agyBuildRootProblem(cwd, home = os.homedir()) {
