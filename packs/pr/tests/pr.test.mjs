@@ -968,7 +968,7 @@ test('C3 --check requires changed existing tests by base path, including deletio
   b.commit({ 'tests/modify.test.js': 'updated\n', 'tests/new.test.js': 'new\n' })
   const paths = ['tests/delete.test.js', 'tests/modify.test.js', 'tests/old name.test.js']
   assert.deepEqual(b.facts().changedExistingTests, paths)
-  const check = (lines) => checked(b, lines.join('\n')).problems
+  const check = (lines) => checked(b, [...lines, '## Deferred findings', 'No review record.'].join('\n')).problems
   assert.equal(check([]).filter((p) => p.includes('existing test')).length, 3)
   assert.equal(check(['<!-- tests/delete.test.js -->', 'tests/new name.test.js', 'tests/modify.test.js.bak']).filter((p) => p.includes('existing test')).length, 3)
   assert.deepEqual(check(paths.map((p) => '- `' + p + '`')), [])
