@@ -204,7 +204,7 @@ test('a role without a policy keeps the original guide bytes', () => {
     '**Roles.** The first family is the answer; the rest are fallbacks, in order. A second opinion is used only when asked for.', '',
     'Roles skip paused accounts (ACS → Usage → Pause); `model-id --role <name>` gives the current answer.', '',
     '- **builder**: sol at high effort; fallbacks: opus at medium effort; second opinion: neon at low effort — Implements from a brief.', '',
-    '`model-id --role <name>` / `model-id --flavor <family>` print these; `model-id <family>` prints the current id.', '',
+    'Run `model-id --flavor <family>` before briefing or choosing a family; `model-id --role <name>` prints a role, `model-id <family>` its current id.', '',
   ].join('\n'));
 });
 
