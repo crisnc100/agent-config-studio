@@ -5,7 +5,7 @@ description: "Bring in a stronger or cross-vendor brain for scope and direction 
 
 # advisor — a stronger brain on scope, on demand (Codex seat edition)
 
-Codex is the seat: it orchestrates, and it often implements. That makes it the wrong brain to grade its own
+The Codex seat runs the session. On Astra it handles inline work and hands builder work to a sub-orchestrator. That makes it the wrong brain to grade its own
 direction. At a **scope-shaping moment** — what to build, how far to go, which architecture, what to cut — this
 skill brings in an outside consultant from the `advisor` role, reads back an objective verdict, and asks only the
 questions that cannot be answered by looking. The seat stays in charge; the advisor advises.
