@@ -796,8 +796,11 @@ test('plain Git commits a packed linked branch with config redirects read-only',
   const profile = ['(version 1)', '(allow default)', `(deny file-write* (subpath ${JSON.stringify(common)}))`,
     ...roots.map(file => `(allow file-write* (${files.includes(file) ? 'literal' : 'subpath'} ${JSON.stringify(file)}))`)].join('\n');
   if (process.platform === 'darwin') {
-    const probe = spawnSync('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)', '/usr/bin/true'], { encoding: 'utf8' });
-    assert.equal(probe.status, 0, `sandbox-exec runs here (run this file from a shell outside any sandbox): ${probe.error || probe.stderr}`);
+    // Reapplying an identical outer profile can succeed even when a different one cannot start.
+    for (const policy of ['(version 1)(allow default)', profile]) {
+      const probe = spawnSync('/usr/bin/sandbox-exec', ['-p', policy, '/usr/bin/true'], { encoding: 'utf8' });
+      assert.equal(probe.status, 0, `sandbox-exec runs here (run this file from a shell outside any sandbox): ${probe.error || probe.stderr}`);
+    }
     // Probe before chmod so only the sandbox can be responsible for denying the write.
     const commondir = path.join(admin, 'commondir');
     fs.accessSync(commondir, fs.constants.W_OK);
