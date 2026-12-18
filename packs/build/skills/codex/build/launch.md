@@ -1,4 +1,6 @@
-**Build log on every route.** Every started `ask-model --build` appends its own line to `build-log.jsonl`. The other routes (app delegate, native subagent, the Claude CLI) record the phase with the command below, run after the phase ends with `OUTCOME` set to `completed`, `failed`, or `interrupted`. It runs no model and appends `route: "native-subagent"` to `build-log.jsonl` beside the review log; the route label reads `native-subagent` for the other routes too.
+**One build log entry per run.** Before each launch, set `BUILD_GOAL` to the same non-sensitive task label across phases, fixes and resumes (e.g. the folder slug `eval-fields`). Set `BUILD_STAGE` to `phase` for a fresh worker, `fix` for a fix round, `polish` for polish or `resume` for a saved session (callback or unfinished phase).
+
+Every started `ask-model --build` logs itself. Never add `--record-build` for it. For app delegates and native subagents, run the block below once with `OUTCOME` set to `completed`, `failed` or `interrupted`. Set `DURATION_MS` only from that run’s tool-reported milliseconds, otherwise unset it. This block and the Claude CLI handler log as `native-subagent` in `build-log.jsonl`.
 
 - A builder that shares the orchestrator's worktree: capture `HEAD_BEFORE=$(git rev-parse HEAD)` before launching the phase and leave `BUILD_CWD` unset; the block fills it with the current worktree.
 - A builder in its own worktree (an app delegate, or any route that does not share the orchestrator's checkout): set `BUILD_CWD` to that worktree's canonical path (`BUILD_CWD=$(cd <its worktree> && pwd -P)`) and `HEAD_BEFORE` to the commit it starts from, read with `HEAD_BEFORE=$(git -C "$BUILD_CWD" rev-parse HEAD)` once the worktree exists and before the builder commits.
@@ -6,10 +8,14 @@
 ```bash
 BUILD_CWD=${BUILD_CWD:-$(git rev-parse --show-toplevel)} || exit 2
 BUILD_CWD=$(cd "$BUILD_CWD" && pwd -P) || exit 2
-ask-model --record-build --family "$BUILDER" --cwd "$BUILD_CWD" --head-before "$HEAD_BEFORE" --prompt-file "$BRIEF_FILE" --effort "$EFFORT" --outcome "$OUTCOME"
+BUILD_FLAGS=()
+[ -z "${BUILD_GOAL:-}" ] || BUILD_FLAGS+=(--goal "$BUILD_GOAL")
+[ -z "${BUILD_STAGE:-}" ] || BUILD_FLAGS+=(--stage "$BUILD_STAGE")
+[ -z "${DURATION_MS:-}" ] || BUILD_FLAGS+=(--duration-ms "$DURATION_MS")
+ask-model --record-build --family "$BUILDER" --cwd "$BUILD_CWD" --head-before "$HEAD_BEFORE" --prompt-file "$BRIEF_FILE" --effort "$EFFORT" ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"} --outcome "$OUTCOME"
 ```
 
-**Claude CLI builder.** Capture HEAD_BEFORE as above. Run both blocks in the same shell and record the outcome once, even on failure. For a `claude-…` model (route 4), the orchestrator writes the exact validation, staging and commit commands in the brief. Add a `Bash(...)` rule for each command in `CLAUDE_BASH_RULES` before launching the worker. Specify the staging paths and use a fixed commit message. For example, a fixture phase that edits `outcome.txt` could use these rules.
+**Claude CLI builder.** Capture HEAD_BEFORE as above. Run all blocks in the same shell and record the outcome once, even on failure. For a `claude-…` model (route 4), the orchestrator writes the exact validation, staging and commit commands in the brief. Add a `Bash(...)` rule for each command in `CLAUDE_BASH_RULES` before launching the worker. Specify the staging paths and use a fixed commit message. For example, a fixture phase that edits `outcome.txt` could use these rules.
 
 ```bash
 CLAUDE_BASH_RULES=(
@@ -31,11 +37,16 @@ EFFORT_FLAG=()
 SESSION_FLAG=()
 [ -z "${CLAUDE_SESSION_ID:-}" ] || SESSION_FLAG=(--resume "$CLAUDE_SESSION_ID")
 # Bash 3 treats empty arrays as unset under nounset.
+elapsed_ms() { perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e 'print int(clock_gettime(CLOCK_MONOTONIC) * 1000)'; }
+START_MS=$(elapsed_ms) || START_MS=
 rc=0
 (
 export ACS_BUILDER=1
 claude -p "$(cat "$BRIEF_FILE")" --model "$BUILDER_ID" ${EFFORT_FLAG[@]+"${EFFORT_FLAG[@]}"} ${SESSION_FLAG[@]+"${SESSION_FLAG[@]}"} --allowedTools "${CLAUDE_BASH_RULES[@]}" --permission-mode acceptEdits --strict-mcp-config --mcp-config '{"mcpServers":{}}' --output-format json </dev/null
 ) || rc=$?
+END_MS=$(elapsed_ms) || END_MS=
+DURATION_MS=
+if [ -n "$START_MS" ] && [ -n "$END_MS" ]; then DURATION_MS=$((END_MS - START_MS)); fi
 ```
 
 Record the Claude CLI result outside the guarded subshell so the orchestrator can write the build log.
@@ -48,7 +59,11 @@ case "$rc" in
   130|143) OUTCOME=interrupted ;;
   *) OUTCOME=failed ;;
 esac
-ask-model --record-build --family "$BUILDER" --cwd "$BUILD_CWD" --head-before "$HEAD_BEFORE" --prompt-file "$BRIEF_FILE" --effort "$EFFORT" --outcome "$OUTCOME" || exit 2
+BUILD_FLAGS=()
+[ -z "${BUILD_GOAL:-}" ] || BUILD_FLAGS+=(--goal "$BUILD_GOAL")
+[ -z "${BUILD_STAGE:-}" ] || BUILD_FLAGS+=(--stage "$BUILD_STAGE")
+[ -z "${DURATION_MS:-}" ] || BUILD_FLAGS+=(--duration-ms "$DURATION_MS")
+ask-model --record-build --family "$BUILDER" --cwd "$BUILD_CWD" --head-before "$HEAD_BEFORE" --prompt-file "$BRIEF_FILE" --effort "$EFFORT" ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"} --outcome "$OUTCOME" || exit 2
 exit "$rc"
 ```
 
@@ -69,7 +84,10 @@ WORKTREE=$(git rev-parse --show-toplevel) || exit 2
 WORKTREE=$(cd "$WORKTREE" && pwd -P) || exit 2
 ALLOW_FLAGS=()
 for granted in ${ALLOWED_COMMANDS[@]+"${ALLOWED_COMMANDS[@]}"}; do ALLOW_FLAGS+=(--allow-command "$granted"); done
-ask-model --family "$BUILDER" --build --cwd "$WORKTREE" --effort "$EFFORT" --prompt-file "$BRIEF_FILE" ${ALLOW_FLAGS[@]+"${ALLOW_FLAGS[@]}"} --json
+BUILD_FLAGS=()
+[ -z "${BUILD_GOAL:-}" ] || BUILD_FLAGS+=(--goal "$BUILD_GOAL")
+[ -z "${BUILD_STAGE:-}" ] || BUILD_FLAGS+=(--stage "$BUILD_STAGE")
+ask-model --family "$BUILDER" --build --cwd "$WORKTREE" --effort "$EFFORT" --prompt-file "$BRIEF_FILE" ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"} ${ALLOW_FLAGS[@]+"${ALLOW_FLAGS[@]}"} --json
 ```
 
 A successful call exits 0 with `build.execution: "native"`, `build.completed: true` and `served.verified: false`. It uses normal agy permissions. Inspect the actual worktree and commits after a call. A failed call can leave edits. Record the dispatched family as the builder and report the served model as unverified.
