@@ -338,3 +338,4 @@ tests/agent-git-tamper.mjs                            ci:offline
 tests/agent-review-fixes.mjs                          ci:offline
 tests/agent-watch.mjs                                 ci:offline
 tests/agent-tail.mjs                                  ci:offline
+packs/pr/tests/pr.plan.test.mjs                       ci:packs

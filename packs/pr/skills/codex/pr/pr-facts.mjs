@@ -151,7 +151,7 @@ function findBase(cwd, flag, pr, branch) {
 // The text under a heading (any level) up to the next heading of the same or a higher level.
 export function sectionOf(markdown, name) {
   const lines = markdown.split('\n')
-  const at = lines.findIndex((l) => new RegExp(`^#{1,6}\\s+${name}\\s*$`, 'i').test(l))
+  const at = lines.findIndex((l) => new RegExp(`^#{1,6}\\s+${name}(?=\\s|$)`, 'i').test(l))
   if (at < 0) return null
   const level = lines[at].match(/^#+/)[0].length
   const end = lines.findIndex((l, i) => i > at && /^#{1,6}\s/.test(l) && l.match(/^#+/)[0].length <= level)
@@ -169,7 +169,8 @@ function findPlan(cwd, flag, changed, branch) {
     return null
   }
   const text = readFileSync(join(cwd, path), 'utf8')
-  return { path, outcome: sectionOf(text, 'Outcome'), outOfScope: sectionOf(text, 'Out of scope') }
+  return { path, outcome: sectionOf(text, 'Outcome'), outOfScope: sectionOf(text, 'Out of scope') ?? sectionOf(text, 'Not in scope'),
+    ...(sectionOf(text, 'Decisions') !== null && { decisions: sectionOf(text, 'Decisions') }) }
 }
 
 const LOG_LIMIT = 6000

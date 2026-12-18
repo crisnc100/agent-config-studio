@@ -41,14 +41,15 @@ Pull it from the session you've been in — don't make the user re-explain. Writ
 4. **Changed This Session** — what's already done, saved, or staged, as distinct from still in flight.
 5. **Failed Attempts** — what was tried, what happened, and why it failed. The most valuable section in the file, because it's what stops the next agent walking back down a dead end. "Tried X, didn't work, not sure why" is worth more than leaving it out.
 6. **Next objective** — the one action to take next, already approved by the user, and how to tell it is done. Pick it for them: list five and the next agent picks the easiest. Never put an offered or proposed item here; a session that resumes on its own will start whatever this says.
-7. **Waiting on the user** — what needs their decision or go-ahead, each with the question to ask.
-8. **Later (do not start)** — parked work, so it is not lost and not begun.
+7. **Waiting on the user** — only open asks the user must answer or do; a dashboard reads this section and shows each item as a card. Each item is one of: a **Question** (with **Options**, **Recommended** and **Why** — you did the work, so you recommend), or an **Action** only the user can take (e.g. create an account). Standing rules and instructions go in Key Context, status in Current State, resolved items nowhere. When nothing is open, write `None.`
+8. **Owner decisions (must keep)** — quote each owner decision or cite its plan ID. Keep this required section separate from Key Context.
+9. **Later (do not start)** — parked work, so it is not lost and not begun.
 
-Add **What worked** for approaches worth repeating, and **Key Context** for non-obvious constraints or decisions — only if they exist.
+Add **What worked** for approaches worth repeating, and **Key Context** for non-obvious constraints — only if they exist.
 
 ## Step 3 — Write it
 
-If a handoff for this branch (or this thread, matched by its Goal as in Step 1) already exists, replace it. It's a stale snapshot of the same work — but read its Failed Attempts, Waiting on the user and Later (do not start) first, and carry forward every item not known to be resolved. One file holds one Next objective: never append a second. A bare `docs/handoff.md` left over from the old shared-file scheme isn't yours: don't read it or extend it, just mention it so it can be deleted.
+If a handoff for this branch (or this thread, matched by its Goal as in Step 1) already exists, replace it. It's a stale snapshot of the same work — but retain every owner decision unless the owner changed it. Read its Failed Attempts, Waiting on the user and Later (do not start) first, and carry forward every item not known to be resolved. In Waiting on the user, drop an item the user answered or that no longer applies, and rewrite an old free-text item in the Question or Action form. One file holds one Next objective: never append a second. A bare `docs/handoff.md` left over from the old shared-file scheme isn't yours: don't read it or extend it, just mention it so it can be deleted.
 
 ````markdown
 # Handoff — <short description of the work>
@@ -89,7 +90,16 @@ If a handoff for this branch (or this thread, matched by its Goal as in Step 1) 
 
 ## Waiting on the user
 
-- <decision or go-ahead needed, with the question>
+- **Question:** <one line, answerable from a phone>
+  **Options:** <option> / <option> / <option>
+  **Recommended:** <option> — **Why:** <one line>
+- **Action:** <what only the user can do, and where>
+
+(or `None.`)
+
+## Owner decisions (must keep)
+
+- <quote or plan ID for each decision, or None.>
 
 ## Later (do not start)
 
