@@ -73,6 +73,7 @@ const devNull = fs.statSync('/dev/null');
 const stdin = fs.fstatSync(0);
 fs.writeFileSync(${JSON.stringify(marks.call)}, JSON.stringify({ argv, cwd: process.cwd(), builder: process.env.ACS_BUILDER ?? null,
   stdinIsDevNull: stdin.rdev === devNull.rdev && stdin.isCharacterDevice() }));
+if (argv.includes('read-only')) { console.log('fixture answer'); process.exit(0); }
 const out = argv[argv.indexOf('-o') + 1];
 const ev = (e) => console.log(JSON.stringify(e));
 if (!kind.startsWith('sub-')) fs.writeFileSync('source.txt', 'codex fixture edit');
@@ -731,4 +732,30 @@ if (process.argv[1] && process.argv[1].endsWith('ask-model.mjs')) {
   const doc = JSON.parse(stdout);
   assert.equal(doc.answer, null);
   assert.equal(doc.build.completed, false);
+});
+
+test('only linked Codex builds and resumes receive the shared Git directory', t => {
+  const f = fixture(t);
+  f.gitIn('add', 'source.txt');
+  f.gitIn('commit', '-qm', 'Base');
+  const cwd = path.join(f.dir, 'linked checkout');
+  f.gitIn('worktree', 'add', '-q', '-b', 'linked', cwd);
+  const common = path.join(f.work, '.git');
+  for (const flags of [[], ['--resume', THREAD]]) {
+    const run = f.ask(flags, { cwd });
+    assert.equal(run.status, 0, run.stderr);
+    const { argv } = f.call();
+    assert.deepEqual(argv.slice(0, 6), ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '--add-dir', common]);
+    assert.equal(argv.filter(a => a === '--add-dir').length, 1);
+    if (flags.length) assert.deepEqual(argv.slice(6, 8), ['resume', THREAD]);
+  }
+  const plain = f.ask([]);
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.ok(!f.call().argv.includes('--add-dir'));
+  for (const flags of [[], ['--investigate'], ['--min-tools']]) {
+    const read = f.ask(flags, { cwd, build: false });
+    assert.equal(read.status, 0, read.stderr);
+    assert.ok(f.call().argv.includes('read-only'));
+    assert.ok(!f.call().argv.includes('--add-dir'));
+  }
 });
