@@ -1,0 +1,6 @@
+{
+  "f1": {"status": "fixed", "response": "real"},
+  "f2": {"status": "fixed", "response": "real"},
+  "f3": {"status": "fixed", "response": "real"},
+  "x1": {"status": "deferred", "reason": "The Grade shell block renders one shared prompt template by sed and launches the grader in the same block; the flavor read is an instruction to the orchestrator, who writes the prompt. Putting a model-id --flavor call inside the executable block changes the skill's command code, which review.skills tests parse, and goes beyond this wording-only PR.", "fix": "Have pick_grader print `model-id --flavor \"$family\"` to stderr after each pick (initial and replacement) and fold it into the rendered prompt, with a stubbed test of both paths."}
+}

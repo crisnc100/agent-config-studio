@@ -1,0 +1,271 @@
+{
+  "schemaVersion": 1,
+  "reviewId": "2026-12-18-02-30-12-ec8241",
+  "reviewer": "codex-gpt-6.3-astra-high",
+  "family": "astra",
+  "base": "origin/main",
+  "branch": "co/trim-model-guide-fix-packs",
+  "head": "087678496243c761c3562bf2f39af0608b9dc95a",
+  "reportPath": "reviews/2026-12-18-02-30-12-ec8241/code-review.md",
+  "diffTruncated": false,
+  "verify": null,
+  "secondOpinion": null,
+  "findings": [
+    {
+      "issue": "The Cursor fallback cannot launch every eligible builder. `tools/ask-model.mjs:2435` explicitly refuses Claude builders. When Cursor lacks the selected Claude model and no app delegate is available, the new instruction sends the orchestrator to a command guaranteed to fail.",
+      "file": "packs/cursor/session/cursor-note.md",
+      "line": "5",
+      "quote": "- Cursor's slugs are not the ids `model-id` prints. A builder launches by `/build`'s dispatch order: an app delegate shown in the thread first, then a native subagent of the harness's vendor (Cursor's Task tool with its slug), else `ask-model --build`. A builder whose id Cursor does not offer runs through `ask-model --build`. Under its `workspace-write` sandbox a codex builder may be unable to commit in a linked worktree: the orchestrator inspects the worktree and its commits after every call and commits that builder's work when it could not.",
+      "suggestion": "Qualify the fallback as available for Codex and agy builders. For an unsupported Claude builder, direct the orchestrator to the applicable supported dispatch route or report the configuration blocker.",
+      "likelihood": 3,
+      "impact": 5,
+      "protected": false,
+      "trigger": "Run /build in Cursor with an eligible Claude builder whose exact model is unavailable through Cursor's Task tool and no compatible app delegate.",
+      "preExisting": false,
+      "risk": 15,
+      "severity": "medium",
+      "filed": false,
+      "status": "verified-quote",
+      "id": "f1"
+    },
+    {
+      "issue": "C6 is incomplete for /build's own Bounce and Grade launches. Both copies direct the reader to fetch briefing notes only for the builder. Bounce resolves the advisor before writing its prompt, and pick_grader resolves each judge before launching it, including a replacement judge. Neither path retrieves that family's briefing notes. Removing the generated briefing section makes those notes unavailable on these paths.",
+      "file": "packs/build/skills/claude/build/SKILL.md",
+      "line": "221",
+      "quote": "ask-model --role advisor --prompt-file builds/<slug>/bounce-prompt.md     # Bounce",
+      "suggestion": "In both copies, require reading the resolved advisor's flavor before preparing Bounce and the selected judge's flavor after each grader pick, including a replacement. Preserve the existing prompt contracts and selection logic.",
+      "likelihood": 5,
+      "impact": 3,
+      "protected": false,
+      "trigger": "Run a multi-PR build requiring Bounce or a build requiring a dedicated Grade after updating the generated Model guide.",
+      "preExisting": false,
+      "risk": 15,
+      "severity": "medium",
+      "filed": false,
+      "instances": [
+        {
+          "file": "packs/build/skills/claude/build/SKILL.md",
+          "line": "221",
+          "quote": "ask-model --role advisor --prompt-file builds/<slug>/bounce-prompt.md     # Bounce"
+        },
+        {
+          "file": "packs/build/skills/claude/build/SKILL.md",
+          "line": "230",
+          "quote": "  family=$(jq -er '.family | strings | select(length > 0)' <<< \"$GRADER\") || return 2"
+        },
+        {
+          "file": "packs/build/skills/codex/build/SKILL.md",
+          "line": "289",
+          "quote": "ask-model --role advisor --prompt-file \"$PROMPT_FILE\"     # GATE=bounce"
+        },
+        {
+          "file": "packs/build/skills/codex/build/SKILL.md",
+          "line": "298",
+          "quote": "  family=$(jq -er '.family | strings | select(length > 0)' <<< \"$GRADER\") || return 2"
+        }
+      ],
+      "status": "verified-quote",
+      "id": "f2"
+    },
+    {
+      "issue": "The replacement assertions lose positive coverage of likes-only and quirks-only families. The old assertions verified that each surviving field produced usable briefing text. I simulated losing those fields after merging the fixture and confirmed that both CLI texts became empty while the guide stayed byte-identical. The new assertions therefore pass on that regression even though skills now rely on the CLI for these notes.",
+      "file": "tests/model-guide.mjs",
+      "line": "94",
+      "quote": "    ok('R6 flavor text stays out of the guide: no briefing section, no likes or quirks lines', !t.includes('Briefing each family') && !/^ {2}- (Good at|Watch for|Briefing \\w+):/m.test(t));",
+      "suggestion": "Keep the guide absence checks and assert the likes-only and quirks-only outputs through resolveFlavor or model-id --flavor using the same fixture. The other changed assertions retain their intended coverage. The footer check is stricter, the builder snapshot remains exact, the Terra exclusion remains, the avoid cases check omission and byte equality with ordered JSON coverage in tests/roles.mjs, and the workflow note and three beside cases retain or strengthen their checks.",
+      "likelihood": 3,
+      "impact": 5,
+      "protected": false,
+      "trigger": "A regression drops a family's sole remaining likes or quirks field when the other briefing fields are cleared. Run tests/model-guide.mjs with its existing Sonnet and Haiku fixture.",
+      "preExisting": false,
+      "risk": 15,
+      "severity": "medium",
+      "filed": false,
+      "status": "verified-quote",
+      "id": "f3"
+    },
+    {
+      "issue": "Two new comments incorrectly claim that plain `model-id --flavor` prints the avoid list. `bin/model-id.mjs` writes only `f.text` in plain mode, and `lib/roles.js:876–882` constructs that text exclusively from brief, likes and quirks. `tests/roles.mjs:247–249` explicitly verifies this distinction.",
+      "file": "lib/roles.js",
+      "line": "923",
+      "quote": " * and avoid list are not in it; `model-id --flavor <family>` prints them.",
+      "suggestion": "Correct both comments to identify `model-id --flavor <family> --json` as the command exposing the avoid list. Leave CLI behavior unchanged.",
+      "likelihood": 3,
+      "impact": 3,
+      "protected": false,
+      "trigger": "A maintainer follows either comment to inspect an avoid list using plain model-id --flavor. An avoid-only family returns empty text.",
+      "preExisting": false,
+      "risk": 9,
+      "severity": "low",
+      "filed": true,
+      "instances": [
+        {
+          "file": "lib/roles.js",
+          "line": "923",
+          "quote": " * and avoid list are not in it; `model-id --flavor <family>` prints them."
+        },
+        {
+          "file": "tests/model-guide.mjs",
+          "line": "114",
+          "quote": "    // Avoid lists stay on the family's card and in model-id --flavor, never in the guide."
+        }
+      ],
+      "status": "verified-quote",
+      "id": "f4"
+    },
+    {
+      "issue": "Hardening note, not a vulnerability. The new comment says `model-id --flavor <family>` prints each family's avoid list, and the new guide footer tells agents to run it \"before briefing or choosing a family\". The plain-text output is `flavorText` only (bin/model-id.mjs:406 writes `f.text`; lib/roles.js:876-882 builds it from brief, likes and quirks), so the avoid list appears only under `--json`. The guide was the one always-loaded place agents saw \"Avoid for\"; after this branch an agent following the footer never sees the operator's avoid setting. Nothing enforces it at pick time either (the only pick-path mention is the jev instruction string at bin/model-id.mjs:256). Harmed principal: the operator, whose avoid setting silently stops reaching agents; no attacker is involved. The plan puts changing `--flavor` output out of scope, so the defect here is the false claim in the comment and the test comment.",
+      "file": "lib/roles.js",
+      "line": "923",
+      "quote": " * and avoid list are not in it; `model-id --flavor <family>` prints them.",
+      "suggestion": "Make the comments true without changing behavior: say the avoid list is on the family's card and in `model-id --flavor <family> --json`, not in the plain `--flavor` text. Printing it in plain `--flavor` output is the real fix and is a separate, out-of-scope change.",
+      "likelihood": 2,
+      "impact": 3,
+      "protected": false,
+      "trigger": "An agent follows the guide footer and runs `model-id --flavor <family>` (plain text) before choosing a family for a job outside a role's listed order, for a family the operator marked to avoid for that role. Role lookups (`model-id --role`) return only families the operator listed, so the normal pick path does not depend on the avoid list.",
+      "preExisting": false,
+      "risk": 6,
+      "severity": "low",
+      "filed": true,
+      "instances": [
+        {
+          "file": "lib/roles.js",
+          "line": "923",
+          "quote": " * and avoid list are not in it; `model-id --flavor <family>` prints them."
+        },
+        {
+          "file": "tests/model-guide.mjs",
+          "line": "114",
+          "quote": "    // Avoid lists stay on the family's card and in model-id --flavor, never in the guide."
+        }
+      ],
+      "status": "verified-quote",
+      "source": "security",
+      "id": "s1"
+    }
+  ],
+  "disputed": [],
+  "unverified": [],
+  "security": {
+    "run": "required",
+    "required": "logic or other files: lib/roles.js, packs/build/pack.json",
+    "why": "security role, in role order; exempt from crossFamily",
+    "status": "ran",
+    "family": "mythos",
+    "model": "claude-mythos-5-2",
+    "effort": "high",
+    "vendor": "claude",
+    "durationMs": 152772,
+    "rescored": {
+      "asked": 0,
+      "scored": 0
+    },
+    "findings": 1,
+    "manifest": {
+      "v": 1,
+      "role": "security",
+      "base": "294e41da1ae0bfde2c84df5790f2607515c0e265",
+      "head": "087678496243c761c3562bf2f39af0608b9dc95a",
+      "read": [
+        [
+          "builds/pack-skill-conflicts/brief.md",
+          null,
+          "100644 f769dd0f15e2103363f427035c702210eb20403d"
+        ],
+        [
+          "builds/pack-skill-conflicts/log.md",
+          null,
+          "100644 289cd2db109285456ac0dad6275714fede342108"
+        ],
+        [
+          "builds/pack-skill-conflicts/plan.md",
+          null,
+          "100644 90785f1a1f3eb189a8fb2ac24f5718e2fa30fdca"
+        ],
+        [
+          "docs/guide.md",
+          "100644 f7c4f2073f067b8e37d4ea53ca7c93cc4f18d264",
+          "100644 272c6740b13b593caee23da7d110bd07673a9baf"
+        ],
+        [
+          "lib/roles.js",
+          "100644 a3776dac1e26fea546f878754a0d245d29193560",
+          "100644 e8893f4087529f9f751fa71e8cdb225ec5f791d6"
+        ],
+        [
+          "packs/advisor/skills/claude/advisor/SKILL.md",
+          "100644 834b22f714b8c3413cee4eb9f2e81a0f2e06b7e6",
+          "100644 2a5a98ac5b1437c0016a381f97850140f8b3fa2b"
+        ],
+        [
+          "packs/advisor/skills/codex/advisor/SKILL.md",
+          "100644 7096a8b8825c5f3e7d48236e2a1048b5036998a7",
+          "100644 96bcbed686b2ae0f18db06e3ff4a2c85d17bc78d"
+        ],
+        [
+          "packs/build/pack.json",
+          "100644 a548b41fe64c3011baf96ea92d2ef7c6f7be9395",
+          "100644 8c7cfe6f1c751a7c4dd76f3dc672329ad2f8bd4f"
+        ],
+        [
+          "packs/build/skills/claude/build/SKILL.md",
+          "100644 cda671d6ef382051214b66a7a7f38d7ea1c02617",
+          "100644 e5424862a39394d0f45e63d51fbaea17ba17bd1f"
+        ],
+        [
+          "packs/build/skills/codex/build/SKILL.md",
+          "100644 75e391be2acb1c7de5f07c1a531e196b5b457929",
+          "100644 d26c4fdf9b99b56d1ba696906434fbde5d172fa8"
+        ],
+        [
+          "packs/cursor/session/cursor-note.md",
+          "100644 13ad1f0591f4245d4304cf6bb0c8fd4e84f5c5f4",
+          "100644 7881ef95bb9149809884f7af773daea7b0e25f36"
+        ],
+        [
+          "packs/review-gate/skills/claude/code-review/SKILL.md",
+          "100644 9fa5047e4c286d9c822f8796765a1ab72bd184e2",
+          "100644 012eba254b582aef3d5a15a4e23a07574aed8796"
+        ],
+        [
+          "packs/review-gate/skills/claude/context-pass/SKILL.md",
+          "100644 c98c324b220ad401b02b4c7b1e38de24245f4ffa",
+          "100644 d245eb311c98d91d2cb285119c77557aa6bc6753"
+        ],
+        [
+          "packs/review-gate/skills/codex/context-pass/SKILL.md",
+          "100644 f84714a9ae5f811fbad9364301456f6d3f28c439",
+          "100644 3e2c100e3b138d686c1a41a441c2e8f1da679a6b"
+        ],
+        [
+          "packs/second-opinion/skills/claude/second-opinion/SKILL.md",
+          "100644 8eb16720bc3173d4c2ad03906f5a160fb3daffed",
+          "100644 8c333b1f905ece5813c356817a2584a8e91a4e77"
+        ],
+        [
+          "packs/second-opinion/skills/codex/second-opinion/SKILL.md",
+          "100644 8651473c818877e0800d0693f17061a17a9caf22",
+          "100644 2113c1a6df3167b9394fdcac2e7b802466050a1d"
+        ],
+        [
+          "tests/builder-settings.mjs",
+          "100644 42448217207b13865a11d3986dbdaabe5e49250e",
+          "100644 6110a36d91183f3f4d1ab53fc237dcc5cbfb1582"
+        ],
+        [
+          "tests/model-guide.mjs",
+          "100644 39620bd6a0c0689d52ae9ef8d281081e98133213",
+          "100644 06bcda6516d6de0fbda5610e86dd3af4b9d3768b"
+        ],
+        [
+          "tests/packs-workflow.mjs",
+          "100644 449604a432f814f06e2b56120408875de0cf2527",
+          "100644 8bb75dd97c5611ecf6b1fdef457d4e2bece2723c"
+        ]
+      ],
+      "unread": [],
+      "promptSha256": "a03eb24ce3a894518ffddcf50226a434f062af6432a5578e34cfbb26cf10509f",
+      "cap": 120000
+    }
+  }
+}
