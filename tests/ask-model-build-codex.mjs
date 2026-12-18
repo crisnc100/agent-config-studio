@@ -752,19 +752,25 @@ function linkedCheckout(t) {
   f.gitIn('worktree', 'add', '-q', '-b', 'linked', cwd);
   const common = path.join(f.work, '.git');
   const admin = f.gitIn('-C', cwd, 'rev-parse', '--absolute-git-dir');
-  const roots = ['objects', 'refs', 'logs'].map(name => path.join(common, name)).concat(admin);
-  return { f, cwd, common, roots };
+  const files = ['index', 'index.lock', 'HEAD', 'HEAD.lock', 'COMMIT_EDITMSG'].map(name => path.join(admin, name));
+  const roots = ['objects', 'refs', 'logs'].map(name => path.join(common, name)).concat(files, path.join(admin, 'logs'));
+  const redirects = ['commondir', 'gitdir', 'config.worktree'].map(name => path.join(admin, name));
+  return { f, cwd, common, admin, roots, files, redirects };
 }
 
-test('only linked Codex builds and resumes receive the four commit directories', t => {
-  const { f, cwd, common, roots } = linkedCheckout(t);
+test('only linked Codex builds and resumes receive the exact commit paths', t => {
+  const { f, cwd, common, admin, roots, redirects } = linkedCheckout(t);
   for (const flags of [[], ['--resume', THREAD]]) {
     const run = f.ask(flags, { cwd });
     assert.equal(run.status, 0, run.stderr);
     const { argv } = f.call();
     const granted = argv.flatMap((arg, i) => arg === '--add-dir' ? [argv[i + 1]] : []);
     assert.deepEqual(granted, roots);
-    for (const denied of [common, path.join(common, 'config'), path.join(common, 'hooks')]) {
+    const prompt = argv.at(-1);
+    assert.ok(prompt.startsWith(PREAMBLE) && prompt.endsWith(BRIEF));
+    assert.match(prompt, /git add <paths>.*then git commit -m "<msg>" with no pathspec/);
+    assert.match(prompt, /stash, merge, rebase and cherry-pick are unavailable/);
+    for (const denied of [common, path.join(common, 'config'), path.join(common, 'hooks'), admin, ...redirects]) {
       assert.ok(!granted.includes(denied), denied);
     }
     const prefix = ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', ...roots.flatMap(dir => ['--add-dir', dir])];
@@ -782,8 +788,42 @@ test('only linked Codex builds and resumes receive the four commit directories',
   }
 });
 
-test('plain Git commits a linked branch with only the four commit directories writable under the shared Git directory', t => {
-  const { f, cwd, common, roots } = linkedCheckout(t);
+test('plain Git commits a packed linked branch with config redirects read-only', t => {
+  const { f, cwd, common, admin, roots, files, redirects } = linkedCheckout(t);
+  fs.writeFileSync(path.join(admin, 'config.worktree'), '');
+  // chmod cannot allow individual lockfile creations. On macOS constrain Git to the same
+  // paths as the launcher. On every platform also compare the ungranted admin files.
+  const profile = ['(version 1)', '(allow default)', `(deny file-write* (subpath ${JSON.stringify(common)}))`,
+    ...roots.map(file => `(allow file-write* (${files.includes(file) ? 'literal' : 'subpath'} ${JSON.stringify(file)}))`)].join('\n');
+  if (process.platform === 'darwin') {
+    // Reapplying an identical outer profile can succeed even when a different one cannot start.
+    for (const policy of ['(version 1)(allow default)', profile]) {
+      const probe = spawnSync('/usr/bin/sandbox-exec', ['-p', policy, '/usr/bin/true'], { encoding: 'utf8' });
+      assert.equal(probe.status, 0, `sandbox-exec runs here (run this file from a shell outside any sandbox): ${probe.error || probe.stderr}`);
+    }
+    // Probe before chmod so only the sandbox can be responsible for denying the write.
+    const commondir = path.join(admin, 'commondir');
+    fs.accessSync(commondir, fs.constants.W_OK);
+    const denied = spawnSync('/usr/bin/sandbox-exec', ['-p', profile, '/bin/sh', '-c', 'printf x >> "$1"', 'probe', commondir],
+      { cwd, env: { ...f.env, LC_ALL: 'C' }, encoding: 'utf8' });
+    assert.notEqual(denied.status, 0);
+    assert.match(denied.stderr, /commondir: Operation not permitted/);
+  }
+  function git(...args) {
+    if (process.platform !== 'darwin') return f.gitIn('-C', cwd, ...args);
+    const r = spawnSync('/usr/bin/sandbox-exec', ['-p', profile, '/usr/bin/git',
+      '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { cwd, env: f.env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+  }
+  function protectedFiles(dir = admin) {
+    const entries = [];
+    for (const name of fs.readdirSync(dir).sort()) {
+      const file = path.join(dir, name);
+      if (roots.includes(file)) continue;
+      entries.push([file, fs.lstatSync(file).isDirectory() ? protectedFiles(file) : fs.readFileSync(file)]);
+    }
+    return entries;
+  }
   f.gitIn('pack-refs', '--all');
   const modes = new Map();
   function protect(file) {
@@ -791,18 +831,24 @@ test('plain Git commits a linked branch with only the four commit directories wr
     const stat = fs.lstatSync(file);
     if (stat.isSymbolicLink()) return;
     modes.set(file, stat.mode & 0o777);
-    fs.chmodSync(file, stat.mode & 0o555);
+    if (file !== admin) fs.chmodSync(file, stat.mode & 0o555);
     if (stat.isDirectory()) for (const name of fs.readdirSync(file)) protect(path.join(file, name));
   }
   try {
     protect(common);
-    for (const file of [common, path.join(common, 'config'), path.join(common, 'hooks'), path.join(common, 'packed-refs')]) {
+    for (const file of [common, path.join(common, 'config'), path.join(common, 'hooks'), path.join(common, 'packed-refs'), ...redirects]) {
       assert.throws(() => fs.accessSync(file, fs.constants.W_OK), { code: 'EACCES' }, file);
     }
     fs.writeFileSync(path.join(cwd, 'source.txt'), 'linked change');
-    f.gitIn('-C', cwd, 'add', 'source.txt');
-    f.gitIn('-C', cwd, 'commit', '-qm', 'Linked change');
+    const before = protectedFiles();
+    git('add', 'source.txt');
+    git('commit', '-qm', 'Linked change');
+    assert.deepEqual(protectedFiles(), before);
     assert.equal(f.gitIn('show', 'linked:source.txt'), 'linked change');
+    fs.writeFileSync(path.join(cwd, 'source.txt'), 'tracked change');
+    git('commit', '-am', 'Commit tracked changes');
+    assert.equal(f.gitIn('show', 'linked:source.txt'), 'tracked change');
+    assert.deepEqual(protectedFiles(), before);
     assert.equal(f.gitIn('show', 'HEAD:source.txt'), 'original');
   } finally {
     for (const [file, mode] of modes) fs.chmodSync(file, mode);
@@ -810,14 +856,78 @@ test('plain Git commits a linked branch with only the four commit directories wr
 });
 
 test('a redirected logs directory cannot grant write access to hooks', t => {
-  const { f, cwd, common } = linkedCheckout(t);
+  const { f, cwd, common, roots } = linkedCheckout(t);
   const logs = path.join(common, 'logs');
   fs.renameSync(logs, path.join(common, 'saved-logs'));
   fs.symlinkSync('hooks', logs);
   const run = f.ask([], { cwd });
   assert.equal(run.status, 0, run.stderr);
   const { argv } = f.call();
-  const grants = argv.flatMap((arg, i) => arg === '--add-dir' ? [fs.realpathSync.native(argv[i + 1])] : []);
-  assert.ok(!grants.includes(path.join(common, 'hooks')));
-  assert.ok(!grants.includes(common));
+  const grants = argv.flatMap((arg, i) => arg === '--add-dir' ? [argv[i + 1]] : []);
+  assert.deepEqual(grants, roots.filter(file => file !== logs));
+  const physical = grants.filter(file => fs.existsSync(file)).map(file => fs.realpathSync.native(file));
+  assert.ok(!physical.includes(path.join(common, 'hooks')));
+  assert.ok(!physical.includes(common));
+});
+
+test('a mismatched or missing admin backlink grants nothing', t => {
+  const { f, cwd, admin } = linkedCheckout(t);
+  const link = path.join(admin, 'gitdir');
+  for (const back of [path.join(f.work, '.git'), path.relative(admin, path.join(cwd, '.git')), null]) {
+    if (back === null) fs.unlinkSync(link);
+    else fs.writeFileSync(link, back + '\n');
+    const run = f.ask([], { cwd });
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(!f.call().argv.includes('--add-dir'));
+  }
+});
+
+test('unsafe admin targets are omitted individually and missing locks and logs can be created', t => {
+  const { f, cwd, common, admin, roots } = linkedCheckout(t);
+  const logs = path.join(admin, 'logs');
+  fs.rmSync(logs, { recursive: true, force: true });
+  const check = omitted => {
+    const run = f.ask([], { cwd });
+    assert.equal(run.status, 0, run.stderr);
+    const { argv } = f.call();
+    assert.deepEqual(argv.flatMap((arg, i) => arg === '--add-dir' ? [argv[i + 1]] : []),
+      roots.filter(file => !omitted.includes(file)));
+  };
+  check([]);
+  const lock = path.join(admin, 'index.lock');
+  const msg = path.join(admin, 'COMMIT_EDITMSG');
+  fs.mkdirSync(lock);
+  fs.symlinkSync(path.join(common, 'config'), msg);
+  fs.symlinkSync(path.join(common, 'hooks'), logs);
+  check([lock, msg, logs]);
+  fs.unlinkSync(logs);
+  fs.writeFileSync(logs, '');
+  check([lock, msg, logs]);
+});
+
+test('index, HEAD and HEAD.lock grants reject directories, symlinks and dangling links individually', t => {
+  const { f, cwd, common, admin, roots } = linkedCheckout(t);
+  // Git itself rejects a malformed HEAD before the path checks run. Pin only
+  // the discovery result so each unsafe target still reaches the grant filter.
+  fs.writeFileSync(path.join(f.stubs, 'git'), '#!/bin/sh\nprintf "%s\\n" "$ADMIN" "$COMMON"\n', { mode: 0o700 });
+  const script = `
+    const { argvFor } = await import(process.env.ASK);
+    const argv = argvFor('codex', { cwd: process.cwd(), mode: 'build', resultFile: 'out', prompt: 'brief', id: 'fixture' });
+    console.log(JSON.stringify(argv.flatMap((arg, i) => arg === '--add-dir' ? [argv[i + 1]] : [])));
+  `;
+  for (const name of ['index', 'HEAD', 'HEAD.lock']) {
+    const target = path.join(admin, name);
+    if (fs.existsSync(target)) fs.renameSync(target, target + '.saved');
+    for (const kind of ['directory', 'link', 'dangling']) {
+      if (kind === 'directory') fs.mkdirSync(target);
+      else fs.symlinkSync(path.join(common, kind === 'link' ? 'config' : 'missing'), target);
+      const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+        cwd, env: { ...f.env, ASK, ADMIN: admin, COMMON: common }, encoding: 'utf8',
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout), roots.filter(file => file !== target), name + ' ' + kind);
+      fs.rmSync(target, { recursive: true });
+    }
+    if (fs.existsSync(target + '.saved')) fs.renameSync(target + '.saved', target);
+  }
 });

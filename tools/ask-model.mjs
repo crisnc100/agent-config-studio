@@ -692,9 +692,15 @@ function argvFor(vendor, { id, effort, prompt, cwd, mode, mcpOff = [], schema = 
   if (vendor === 'codex' && mode === 'build') {
     if (!resultFile) throw new Error('a codex build needs a result file for the call');
     if (resume !== null && !THREAD_ID_RE.test(resume)) throw new Error('--resume takes a codex thread id');
+    const gitArgs = linkedGitArgs(cwd);
+    const commitGuide = gitArgs.length
+      ? 'In this linked worktree, use git add <paths>, then git commit -m "<msg>" with no pathspec. '
+        + 'Git stash, merge, rebase and cherry-pick are unavailable here.\n\n'
+      : '';
+    prompt = BUILD_PREAMBLE + commitGuide + prompt;
     // codex rebuilds a resumed session's permissions from this invocation's config, so the sandbox is pinned on resume
     // too; `resume` takes no --sandbox of its own, so it goes on `exec` before the subcommand.
-    return ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', ...linkedGitArgs(cwd), ...(resume === null ? [] : ['resume', resume]), '-m', id, ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), ...mcpOff, '--json', '-o', resultFile, prompt];
+    return ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', ...gitArgs, ...(resume === null ? [] : ['resume', resume]), '-m', id, ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), ...mcpOff, '--json', '-o', resultFile, prompt];
   }
   if (vendor === 'codex') {
     const min = mode === 'min-tools' ? [...CODEX_TOOL_FEATURES.flatMap((f) => ['--disable', f]), '-c', 'web_search="disabled"'] : [];
@@ -1011,22 +1017,34 @@ function agyAfterCall(logFile, home = os.homedir(), geminiDir = null) {
 function linkedGitArgs(cwd) {
   // A parent shell's GIT_DIR or GIT_COMMON_DIR must never grant write access to another checkout.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
-  const where = spawnSync('git', ['rev-parse', '--absolute-git-dir', '--git-common-dir'],
+  const git = which('git');
+  if (!git) return [];
+  const where = spawnSync(git, ['rev-parse', '--absolute-git-dir', '--git-common-dir'],
     { cwd, env, encoding: 'utf8', timeout: 15_000 });
   if (where.status !== 0) return [];
   const [gitDir, common, end] = where.stdout.split('\n');
   if (!gitDir || !common || end !== '') return [];
   const root = fs.realpathSync.native(path.resolve(cwd, common));
   const admin = fs.realpathSync.native(gitDir);
-  if (path.dirname(admin) !== path.join(root, 'worktrees')) return [];
+  if (root === cwd || root.startsWith(cwd + path.sep) || path.dirname(admin) !== path.join(root, 'worktrees')) return [];
   // Only the worktree registered for this checkout can justify expanding the sandbox.
-  const back = fs.readFileSync(path.join(admin, 'gitdir'), 'utf8').replace(/\r?\n$/, '');
-  if (path.resolve(admin, back) !== path.join(cwd, '.git')) return [];
+  const backlink = path.join(admin, 'gitdir');
+  if (!fs.lstatSync(backlink, { throwIfNoEntry: false })?.isFile()) return [];
+  const back = fs.readFileSync(backlink, 'utf8').replace(/\r?\n$/, '');
+  if (back !== path.join(cwd, '.git')) return [];
   // Ref updates can write loose refs even when packed-refs is read-only. Granting
   // the parent would also let a builder change the operator's config and hooks.
   const dirs = ['objects', 'refs', 'logs'].map(name => path.join(root, name))
     .filter(dir => fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory());
-  return [...dirs, admin].flatMap(dir => ['--add-dir', dir]);
+  // Git creates lockfiles on demand. Granting their parent would also allow
+  // rewriting commondir, gitdir and config.worktree before the next Git command.
+  const grants = [...dirs];
+  for (const name of ['index', 'index.lock', 'HEAD', 'HEAD.lock', 'COMMIT_EDITMSG', 'logs']) {
+    const target = path.join(admin, name);
+    const stat = fs.lstatSync(target, { throwIfNoEntry: false });
+    if (!stat || (name === 'logs' ? stat.isDirectory() : stat.isFile())) grants.push(target);
+  }
+  return grants.flatMap(target => ['--add-dir', target]);
 }
 
 function agyBuildRootProblem(cwd, home = os.homedir()) {
@@ -2601,7 +2619,6 @@ async function main(argv) {
     try { codexTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'acs-codex-build-')); }
     catch { result.error = 'a private folder for the result could not be created, so codex was not run'; return finish(4); }
     resultFile = path.join(codexTmp, 'last-message.md');
-    prompt = BUILD_PREAMBLE + prompt;
   } else if (vendor === 'agy') {
     // The workspace first: it needs no agy process, and an unprobed agy could load what it would refuse.
     const workspace = agyWorkspaceFiles(cwd);

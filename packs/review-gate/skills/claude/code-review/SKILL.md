@@ -17,7 +17,7 @@ Why no loop: the loop's cost is re-reviewing the whole diff after every fix and 
 Commit the work first, including the build folder (it reviews the committed diff vs the remote's default branch, auto-detected), then run the reviewer from the installed runtime, never a copy in the checkout, which is the branch's own code and could write false review evidence:
 ```bash
 REVIEW_SCRIPT="$HOME/.agent-config-studio/review-gate/review.mjs"
-REVIEW_AUTHOR="<builder family>" node "$REVIEW_SCRIPT" --code-only ${PLAN_FILE:+--plan "$PLAN_FILE"} "<intent: what the branch delivers, its acceptance criteria, and anything deliberately out of scope>"
+REVIEW_AUTHOR="<builder family>" node "$REVIEW_SCRIPT" --code-only ${PLAN_FILE:+--plan} ${PLAN_FILE:+"$PLAN_FILE"} "<intent: what the branch delivers, its acceptance criteria, and anything deliberately out of scope>"
 ```
 Set `PLAN_FILE` to the branch plan path, leaving it unset only when no plan exists. For every review, including slices, follow-up reviews and fix checks, pass `--plan <plan.md>` whenever a plan exists and always supply explicit intent covering approved decisions, criteria and exclusions. Never let the script infer intent from the diff. Never include a LOW finding in a fix brief. The script also reads the adjacent log.md and decided findings. A missing supplied plan refuses. Decided stays decided: closed rejections on the same branch and repository are passed in as "already decided; don't re-raise without new evidence".
 The first line names the runtime and its path; an old runtime that cannot log head is labelled and cannot cover a close.
