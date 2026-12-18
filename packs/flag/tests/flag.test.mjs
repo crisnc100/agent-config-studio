@@ -37,7 +37,7 @@ function box() {
     const r = spawnSync(process.execPath, [FLAG, ...args], { cwd, env: { ...env, ...extra }, input, encoding: 'utf8' })
     return { code: r.status, out: r.stdout, err: r.stderr }
   }
-  const write = (report, opts = {}) => run(['write'], { ...opts, input: JSON.stringify(report) })
+  const write = (report, opts = {}) => run(['write'], { ...opts, input: JSON.stringify({ cause: 'rule-gap', reask: false, ...report }) })
   const reports = join(home, '.agent-config-studio', 'field-reports')
   const files = () => (existsSync(reports) ? readdirSync(reports).filter((f) => f.endsWith('.json')) : [])
   const only = () => { const f = files(); assert.equal(f.length, 1, f.join()); return { text: readFileSync(join(reports, f[0]), 'utf8'), data: JSON.parse(readFileSync(join(reports, f[0]), 'utf8')), file: join(reports, f[0]) } }
@@ -119,7 +119,7 @@ test('write: one report, 0600 in a 0700 folder, with every field, the project, b
   assert.match(data.id, /^\d{4}-\d{2}-\d{2}-gate-asked-the-user-to-paste-[0-9a-f]{6}$/)
   assert.equal(statSync(file).mode & 0o777, 0o600)
   assert.equal(statSync(b.reports).mode & 0o777, 0o700)
-  assert.deepEqual(Object.keys(data), ['id', 'ts', 'project', 'branch', 'harness', 'model', 'severity', 'what', 'expected', 'rulesInForce', 'toolCalls', 'agentTake', 'transcript', 'transcriptHow'])
+  assert.deepEqual(Object.keys(data), ['id', 'ts', 'project', 'branch', 'harness', 'model', 'severity', 'cause', 'reask', 'what', 'expected', 'rulesInForce', 'toolCalls', 'agentTake', 'transcript', 'transcriptHow'])
   assert.deepEqual(data.project, { path: b.repo, name: 'repo' })
   assert.equal(data.branch, 'feat-x')
   assert.deepEqual([data.harness, data.model, data.severity], ['claude', 'some-model', 'high'])
@@ -161,7 +161,7 @@ test('write refuses bad input and writes nothing: unknown field, no what, bad se
     [JSON.stringify({ what: 'x', severity: 'urgent', harness: 'claude' }), /severity must be one of low, medium, high/],
     [JSON.stringify({ what: 'x', severity: 'low', harness: 'vim' }), /harness must be one of/],
     [JSON.stringify({ what: 'x', severity: 'low' }), /harness must be one of/],
-    [JSON.stringify({ what: 'x', severity: 'low', harness: 'claude', excerpts: { lines: ['1'] } }), /excerpts need a transcript/],
+    [JSON.stringify({ what: 'x', severity: 'low', harness: 'claude', cause: 'tool-bug', reask: false, excerpts: { lines: ['1'] } }), /excerpts need a transcript/],
     ['not json', /stdin is not JSON/],
   ]) {
     const r = b.run(['write'], { input })
@@ -786,4 +786,37 @@ test('x1: call and result both referenced, the agent\'s quote naming the whole a
   assert.equal(s.code, 0, s.err)
   assert.ok(!s.out.includes(pass), s.out)
   assert.match(shown(s.out)[2].message.content[0].content, /^connected; session for \[REDACTED:[a-z-]+\] open$/)
+})
+
+test('cause and reask are required on writes, including false as a valid answer', () => {
+  const b = box()
+  for (const [field, value] of [['cause', undefined], ['cause', 'unknown'], ['reask', undefined], ['reask', 'false']]) {
+    const r = b.write({ what: 'lost', severity: 'high', harness: 'agy', [field]: value })
+    assert.equal(r.code, 1)
+    assert.match(r.err, new RegExp(field))
+  }
+  assert.deepEqual(b.files(), [])
+  for (const [i, cause] of ['rule-gap', 'rule-conflict', 'agent-ignored-rule', 'tool-bug', 'dropped-intent', 'added-intent'].entries()) {
+    const harness = i % 2 ? 'cursor' : 'agy'
+    const r = b.write({ what: 'lost', severity: 'medium', harness, cause, reask: i % 2 === 0 })
+    assert.equal(r.code, 0, r.err)
+    const data = JSON.parse(b.run(['show', r.out.split('\n')[0].split(' ')[1]]).out)
+    assert.deepEqual([data.cause, data.reask, data.harness, data.transcript], [cause, i % 2 === 0, harness, null])
+    assert.match(data.transcriptHow, /optional/)
+  }
+})
+
+test('review counts re-asks over 30 days and preserves unknowns on legacy reads', () => {
+  const b = box()
+  const day = n => new Date(Date.now() - n * 86400000).toISOString()
+  plant(b, 'legacy', day(3), 'repo')
+  plant(b, 'old', day(31), 'repo', { cause: 'tool-bug', reask: true })
+  for (const reask of [true, false]) plant(b, String(reask), day(1), 'repo', { cause: 'tool-bug', reask })
+  const legacy = JSON.parse(b.run(['show', 'legacy']).out)
+  assert.deepEqual([legacy.cause, legacy.reask], ['unknown', 'unknown'])
+  assert.equal(JSON.parse(b.run(['list', '--json']).out).find(r => r.id === 'legacy').cause, 'unknown')
+  const review = b.run(['review'])
+  assert.equal(review.code, 0, review.err)
+  assert.match(review.out, /tool-bug\s+2\s+1/)
+  assert.match(review.out, /unknown\s+1\s+0/)
 })
