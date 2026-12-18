@@ -643,7 +643,8 @@ model-id --roles
   absent, so a script reading them falls back to `use` and `ids` with the
   role's `effort`, else each family's `--flavor` effort.
 - `--flavor <family>` prints what the family is good at, its quirks and how to
-  brief it, as plain text for a delegation brief.
+  brief it, as plain text for a delegation brief. When the family has roles to
+  avoid, it ends with an `Avoid for: <roles>` line.
 - `--table` is unchanged: families only. Roles are listed by `--roles`.
 - An unknown role or family, or an invalid `roles.json`, exits 2 and says why;
   `--role` then prints `MODEL-ID-UNRESOLVED-<name>` in place of every value. A
@@ -1057,8 +1058,9 @@ global instruction file of each CLI it lists, including `~/.claude/CLAUDE.md`,
 Cursor has a row too. Its guide comes from Claude's block through the Cursor
 pack's session-start hook. When an agent loads the block, it gets the roles
 (which family does which job, at what effort, with its
-fallbacks and second opinion) and how to brief each family. It names families,
-never model ids, and points at `model-id` for the current id.
+fallbacks and second opinion). It names families, never model ids, and points
+at `model-id --flavor <family>` for how to brief a family and `model-id` for
+the current id.
 
 - The block sits between `<!-- acs:model-guide v1 sep=… sha256:… -->` and
   `<!-- /acs:model-guide -->`. ACS writes only inside it; the rest of the file
@@ -1070,7 +1072,7 @@ never model ids, and points at `model-id` for the current id.
   when you accept.
   Accept is refused if the file changed since the diff was made. Every write is
   versioned in history.
-- When roles or flavor change, a banner at the top of Models says how many
+- When roles or a family's default effort change, a banner at the top of Models says how many
   files' guides are out of date. **Review and update** opens each file's diff
   right under it, with **Accept** and **Cancel**. Saving a role that leaves the
   guide behind also shows a notice with the same button. ACS never rewrites a

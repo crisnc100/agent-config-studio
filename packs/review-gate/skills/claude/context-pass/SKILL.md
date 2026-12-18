@@ -51,7 +51,7 @@ Once you select a family, set `id` to its paired model id and `effort` to the ou
 
 For the Cursor Task tool, use `<id>-<effort>` if listed. Otherwise use another listed slug for the same id and name the effort that ran in the report. For a CLI route, check that the command is available. If no family can be launched, stop, name the role's families, and point to ACS → Models → Roles. Use `ask-model` only for read-only work.
 
-Give every route the same prompt. Include the brief, the writer's rules below word for word, and these instructions. Edit only comments and docs. Make one commit named `Context pass: <one line>`. Never push. Write the docs table and report needed changes to untouchable files.
+Read `model-id --flavor <family>` for the selected family. Give every route the same prompt. Include the brief, the writer's rules below word for word, and these instructions. Edit only comments and docs. Make one commit named `Context pass: <one line>`. Never push. Write the docs table and report needed changes to untouchable files.
 
 For a CLI route, write that prompt to `builds/<slug>/context-prompt.md`. Run the command for the selected route. The `claude -p` route has file tools only and disables MCP servers.
 

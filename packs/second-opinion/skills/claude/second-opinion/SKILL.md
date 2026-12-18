@@ -28,7 +28,7 @@ A family whose CLI is not installed is skipped and named. `ask-model` resolves e
 
 ## What to send
 
-Build one prompt from all three:
+Read `model-id --flavor <family>` for each chosen family first, then build one prompt from all three:
 1. The last AI response or recommendation (the main subject).
 2. The relevant conversation leading up to it.
 3. The user's specific question, if they asked one.

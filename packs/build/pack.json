@@ -14,7 +14,7 @@
   },
   "workflow": {
     "command": "/build",
-    "note": "Small change? Lightweight mode skips the full plan and Bounce. Grade runs when required. A lightweight build uses one builder call, then /code-review.",
+    "note": "Small change? Lightweight mode skips the full plan and Bounce. Grade runs when required. A lightweight build uses one builder call, then /pr-review when the branch is ready for its PR.",
     "steps": [
       {
         "id": "understand",

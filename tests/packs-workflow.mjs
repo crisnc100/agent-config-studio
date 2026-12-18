@@ -57,7 +57,7 @@ const rolesIn = (wf) => {
   const build = catalog.find((p) => p.id === 'build').workflow;
   ok('build: Understand, Shape, Bounce, you approve, Build, Grade, you judge — and a lightweight note',
     JSON.stringify(build.steps.map((s) => [s.id, s.who, s.role || null])) === JSON.stringify([['understand', 'agent', null], ['shape', 'agent', null], ['bounce', 'role', 'advisor'], ['approve', 'you', null], ['build', 'role', 'builder'], ['grade', 'role', 'judge'], ['judge', 'you', null]])
-      && /lightweight/i.test(build.note || '') && /then \/code-review\.$/.test(build.note || ''), JSON.stringify(build.steps.map((s) => s.id)));
+      && /lightweight/i.test(build.note || '') && /then \/pr-review when the branch is ready for its PR\.$/.test(build.note || ''), JSON.stringify(build.steps.map((s) => s.id)));
   ok('build: the Grade step carries the grader-pick note', build.steps.find((s) => s.id === 'grade').swap === 'grade');
   const pr = catalog.find((p) => p.id === 'pr').workflow;
   ok('pr: facts script, your agent writes, --check, gh — and "no extra model is called"', pr.steps.map((s) => s.who).join() === 'script,agent,script,script'
@@ -95,9 +95,13 @@ console.log('\nvalidatePack checks the workflow shape (R6)');
   bad('a step linked to a part the pack does not have', (w) => { w.steps.at(-1).part = 'no-such-part'; }, /part/);
   bad('a setting the studio does not read', (w) => { w.steps[1].setting = 'colour'; }, /setting/);
   bad('a step override for a variant that does not exist', (w) => { (w.steps[0].variants ??= {}).nope = { what: 'x' }; }, /variant/);
-  bad('a step beside a step that is not the one before it', (w) => { w.steps[3].beside = 'review'; }, /beside/);
-  bad('a step beside one that is itself beside another', (w) => { w.steps[2].beside = 'security'; }, /beside/);
-  bad('the first step beside anything', (w) => { w.steps[0].beside = 'security'; }, /beside/);
+  // Steps by id, so each shape breaks exactly one of the beside rules: the review-gate order is context, review,
+  // security (beside review), fix, dispute, …
+  const step = (w, id) => w.steps.find((s) => s.id === id);
+  const besideMsg = (id) => new RegExp(`step ${id}: beside must name the step just before it, which is not beside another`);
+  bad('a step beside a step that is not the one before it', (w) => { step(w, 'dispute').beside = 'review'; }, besideMsg('dispute'));
+  bad('a step beside one that is itself beside another', (w) => { step(w, 'security').beside = 'review'; step(w, 'fix').beside = 'security'; }, besideMsg('fix'));
+  bad('the first step beside anything', (w) => { w.steps[0].beside = 'review'; }, besideMsg('context'));
   bad('two steps with one id', (w) => { w.steps[2].id = w.steps[1].id; }, /id/);
   bad('a step without a label', (w) => { w.steps[0].label = ''; }, /label/);
   bad('neither steps nor a strip', (w) => { delete w.steps; }, /steps|strip/);
