@@ -264,7 +264,7 @@ const SHELLS = [['/bin/bash', ['-euo', 'pipefail']], ['/bin/zsh', ['-f', '-euo',
 
 for (const harness of ['claude', 'codex']) {
   test(`${harness} build skill: the launch adds one --allow-command per task command and none when unset or empty`, (t) => {
-    const skill = fs.readFileSync(path.join(ROOT, 'packs/build/skills', harness, 'build/SKILL.md'), 'utf8');
+    const skill = fs.readFileSync(path.join(ROOT, 'packs/build/skills', harness, 'build/launch.md'), 'utf8');
     const example = blocks(skill, 'ALLOWED_COMMANDS=(');
     const launch = blocks(skill, 'WORKTREE=$(git rev-parse');
     for (const [family, id] of Object.entries(MODELS)) {

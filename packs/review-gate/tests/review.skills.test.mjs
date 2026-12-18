@@ -60,15 +60,23 @@ beforeEach(() => {
   put(join(HOME, '.agent-config-studio/roles.json'), J({ version: 1 }))
 })
 
-const skill = (path) => readFileSync(join(PACKS, path), 'utf8')
+const skill = (path) => ({ path, text: readFileSync(join(PACKS, path), 'utf8') })
+const references = (path) => {
+  const folder = dirname(path)
+  return readdirSync(join(PACKS, folder)).filter(file => file.endsWith('.md'))
+    .map(file => join(folder, file)).filter(other => other !== path)
+}
 /** Every fenced code block of a markdown file, its fence indentation removed. */
 function blocks(markdown) {
   return [...markdown.matchAll(/^([ \t]*)```[a-z]*\n([\s\S]*?)\n\1```$/gm)]
     .map(([, indent, body]) => body.split('\n').map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line)).join('\n'))
 }
-function block(markdown, pattern) {
-  const found = blocks(markdown).filter((body) => pattern.test(body))
+function block({ path, text }, pattern) {
+  const matches = markdown => blocks(markdown).filter(body => pattern.test(body))
+  const found = matches(text)
   assert.equal(found.length, 1, `exactly one code block matches ${pattern}`)
+  for (const other of references(path))
+    assert.equal(matches(skill(other).text).length, 0, `${other}: duplicate block matching ${pattern} from ${path}`)
   return found[0]
 }
 const fill = (code, values = {}) =>
@@ -153,12 +161,20 @@ test('fixture: bash, the stub CLIs, model-id and jq are on the test PATH', () =>
 })
 
 // ── build: each gate reads its own prompt; the builder's effort is never empty ──
+function checkPromptReads(path) {
+  for (const file of [path, ...references(path)]) {
+    const text = skill(file).text
+    assert.doesNotMatch(text, /cat builds\/<slug>\/grade-prompt\.md/, `${file}: no gate reads the Grade prompt by a fixed name`)
+    assert.doesNotMatch(text, /\$\(cat [^)]*-prompt\.md/, file)
+  }
+}
+
 test('build (codex): the Bounce runs on bounce-prompt.md and the Grade on grade-prompt.md, each on its role\'s model', () => {
-  const codexSkill = skill('build/skills/codex/build/SKILL.md')
+  const codexSkill = skill('build/skills/codex/build/gates.md')
   const setup = block(codexSkill, /^GATE=bounce/m)
   const bounce = block(codexSkill, /^ask-model --role advisor/m).split('\n').find((line) => line.startsWith('ask-model --role advisor '))
   assert.match(bounce, /# GATE=bounce$/, 'the advisor line is the bounce')
-  assert.doesNotMatch(codexSkill, /cat builds\/<slug>\/grade-prompt\.md/, 'no gate reads the Grade prompt by a fixed name')
+  checkPromptReads(codexSkill.path)
   // Fresh defaults, then roles that put the two gates on the other two CLIs.
   for (const doc of [null, { roles: { advisor: { use: ['sol'] }, judge: { use: ['grok'] } } }]) {
     roles(doc)
@@ -180,8 +196,8 @@ test('build (codex): the Bounce runs on bounce-prompt.md and the Grade on grade-
 })
 
 test('build (claude): its gates send their own prompt files through ask-model, so the Bounce cannot get the Grade\'s', () => {
-  const claudeSkill = skill('build/skills/claude/build/SKILL.md')
-  assert.doesNotMatch(claudeSkill, /\$\(cat [^)]*-prompt\.md/)
+  const claudeSkill = skill('build/skills/claude/build/gates.md')
+  checkPromptReads(claudeSkill.path)
   const bounce = block(claudeSkill, /^ask-model --role advisor/m).split('\n').find((line) => line.startsWith('ask-model --role advisor '))
   assert.match(bounce, /# Bounce$/, 'the advisor line is the Bounce')
   for (const doc of [null, { roles: { advisor: { use: ['sol'] }, judge: { use: ['grok'] } } }]) {
@@ -204,12 +220,13 @@ test('build (claude): its gates send their own prompt files through ask-model, s
 })
 
 test('build (claude): both cross-vendor calls use the named owner’s effort from its role or flavor and omit an empty effort', () => {
-  const claudeSkill = skill('build/skills/claude/build/SKILL.md')
+  const claudeSkill = skill('build/skills/claude/build/selection.md')
   const select = block(claudeSkill, /^if \[ -z "\$\{BUILDER_RECORD:-\}" \]/m)
   const restore = block(claudeSkill, /^BUILDER=\$\(jq -er/m)
-  const effort = block(claudeSkill, /^EFFORT_FLAG=\(\)/m)
-  const phase1 = block(claudeSkill, /^codex exec .*--sandbox workspace-write/m)
-  const resume = block(claudeSkill, /^codex exec resume/m)
+  const launch = skill('build/skills/claude/build/launch.md')
+  const effort = block(launch, /^EFFORT_FLAG=\(\)/m)
+  const phase1 = block(launch, /^codex exec .*--sandbox workspace-write/m)
+  const resume = block(launch, /^codex exec resume/m)
   const memberEffort = { roles: { builder: { use: [{ family: 'opus', effort: 'xhigh' }, 'sol'] } } }
   const cases = [
     ['fresh defaults: the first builder family takes the role effort', null, 'opus', '', 'medium'],
@@ -257,7 +274,7 @@ function expectEfforts(shell, label, calls, family, expected) {
 for (const harness of ['claude', 'codex']) {
   test(`second-opinion (${harness}): each family's effort comes from its role, else its flavor; none set leaves the flag out`, () => {
     const body = skill(`second-opinion/skills/${harness}/second-opinion/SKILL.md`)
-    assert.doesNotMatch(body, /effort with `model-id --flavor <family>`/)
+    assert.doesNotMatch(body.text, /effort with `model-id --flavor <family>`/)
     // The block resolves the effort and asks; the test writes the prompt into the file it names, as the skill says.
     const ask = block(body, /^family=<family>/m).replace(/^ask-model /m, `printf 'THE PROMPT' > "$PROMPT_FILE"\nask-model `)
     const cases = [
@@ -282,7 +299,7 @@ for (const harness of ['claude', 'codex']) {
 
   test(`advisor (${harness}): advisor, second and a named family each get their own effort; none set leaves the flag out`, () => {
     const body = skill(`advisor/skills/${harness}/advisor/SKILL.md`)
-    assert.doesNotMatch(body, /effort from `model-id --flavor <family>`\)/)
+    assert.doesNotMatch(body.text, /effort from `model-id --flavor <family>`\)/)
     const invoke = block(body, /^METHOD=advisor/m)
     const own = { roles: { advisor: { use: [{ family: 'fable', effort: 'max' }], alt: { family: 'astra', effort: 'medium' } } } }
     const cases = [
@@ -312,7 +329,7 @@ for (const harness of ['claude', 'codex']) {
 // ── build: the Grade runs the grader its pick chose, at that grader's effort in the judge role ──
 for (const harness of ['claude', 'codex']) {
   test(`build (${harness}): the Grade runs the picked grader at its judge-role effort, and with none set passes no --effort`, () => {
-    const body = skill(`build/skills/${harness}/build/SKILL.md`)
+    const body = skill(`build/skills/${harness}/build/gates.md`)
     // The codex copy's command reads $PROMPT_FILE, which its gate setup sets for GATE=grade.
     const setup = harness === 'codex' ? `${fill(block(body, /^GATE=bounce/m).replace(/^GATE=bounce/m, 'GATE=grade'))}\n` : ''
     // [label, roles, builder (null: one on another CLI than the role's first member), the graded family (null: the role's first), CLI effort]
@@ -351,7 +368,7 @@ for (const harness of ['claude', 'codex']) {
 // ── build: under prefer the Grade skips the builder's vendor; with cross-vendor checks off it takes role order ──
 for (const harness of ['claude', 'codex']) {
   test(`build (${harness}): the Grade's pick skips the builder's vendor under prefer and keeps role order under off`, () => {
-    const body = skill(`build/skills/${harness}/build/SKILL.md`)
+    const body = skill(`build/skills/${harness}/build/gates.md`)
     const setup = harness === 'codex' ? `${fill(block(body, /^GATE=bounce/m).replace(/^GATE=bounce/m, 'GATE=grade'))}\n` : ''
     roles({ roles: { judge: { use: ['fable', 'sol'] } } })
     freshUsage()
@@ -370,7 +387,7 @@ const CONTRACT = '{"family":"<resolved grader family>","model":"<resolved model 
 const contractFor = (family) => `THE GRADE PROMPT\n{"family":"${family}","model":"${models[family]}","criteria":[]}`
 for (const harness of ['claude', 'codex']) {
   test(`build (${harness}): the Grade prompt carries the picked grader's family and id, and a replacement pick's own`, () => {
-    const body = skill(`build/skills/${harness}/build/SKILL.md`)
+    const body = skill(`build/skills/${harness}/build/gates.md`)
     const code = block(body, /^PICK_ARGS=\(--pick judge --json\)/m).split('\n')
     const at = (pattern) => code.findIndex((line) => pattern.test(line))
     assert.ok(at(/^pick_grader \|\| exit 2$/) > 0 && at(/^pick_grader \|\| exit 2$/) < at(/^ask-model /), 'the pick and its prompt come before the ask')
@@ -402,7 +419,7 @@ for (const harness of ['claude', 'codex']) {
 // ── build: the Grade block's exit status is the last ask's, so a caller in a later shell call can branch on it ──
 for (const harness of ['claude', 'codex']) {
   test(`build (${harness}): the Grade block exits with the last ask's code, the replacement's when the first fails with 3 or 4`, () => {
-    const body = skill(`build/skills/${harness}/build/SKILL.md`)
+    const body = skill(`build/skills/${harness}/build/gates.md`)
     const setup = harness === 'codex' ? `${fill(block(body, /^GATE=bounce/m).replace(/^GATE=bounce/m, 'GATE=grade'))}\n` : ''
     roles({ roles: { judge: { use: ['fable', 'sol'] } } })
     freshUsage()
@@ -430,7 +447,7 @@ for (const harness of ['claude', 'codex']) {
 // ── build: the Grade never picks the family that orchestrated the build, whatever the judge role's notes say ──
 for (const harness of ['claude', 'codex']) {
   test(`build (${harness}): the Grade's pick excludes the orchestrator's family, the replacement pick too`, () => {
-    const body = skill(`build/skills/${harness}/build/SKILL.md`)
+    const body = skill(`build/skills/${harness}/build/gates.md`)
     const setup = harness === 'codex' ? `${fill(block(body, /^GATE=bounce/m).replace(/^GATE=bounce/m, 'GATE=grade'))}\n` : ''
     roles({ roles: { judge: { use: ['fable', 'sol', 'grok'] } } })
     freshUsage()
@@ -518,7 +535,7 @@ for (const harness of ['claude', 'codex']) {
 }
 
 test('the build skill’s direct effort lookup ignores the builder alt and retains flavor fallback outside the lineup', () => {
-  const claudeSkill = skill('build/skills/claude/build/SKILL.md')
+  const claudeSkill = skill('build/skills/claude/build/selection.md')
   const select = block(claudeSkill, /^if \[ -z "\$\{BUILDER_RECORD:-\}" \]/m)
   const lookup = select.split('\n').find((line) => line.includes('model-id --effort'))
   assert.match(lookup, /--role builder --no-alt/)
@@ -539,7 +556,7 @@ test('the build skill’s direct effort lookup ignores the builder alt and retai
 // ── build: both Grade calls ask for the shipped verdict schema, through each CLI's own structured-output flag ──
 for (const harness of ['claude', 'codex']) {
   test(`build (${harness}): the Grade asks with --schema, the grade.schema.json installed beside the skill`, () => {
-    const body = skill(`build/skills/${harness}/build/SKILL.md`)
+    const body = skill(`build/skills/${harness}/build/gates.md`)
     const shipped = readFileSync(join(PACKS, 'build/skills', harness, 'build/grade.schema.json'), 'utf8')
     assert.equal(shipped, readFileSync(join(PACKS, 'build/skills', harness === 'claude' ? 'codex' : 'claude', 'build/grade.schema.json'), 'utf8'), 'both twins ship the same schema')
     const schema = JSON.parse(shipped)
@@ -575,6 +592,9 @@ for (const harness of ['claude', 'codex']) {
 const MERGE_RULE = "Agents merge only through merge.mjs, which follows the review gate's merge policy (default off: the operator merges). Never gh pr merge, auto-merge or the merge button."
 const CROSS_RULE = "Cross-vendor checks follow the review gate's crossFamily setting (default prefer: another vendor when available, never a blocker; the run names who checked and why)."
 const shipped = (path) => readFileSync(join(PACKAGE, path), 'utf8')
+const shippedFiles = (entry) => entry.endsWith('/SKILL.md')
+  ? [entry, ...references(entry.slice('packs/'.length)).map(file => join('packs', file))]
+  : [entry]
 const SKILLS = (name, pack = 'review-gate') => ['claude', 'codex'].map((h) => `packs/${pack}/skills/${h}/${name}/SKILL.md`)
 
 test('text: every shipped text that speaks of merging or cross-vendor checks says it the one way, and none forbids what the settings allow', () => {
@@ -582,7 +602,7 @@ test('text: every shipped text that speaks of merging or cross-vendor checks say
   const crossFiles = [...SKILLS('code-review'), ...SKILLS('build', 'build'), 'packs/review-gate/instructions/review-gate.md']
   for (const f of mergeFiles) assert.ok(shipped(f).includes(MERGE_RULE), `${f}: the merge wording`)
   for (const f of crossFiles) assert.ok(shipped(f).includes(CROSS_RULE), `${f}: the cross-vendor wording`)
-  for (const f of new Set([...mergeFiles, ...crossFiles])) {
+  for (const f of new Set([...mergeFiles, ...crossFiles].flatMap(shippedFiles))) {
     const text = shipped(f).split(MERGE_RULE).join('')
     for (const banned of [/driver alone merges/i, /only the operator merges/i, /never merge, never push/i, /the operator merges/i, /operator's merge is the approval/i,
       /must .{0,40}another vendor/i, /different family always/i])
@@ -599,7 +619,7 @@ test('text: every shipped text that speaks of merging or cross-vendor checks say
 test('build: the Grade reads the review gate\'s crossFamily, prefer when no review gate answers', () => {
   if (!existsSync(join(BIN, 'node'))) symlinkSync(process.execPath, join(BIN, 'node'))
   for (const harness of ['claude', 'codex']) {
-    const code = block(skill(`build/skills/${harness}/build/SKILL.md`), /--cross-family/)
+    const code = block(skill(`build/skills/${harness}/build/gates.md`), /--cross-family/)
     const probe = `${fill(code)}\necho "CROSS=$CROSS_FAMILY" >&2\n`
     const cross = (shell) => {
       writeFileSync(join(ROOT, 'snippet.sh'), probe)
@@ -636,7 +656,7 @@ test('build: CROSS_FAMILY is prefer unless the runtime supports --cross-family a
     ['a copy that does not support it', "if (a[0] === '--supports') process.exit(1); console.log('off')", 'prefer'],
   ]
   for (const harness of ['claude', 'codex']) {
-    const code = block(skill(`build/skills/${harness}/build/SKILL.md`), /--cross-family/)
+    const code = block(skill(`build/skills/${harness}/build/gates.md`), /--cross-family/)
     for (const shell of SHELLS)
       for (const [what, body, want] of cases) {
         fakeRuntime(runtime, body)
@@ -671,7 +691,7 @@ for (const harness of ['claude', 'codex']) {
   test(`code-review (${harness}): the standalone lane lookup runs the installed script`, () => {
     const markdown = skill(`review-gate/skills/${harness}/code-review/SKILL.md`)
     const setup = block(markdown, /--code-only/).split('\n')[0]
-    const command = markdown.match(/`(node [^`]+ --lane-json)`/)?.[1]
+    const command = markdown.text.match(/`(node [^`]+ --lane-json)`/)?.[1]
     assert.ok(command, 'the skill has a lane lookup command')
     put(join(HOME, '.agent-config-studio/review-gate/review.mjs'), 'console.log(JSON.stringify(process.argv.slice(2)))\n')
     for (const shell of SHELLS) {
@@ -728,7 +748,8 @@ test('manifests: the skills state the coverage rule, the fix check\'s reads, its
     assert.match(text, /defer every fix-check finding with a reason/i, f)
     assert.match(text, /only a HIGH introduced by the fix .* gets one more look/i, f)
     assert.match(text, /whatever that (?:look|slice)'s .* finds is deferred/i, f)
-    assert.doesNotMatch(text, /fix it, defer it, and slice its files at the tip/i, f)
+    for (const file of shippedFiles(f))
+      assert.doesNotMatch(shipped(file), /fix it, defer it, and slice its files at the tip/i, file)
   }
 })
 
@@ -740,12 +761,15 @@ test('close once: pr-review runs the fix check with the context commit; build an
 test('x1: every review skill and the pack instructions run only the installed runtime, never a scripts/review.mjs in the checkout', () => {
   const files = [...SKILLS('code-review'), ...SKILLS('pr-review'), ...SKILLS('security-check'), ...SKILLS('build', 'build')]
   for (const f of files) {
-    const text = shipped(f)
-    const sets = text.split('\n').filter((l) => /^\s*(REVIEW_)?SCRIPT=/.test(l))
-    assert.ok(sets.length >= 1, `${f}: sets the script`)
-    for (const l of sets) assert.match(l, /^(REVIEW_)?SCRIPT="\$HOME\/\.agent-config-studio\/review-gate\/review\.mjs"$/, `${f}: ${l}`)
-    assert.doesNotMatch(text, /scripts\/review\.mjs/, `${f}: names no checkout copy`)
-    assert.doesNotMatch(text, /\[ -f "\$(REVIEW_)?SCRIPT" \]/, `${f}: no fallback probe`)
+    const entry = f.slice('packs/'.length)
+    for (const file of [entry, ...references(entry)]) {
+      const text = skill(file).text
+      const sets = text.split('\n').filter((l) => /^\s*(REVIEW_)?SCRIPT=/.test(l))
+      if (file === entry) assert.ok(sets.length >= 1, `${file}: sets the script`)
+      for (const l of sets) assert.match(l, /^(REVIEW_)?SCRIPT="\$HOME\/\.agent-config-studio\/review-gate\/review\.mjs"$/, `${file}: ${l}`)
+      assert.doesNotMatch(text, /scripts\/review\.mjs/, `${file}: names no checkout copy`)
+      assert.doesNotMatch(text, /\[ -f "\$(REVIEW_)?SCRIPT" \]/, `${file}: no fallback probe`)
+    }
   }
   const instructions = shipped('packs/review-gate/instructions/review-gate.md')
   assert.doesNotMatch(instructions, /scripts\/review\.mjs/)
@@ -755,8 +779,14 @@ test('x1: every review skill and the pack instructions run only the installed ru
 test('build: both harness copies tell the orchestrator to run ask-model --record-build after a native subagent phase', () => {
   for (const harness of ['claude', 'codex']) {
     const body = skill(`build/skills/${harness}/build/SKILL.md`)
-    const recordBlock = block(body, /ask-model --record-build/)
-    assert.match(body, /native .*subagent/i, `${harness}: names native subagent`)
+    const launch = skill(`build/skills/${harness}/build/launch.md`)
+    // Codex also logs the headless Claude CLI outcome inside its exit handler.
+    const recordBlock = block(launch, /^ask-model --record-build .*--outcome "\$OUTCOME"$/m)
+    const commands = [launch.path, ...references(launch.path)].flatMap(file =>
+      blocks(skill(file).text).flatMap(code => code.match(/ask-model --record-build/g) ?? []))
+    assert.equal(commands.length, harness === 'codex' ? 2 : 1)
+    const handler = harness === 'codex' ? block(launch, /^ask-model --record-build .* \|\| exit 2$/m) : null
+    assert.match(body.text, /native .*subagent/i, `${harness}: names native subagent`)
     assert.match(recordBlock, /--outcome\b/, `${harness}: passes --outcome`)
     for (const shell of SHELLS) {
       rmSync(WORK, { recursive: true, force: true }); mkdirSync(WORK, { recursive: true })
@@ -792,6 +822,18 @@ test('build: both harness copies tell the orchestrator to run ask-model --record
         assert.equal(entries[0].git.headBefore, headBefore)
         assert.equal(entries[0].git.headAfter, headAfter)
         assert.deepEqual(entries[0].git.commits, [{ sha: headAfter, subject: 'phase 1' }])
+      }
+      if (handler) {
+        for (const [rc, expected] of [[0, 'completed'], [1, 'failed'], [130, 'interrupted'], [143, 'interrupted']]) {
+          rmSync(logFile, { force: true })
+          const result = runSnippet(shell, `BUILDER=opus\nEFFORT=xhigh\nHEAD_BEFORE=${headBefore}\nBRIEF_FILE=brief.md\nrc=${rc}\n${handler}\n`)
+          assert.equal(result.status, rc, result.stderr)
+          const entry = JSON.parse(readFileSync(logFile, 'utf8'))
+          assert.equal(entry.outcome, expected)
+          assert.equal(entry.completed, rc === 0)
+          assert.equal(entry.git.headBefore, headBefore)
+          assert.equal(entry.git.headAfter, headAfter)
+        }
       }
       // Missing OUTCOME refuses rather than silently recording a completed build.
       rmSync(logFile, { force: true })

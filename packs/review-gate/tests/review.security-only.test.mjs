@@ -406,7 +406,7 @@ test('x1 /pr-review and /build: with a scripts/review.mjs in the checkout answer
     allowed(r)
     assert.doesNotMatch(r.out, /REPO COPY RAN/, harness)
     assert.match(r.stdout, /^SCRIPT=\/\S*\.agent-config-studio\/review-gate\/review\.mjs$/m, `${harness}: ${r.out}`)
-    const build = readFileSync(join(SKILLS, '..', '..', 'build', 'skills', harness, 'build', 'SKILL.md'), 'utf8')
+    const build = readFileSync(join(SKILLS, '..', '..', 'build', 'skills', harness, 'build', 'gates.md'), 'utf8')
     const cross = fenced(build, INSTALLED)
     assert.match(cross, /--cross-family/, harness)
     const c = sh(`${cross}\necho "REVIEW_SCRIPT=$REVIEW_SCRIPT CROSS_FAMILY=$CROSS_FAMILY"`)

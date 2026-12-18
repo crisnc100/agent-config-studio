@@ -1,6 +1,6 @@
 ---
 name: pr
-description: "Write a pull request description a person can read in a minute, in the user's own style: what changed and why in plain words, whether it matched the goal, how to try it, what was reviewed, fixed and deferred. Facts come from a read-only helper (pr-facts.mjs: the branch's files by purpose, the plan, the review gate's summary and tier), the style from ~/.agent-config-studio/pr/style.json, and a check of the written body runs before gh pr create or gh pr edit. Use when opening or updating a PR, or when the user says '/pr' or 'write the PR description'."
+description: "Write or update a PR description in the user’s style from checked branch, plan and review facts. Run before opening or editing a PR."
 ---
 
 # /pr — the PR description, in your style
@@ -21,13 +21,7 @@ PR="${CODEX_HOME:-$HOME/.codex}/skills/pr/pr-facts.mjs"
 node "$PR" > "${TMPDIR:-/tmp}/pr-facts.json"          # add --base <branch> when the base is not the PR's or the default
 ```
 
-One JSON object: `branch`, `head`, `base` (and where it came from), `pr` (the open PR, or null), `gh` (false when
-`gh` is not installed), `commits`, `files` and `counts` by purpose (code, tests, docs, config, static, builds),
-`changedExistingTests`, `plan` (its Outcome and Out of scope), `buildLog`, `review`, `docs`, `style`, `gif` and `warnings`. An `error` key
-means it could not run: say the error in one line and stop.
-
-Tell the user, in one line each, any `warnings` and any `style.note` (for example a style file that could not be
-created, so the defaults were used). Carry on.
+Use the returned branch, files, plan, build log, review, docs and style. Stop on `error` and say why. Report each warning and `style.note` in one line and continue.
 
 **Sandbox:** `~/.agent-config-studio/pr/` is outside the workspace, so in a workspace-write sandbox the first run
 cannot create the style file: `style.note` says so and the defaults are used. That is fine; to create the file,
@@ -64,14 +58,13 @@ The sections, by id (default titles; the user's style may retitle any but Deferr
 | `quote` | Agent's take | One first-person sentence summing up the PR. |
 | `record` | Review record | Off by default. When on and the review is closed: `<details><summary>Review record</summary>`, then `review.summary` in a code block, then `</details>`. |
 
-**The review states are three, and each is said as it is:**
+**Review state**
 
 - `review.state` "absent": the review section says `not reviewed (no review gate)`. Write only `No review record.` under Deferred findings.
 - `review.state` "in-progress": the review section says `review in progress — not closed at this commit`, with
   `review.reason`. Deferred findings stays, saying the review is not closed yet, so nothing is deferred so far.
   Never write "not reviewed" for a review in progress.
-- `review.state` "closed": the review section and Deferred findings are written from `review` as above. Deferred
-  findings stays on, titled exactly "Deferred findings", outside any `<details>`.
+- `review.state` "closed": the review section and Deferred findings are written from `review` as above.
 - `review.state` "error": say the review gate could not be read, with `review.reason`.
 
 Length is a guide, not a gate: most sections are one to five lines; the whole body reads in a minute.
@@ -82,8 +75,7 @@ Length is a guide, not a gate: most sections are one to five lines; the whole bo
 node "$PR" --check "${TMPDIR:-/tmp}/pr-body.md"        # same --base as step 1
 ```
 
-It prints `{ ok, problems, warnings }`. On exit 1, fix each problem in the body and run the check again; never open
-or update the PR while it fails. It checks the visible Deferred findings section and every exact deferred score, visible unmet criteria, the reviewer and security lines and the paths of changed existing tests. It also checks the optional docs table, facts and whether a full review record is folded. Section order and style sections are guidance.
+On exit 1, fix every reported problem and check again. Never open or update a failing PR. Check disclosures, docs table, facts and folded record. Section order and style sections are guidance.
 
 ## 4. Open or update the PR
 
@@ -110,8 +102,7 @@ Then say the PR's URL in one line. Don't restate the description.
 helper runs, and never overwritten. The user edits it by hand:
 
 - `sections`: the list above, in the order they appear; each `{ "id", "title", "on" }`, and the gif entry also
-  `"urls": [ … ]` (one is picked by the branch name, so a rerun keeps the same one). A section left out of the list
-  is off. "Deferred findings" keeps its title and always stays on.
+  `"urls": [ … ]` (one is picked by the branch name, so a rerun keeps the same one). Omitted optional sections are off.
 - `tone`: `"plain"` or `"technical"`. `emoji`: `true` or `false`.
 
 Anything else is ignored, with a warning in the helper's JSON.

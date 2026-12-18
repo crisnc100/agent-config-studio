@@ -7,17 +7,7 @@ description: Prepare a finished branch or build tip for a PR. Choose the review 
 
 Read [the GitHub communication guide](./github-communication.md) beside this SKILL.md before drafting a PR description or writing a PR comment or review reply.
 
-This skill owns the order. Each step runs once, in this order, and never per build phase:
-
-```
-SETTING  read security.run and the review lane
-CONTEXT  optional context pass before review, at the orchestrator’s call
-REVIEW   code + security in parallel → one record (open standalone security findings go in as context)
-FIX      one fix round, committed
-CHECK    one --fix-check per review when the fix round committed
-CLOSE    one close at the tip: the tests run once, nothing is closed before it
-SHIP     push → the PR description → merged per the merge policy (merge.mjs, or the operator)
-```
+Run each step once per finished branch, never per phase.
 
 Triage, fixes, statuses, disputes, deferrals and the close follow the **code-review skill's** steps 2–3 and its review policy (rules 1–11). `s…` findings follow exactly the same rules as `f…` findings.
 
@@ -29,11 +19,11 @@ node "$SCRIPT" --show-config
 node "$SCRIPT" --lane-json
 ```
 
-`--lane-json` reports the branch lane and reasons from the committed diff. Carry an explicit raise through to the review with `--lane medium` or `--lane high`. Every lane gets the code review and the same security policy. LOW and MEDIUM close with targeted tests (`--test-cmd "<targeted command>"`); HIGH closes with the test command CI runs when it finishes locally in about 15 minutes without Docker, otherwise with targeted tests and CI running the rest. At HIGH the close also records whether CI runs the full suite (the operator's `fullSuite` setting) or "not configured".
+`--lane-json` reports the branch lane and reasons from the committed diff. Carry an explicit raise through to the review with `--lane medium` or `--lane high`. Every lane gets the code review and the same security policy.
 
-The `--show-config` output’s `security` field is `security.run` as this review will use it. Every step runs the installed runtime, never a copy in the checkout, which is the branch's own code and could write false review evidence.
+The `--show-config` output’s `security` field is `security.run` as this review will use it.
 
-**Security pass.** Config `security.run`: `"off"` (default) | `"required"` | `"always"`, plus `security.timeoutMs` (default 15 minutes). The operator sets it in ACS → Packs → Review gate, which writes the home config. When on, and the change is not docs, tests, static or lockfiles only (or it touches riskPaths; `always` runs every time), a reviewer from the `security` role (ACS → Models → Roles; `REVIEW_SECURITY_REVIEWER=<family>` pins one for a run) reviews the same diff with a security-only prompt, in parallel with the code reviewer, in the role's order with members out of usage last (the security role is exempt from crossFamily) and trying the next role member when one fails. The code review's reviewer, pick, routing, force and team settings never apply to it. Its findings come back in the same review record and FINDINGS_JSON as `s1`, `s2`, … (`source: "security"`), scored by the same rubric, and go through the same fix round, fix check, close, dispute and `--summary`. A tracked repo config or `REVIEW_CONFIG` may only raise `security.run` above the home config's, and `REVIEW_SECURITY=<level>` only raises it for one run. A required pass that failed or was skipped, or a file it owed that no security pass read, makes the merge tier HIGH.
+**Security pass.** Config `security.run`: `"off"` (default) | `"required"` | `"always"`, plus `security.timeoutMs` (default 15 minutes). The operator sets it in ACS → Packs → Review gate, which writes the home config. When on, and the change is not docs, tests, static or lockfiles only (or it touches riskPaths; `always` runs every time), a reviewer from the `security` role (ACS → Models → Roles; `REVIEW_SECURITY_REVIEWER=<family>` pins one for a run) reviews the same diff with a security-only prompt, in parallel with the code reviewer, in the role's order with members out of usage last and trying the next role member when one fails. The code review's reviewer, pick, routing, force and team settings never apply to it. Its findings come back in the same review record and FINDINGS_JSON as `s1`, `s2`, … (`source: "security"`), scored by the same rubric, and go through the same fix round, fix check, close, dispute and `--summary`. A tracked repo config or `REVIEW_CONFIG` may only raise `security.run` above the home config's, and `REVIEW_SECURITY=<level>` only raises it for one run. A required pass that failed or was skipped, or a file it owed that no security pass read, makes the merge tier HIGH.
 
 **When it is off, say so.** Write `Security: not reviewed (security.run is off)` in the report and in the PR description, so a PR never reads as security-reviewed when no security pass ran. Never raise the setting on your own; it is the operator's. When it is on but the run says the pass was not required, say that instead, with its reason.
 
@@ -43,13 +33,15 @@ The builder commits changes to docs, comments and surrounding context made inacc
 
 The orchestrator calls the context pass once before review when the branch still needs help with affected docs or comments. In PR mode, write `builds/<slug>/context-brief.json`, run `--check-brief`, and check the writer’s commit with `--check-commit`. The writer puts evidence in `builds/<slug>/docs-table.json` for `pr-facts --check`. When the builder’s updates already cover the change, proceed to review.
 
+Before running the review, read `../code-review/cli.md` relative to this installed SKILL.md. Use only the installed `~/.agent-config-studio/review-gate/review.mjs` (`<review.mjs>`), never a checkout copy.
+
 Run the review **without** `--code-only`, so the security pass runs beside the code reviewer:
 
 ```bash
 REVIEW_AUTHOR="<builder family>" node "$SCRIPT" --plan <plan.md> "<intent: what the branch delivers, its acceptance criteria, and anything deliberately out of scope>"
 ```
 
-For every review, including slices, follow-up reviews and fix checks, pass `--plan <plan.md>` whenever a plan exists and always supply explicit intent covering approved decisions, criteria and exclusions. Never let the script infer intent from the diff. Never include a LOW finding in a fix brief. Set `REVIEW_AUTHOR` to the family that built the branch on the review, every slice and the fix check: under crossFamily prefer an automatic reviewer pick refuses to run without it, skips the author's vendor and members out of usage, and falls back to the author's vendor at once (said in the reviewer line and `--summary`) when no other vendor is usable. The review reads the branch's open findings itself, the open standalone security findings and the blocking or protected findings of phase reviews and Grades that no close has judged, and hands them to both reviewers as checks to make, never as decided; `node "$SCRIPT" --open-findings` prints them. A big diff is sliced as the code-review skill says (`--slices`, without `--code-only`).
+Omit `--plan` only when no plan exists. For every review, including slices, follow-up reviews and fix checks, pass `--plan <plan.md>` whenever a plan exists and always supply explicit intent covering approved decisions, criteria and exclusions. Never let the script infer intent from the diff. Never include a LOW finding in a fix brief. The review reads the branch's open findings itself, the open standalone security findings and the blocking or protected findings of phase reviews and Grades that no close has judged, and hands them to both reviewers as checks to make, never as decided; `node "$SCRIPT" --open-findings` prints them. A big diff is sliced as the code-review skill says (`--slices`, without `--code-only`).
 
 **From a build.** A build tip gets the same single review as any branch, run at the tip in this step: it reads the phase reviews' and Grades' open findings itself. Phase reviews and Grades are never closed, except the last Grade's criteria close, which marks its findings `carried`: run it after this review is recorded (`--close <grade-id>`), since a carried finding needs the review that lists it.
 
@@ -62,8 +54,8 @@ Close once, at the tip: no `--close` runs before the fix check, so every fix is 
    ```bash
    REVIEW_AUTHOR="<builder family>" node "$SCRIPT" --fix-check <review-id> --plan <plan.md> "<intent>"
    ```
-   It reads the full change from the base of every file changed since the review that the review did not read, and of every file a finding cites; its security pass reads the owed ones, and one that failed or was skipped makes the merge tier HIGH. Defer every fix-check finding with a reason, including docs findings. Only a HIGH introduced by the fix itself (`inFix: true`) gets one more look under code-review rule 3. Whatever that slice's fix check finds is deferred. The deferrals reach **Deferred findings** with their scores.
-3. **Close, once.** At the tip, after every fix is committed: `node "$SCRIPT" --close <review-id> --status builds/<slug>/status.json` with the lane's tests: LOW and MEDIUM close with targeted tests (`--test-cmd "<targeted command>"`); HIGH closes with the test command CI runs when it finishes locally in about 15 minutes without Docker, otherwise with targeted tests and CI running the rest. At HIGH the close records the operator's `fullSuite` setting or "not configured". When the lane rises, the close names a security pass still owed. A clean review closes here too. A sliced review closes every slice at this same HEAD, one after another; a close lists what no pass read (`unseen`): slice exactly those files at the tip (`REVIEW_PATHS=…`) and close the slice.
+   It reads the full change from the base of every file changed since the review that the review did not read, and of every file a finding cites; its security pass reads the owed ones. Defer every fix-check finding with a reason, including docs findings. Only a HIGH introduced by the fix itself (`inFix: true`) gets one more look under code-review rule 3. Whatever that slice's fix check finds is deferred.
+3. **Close, once.** At the tip, after every fix is committed: `node "$SCRIPT" --close <review-id> --status builds/<slug>/status.json` with the lane’s tests. When the lane rises, the close names a security pass still owed. A clean review closes here too. A sliced review closes every slice at this same HEAD, one after another; a close lists what no pass read (`unseen`): slice exactly those files at the tip (`REVIEW_PATHS=…`) and close the slice.
 
 ## Step 4 — nothing left between the close and the push
 
@@ -71,9 +63,11 @@ The close is the last gate step. Qualifying docs and JS or TS comment edits can 
 
 ## Step 5 — push, then the PR description
 
-Before a reviewed push, `node "$SCRIPT" --summary` must succeed at the tip. For an operator override, the summary records the reason and uncovered files after the push. The PR body carries the `--summary` reviewer lines (`Reviewer:` and `Security:`) and its **Deferred findings** section, plus any unmet criteria and the paths of changed existing tests. Push the branch; a push-gate refusal names the uncovered files, so follow the code-review skill's slice rule. Only after the operator says “skip review” for the change may you provide the one-line push override command for the operator to run. Write the description with the pr skill when it is installed (it reads the docs table at `builds/<slug>/docs-table.json`; pass `--docs-table` to pr-facts when it lives elsewhere). Without the pr skill, follow the GitHub communication guide to write the body and open the PR with `gh pr create`. Include the `--summary` reviewer and security lines, its **Deferred findings** section, any unmet criteria, and the paths of changed existing tests.
+Every PR body must include a section titled exactly **Deferred findings**, using the deferred and filed findings in --summary with their scores (`none` for an empty closed review, `No review record.` when absent). Include the reviewer and security lines, unmet criteria and the paths of changed existing tests. When chasing a bug, first check `node <review.mjs> --deferred` and merged PR descriptions with `gh pr list --state merged --search "Deferred findings in:body"`. `--deferred` lists this repo by repoId, newest first. Add `--all` for every repo. The trigger is the input or call path named in the issue.
 
-Agent merge: read the merge policy from `--tier-json`; unless it is `off`, run `node ~/.agent-config-studio/review-gate/merge.mjs` once, as rule 5 of the review policy says, and report the one line it prints. merge.mjs always reads the tier from the installed runtime, `~/.agent-config-studio/review-gate/review.mjs`, never from a script in the checkout, and refuses when that runtime is missing. A runtime whose `--tier-json` has no `policy` field counts as not off, and merge.mjs decides. Agents merge only through merge.mjs, which follows the review gate's merge policy (default off: the operator merges). Never gh pr merge, auto-merge or the merge button.
+Before a reviewed push, `node "$SCRIPT" --summary` must succeed at the tip. For an operator override, the summary records the reason and uncovered files after the push. Push the branch; a push-gate refusal names the uncovered files, so follow the code-review skill's slice rule. Only after the operator says “skip review” for the change may you provide the one-line push override command for the operator to run. Write the description with the pr skill when it is installed (it reads the docs table at `builds/<slug>/docs-table.json`; pass `--docs-table` to pr-facts when it lives elsewhere). Without the pr skill, follow the GitHub communication guide to write the body and open the PR with `gh pr create`.
+
+Before applying the merge policy, read `../code-review/merge.md` relative to this installed SKILL.md. Agents merge only through merge.mjs, which follows the review gate's merge policy (default off: the operator merges). Never gh pr merge, auto-merge or the merge button. Unless policy is off, run once and report the output. A missing policy field leaves the decision to merge.mjs.
 ```bash
 POLICY=$(node "$SCRIPT" --tier-json 2>/dev/null | jq -r '.policy // "unknown"')
 [ "$POLICY" = off ] || node ~/.agent-config-studio/review-gate/merge.mjs

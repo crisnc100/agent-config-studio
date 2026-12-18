@@ -8,12 +8,16 @@ import { tempDir } from './fixtures/cleanup.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const models = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.default.json'), 'utf8')).models;
-const source = (harness) => fs.readFileSync(path.join(ROOT, `packs/build/skills/${harness}/build/SKILL.md`), 'utf8');
+const source = (harness, file = 'SKILL.md') => fs.readFileSync(path.join(ROOT, `packs/build/skills/${harness}/build`, file), 'utf8');
 
-function snippet(skill, prefix) {
-  const blocks = [...skill.matchAll(/^```bash\n([\s\S]*?)\n^```$/gm)]
+function snippet(harness, file, prefix) {
+  const matches = name => [...source(harness, name).matchAll(/^```bash\n([\s\S]*?)\n^```$/gm)]
     .map((match) => match[1]).filter((block) => block.startsWith(prefix));
+  const blocks = matches(file);
   assert.equal(blocks.length, 1, prefix);
+  for (const other of ['SKILL.md', 'selection.md', 'launch.md', 'gates.md']) {
+    if (other !== file) assert.equal(matches(other).length, 0, `${harness}/${other}: duplicate of ${file} block starting with ${prefix}`);
+  }
   return blocks[0];
 }
 
@@ -167,22 +171,23 @@ for (const harness of ['codex', 'claude']) {
     assert.match(skill, /Skip (?:the )?recheck(?: command)? when there were no failed criteria/);
     assert.match(skill, /at most two review passes.*also uses Grade has at most three passes/);
   });
-  const pick = snippet(skill, 'builder_lineup_state() {');
-  const override = snippet(skill, 'BUILDER_RECORD=$(jq -ce --arg effort');
-  const restore = snippet(skill, 'BUILDER=$(jq -er');
-  const availability = snippet(skill, 'if [ "$BUILDER_LINEUP_STATE" = paused ]');
-  const review = snippet(skill, 'REVIEW_AUTHOR="$BUILDER"');
-  const neon = snippet(skill, 'WORKTREE=$(git rev-parse');
+  const launch = source(harness, 'launch.md');
+  const pick = snippet(harness, 'selection.md', 'builder_lineup_state() {');
+  const override = snippet(harness, 'selection.md', 'BUILDER_RECORD=$(jq -ce --arg effort');
+  const restore = snippet(harness, 'selection.md', 'BUILDER=$(jq -er');
+  const availability = snippet(harness, 'selection.md', 'if [ "$BUILDER_LINEUP_STATE" = paused ]');
+  const review = snippet(harness, 'SKILL.md', 'REVIEW_AUTHOR="$BUILDER"');
+  const neon = snippet(harness, 'launch.md', 'WORKTREE=$(git rev-parse');
   const prepare = `EXCLUDED=()\n${pick}`;
   const printRecord = 'printf "%s\\n" "$BUILDER_RECORD"';
   const native = harness === 'codex' ? 'Codex' : 'Claude';
   const cli = harness === 'codex' ? 'claude' : 'ask-model';
   const family = harness === 'codex' ? 'opus' : 'sol';
   const effort = harness === 'codex' ? 'xhigh' : 'high';
-  const claudeDispatch = harness === 'codex' ? snippet(skill, 'if [ "${#CLAUDE_BASH_RULES[@]}" -eq 0 ]; then') : null;
+  const claudeDispatch = harness === 'codex' ? snippet(harness, 'launch.md', 'if [ "${#CLAUDE_BASH_RULES[@]}" -eq 0 ]; then') : null;
   const cliDispatch = harness === 'codex'
-    ? [snippet(skill, 'CLAUDE_BASH_RULES=('), claudeDispatch].join('\n')
-    : snippet(skill, 'RESUME_FLAG=()');
+    ? [snippet(harness, 'launch.md', 'CLAUDE_BASH_RULES=('), claudeDispatch].join('\n')
+    : snippet(harness, 'launch.md', 'RESUME_FLAG=()');
   const resumeDispatch = cliDispatch;
   const session = harness === 'codex' ? { CLAUDE_SESSION_ID: 'phase-worker-id' } : { THREAD_ID: 'phase-worker-id' };
 
@@ -519,7 +524,7 @@ for (const harness of ['codex', 'claude']) {
     assert.deepEqual(call.args, ['--family', 'neon', '--build', '--cwd', f.work, '--effort', '', '--prompt-file', f.brief, '--json']);
     assert.deepEqual(f.calls('codex'), []);
     assert.equal(f.calls('review.cjs')[0].author, 'neon');
-    assert.match(skill, /served\.verified: false/);
+    assert.match(launch, /served\.verified: false/);
   });
 
   test(`${harness}: replacement uses cumulative exclusions and stops on the real picker's exhaustion`, () => {
