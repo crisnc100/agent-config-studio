@@ -52,7 +52,7 @@ Families come from the ACS roles (`model-id --role <role>`); the CLI follows the
 | **Grade** (when required, verify vs bar) | a `judge` role family, read-only, picked by `model-id --pick judge` | gate commands below |
 | Judge | the driver | yes/no against the bar |
 
-**Grader pick for a required Grade.** Cross-vendor checks follow the review gate's crossFamily setting (default prefer: another vendor when available, never a blocker; the run names who checked and why). Read it once with the gate commands below (`CROSS_FAMILY`). With `prefer`, `model-id --pick judge --json --author "$BUILDER"` walks the `judge` role in order: the first member on a vendor other than the builder's that is not out of usage. When no other vendor is usable it takes the builder's vendor at once (`sameVendor: true`; its `why` says so); when every member is out of usage, the first member. With `off`, the pick has no `--author` and takes the first usable member. The pick always excludes this build's orchestrator: a family never grades work it orchestrated. Never wait on a grader: if the picked one cannot run, pick once more without it and grade with that. Say in the handoff which one ran and, when `sameVendor` is true, the pick's `why`. If no gate can run at all, the gate is **NOT RUN** — report it that way, never as a pass. Judgment-role families never build.
+**Grader pick for a required Grade.** Cross-vendor checks follow the review gate's crossFamily setting (default prefer: another vendor when available, never a blocker; the run names who checked and why). Read it once with the gate commands below (`CROSS_FAMILY`). With `prefer`, `model-id --pick judge --json --author "$BUILDER"` walks the `judge` role in order: the first member on a vendor other than the builder's that is not out of usage. When no other vendor is usable it takes the builder's vendor at once (`sameVendor: true`; its `why` says so); when every member is out of usage, the first member. With `off`, the pick has no `--author` and takes the first usable member. The pick always excludes this build's orchestrator: a family never grades work it orchestrated. Never wait on a grader: if the picked one cannot run, pick once more without it and grade with that. Say in the handoff which one ran and, when `sameVendor` is true, the pick's `why`. If no gate can run at all, the gate is **NOT RUN** — report it that way, never as a pass. Only builder-role families build. A judgment role neither grants nor removes builder eligibility.
 
 ## Choose the builder once per task
 
@@ -189,7 +189,7 @@ This is the one place a builder is launched. Give each worker its builder brief 
 
 There is no other launch. When none of these routes can run the recorded ID, report the configuration blocker. A failed, timed-out or out-of-quota `ask-model --build` (or Claude CLI run) is not "cannot run": it goes to the builder replacement procedure above.
 
-**`ACS_BUILDER`.** `ask-model --build` runs the builder with `ACS_BUILDER` set, under which review.mjs (all but `--gate`) and ask-model refuse to start. The app-delegate, native-subagent and Claude CLI routes do not set it: on those routes the rule that builders never run reviews, grades or other models is enforced by the brief alone.
+**`ACS_BUILDER`.** Both the headless Claude CLI and `ask-model --build` run the builder with `ACS_BUILDER` set, under which review.mjs (all but `--gate`) and ask-model refuse to start. The app-delegate and native-subagent routes do not set it: on those routes the rule that builders never run reviews, grades or other models is enforced by the brief alone.
 
 **Build log on every route.** Every started `ask-model --build` appends its own line to `build-log.jsonl`. The other routes (app delegate, native subagent, the Claude CLI) record the phase with the command below, run after the phase ends with `OUTCOME` set to `completed`, `failed`, or `interrupted`. It runs no model and appends `route: "native-subagent"` to `build-log.jsonl` beside the review log; the route label reads `native-subagent` for the other routes too.
 
@@ -202,7 +202,7 @@ BUILD_CWD=$(cd "$BUILD_CWD" && pwd -P) || exit 2
 ask-model --record-build --family "$BUILDER" --cwd "$BUILD_CWD" --head-before "$HEAD_BEFORE" --prompt-file "$BRIEF_FILE" --effort "$EFFORT" --outcome "$OUTCOME"
 ```
 
-**Claude CLI builder.** For a `claude-…` model (route 4), the orchestrator writes the exact validation, staging and commit commands in the brief. Add a `Bash(...)` rule for each command in `CLAUDE_BASH_RULES` before launching the worker. Specify the staging paths and use a fixed commit message. For example, a fixture phase that edits `outcome.txt` could use these rules.
+**Claude CLI builder.** Capture HEAD_BEFORE as above. Run both blocks in the same shell and record the outcome once, even on failure. For a `claude-…` model (route 4), the orchestrator writes the exact validation, staging and commit commands in the brief. Add a `Bash(...)` rule for each command in `CLAUDE_BASH_RULES` before launching the worker. Specify the staging paths and use a fixed commit message. For example, a fixture phase that edits `outcome.txt` could use these rules.
 
 ```bash
 CLAUDE_BASH_RULES=(
@@ -224,7 +224,25 @@ EFFORT_FLAG=()
 SESSION_FLAG=()
 [ -z "${CLAUDE_SESSION_ID:-}" ] || SESSION_FLAG=(--resume "$CLAUDE_SESSION_ID")
 # Bash 3 treats empty arrays as unset under nounset.
+rc=0
+(
+export ACS_BUILDER=1
 claude -p "$(cat "$BRIEF_FILE")" --model "$BUILDER_ID" ${EFFORT_FLAG[@]+"${EFFORT_FLAG[@]}"} ${SESSION_FLAG[@]+"${SESSION_FLAG[@]}"} --allowedTools "${CLAUDE_BASH_RULES[@]}" --permission-mode acceptEdits --strict-mcp-config --mcp-config '{"mcpServers":{}}' --output-format json </dev/null
+) || rc=$?
+```
+
+Record the Claude CLI result outside the guarded subshell so the orchestrator can write the build log.
+
+```bash
+BUILD_CWD=$(git rev-parse --show-toplevel) || exit 2
+BUILD_CWD=$(cd "$BUILD_CWD" && pwd -P) || exit 2
+case "$rc" in
+  0) OUTCOME=completed ;;
+  130|143) OUTCOME=interrupted ;;
+  *) OUTCOME=failed ;;
+esac
+ask-model --record-build --family "$BUILDER" --cwd "$BUILD_CWD" --head-before "$HEAD_BEFORE" --prompt-file "$BRIEF_FILE" --effort "$EFFORT" --outcome "$OUTCOME" || exit 2
+exit "$rc"
 ```
 
 **Antigravity builder.** For a `gemini-…` model, run the recorded family and effort through the native builder wrapper. Normal agy permissions can refuse a test or git command, and any refusal fails the build. Before each launch, set `ALLOWED_COMMANDS` to the commands that phase's brief tells the builder to run, written exactly as the brief has them: its checks, the staging command and the one commit line. Each string becomes an `--allow-command`, a session rule for that string. `ALLOWED_COMMANDS=()` grants none.

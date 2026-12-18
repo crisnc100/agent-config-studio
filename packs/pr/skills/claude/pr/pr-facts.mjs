@@ -35,7 +35,7 @@
  * It checks the table's rows and their completeness, never whether a claim is true: the docs-focus review does that.
  *
  * Style: ~/.agent-config-studio/pr/style.json. Unknown keys and bad values are warned about (in the JSON) and
- * ignored. "Deferred findings" keeps its title, and stays on whenever a review exists.
+ * ignored. "Deferred findings" keeps its title, and always stays on.
  *
  * Exit: 0 done · 1 a --check problem, or bad input
  */
@@ -69,7 +69,7 @@ const STYLE_KEYS = ['sections', 'tone', 'emoji']
 const SECTION_KEYS = { gif: ['id', 'title', 'on', 'urls'], other: ['id', 'title', 'on'] }
 const TONES = ['plain', 'technical']
 const DEFERRED_TITLE = 'Deferred findings'
-// A review exists, closed or still in progress: Deferred findings is then required.
+// A review exists, closed or still in progress: use the review-specific style warning.
 const REVIEWED = ['closed', 'in-progress']
 export const KINDS = ['code', 'tests', 'docs', 'config', 'static', 'builds']
 
@@ -381,9 +381,9 @@ export function resolveStyle(raw, { reviewed = false } = {}) {
     else style.sections = resolveSections(raw.sections, warnings)
   }
   const deferred = style.sections.find((s) => s.id === 'deferred')
-  if (reviewed && !deferred.on) {
+  if (!deferred.on) {
     deferred.on = true
-    warnings.push('"Deferred findings" stays on while a review exists (the review gate requires that section)')
+    warnings.push(reviewed ? '"Deferred findings" stays on while a review exists (the review gate requires that section)' : '"Deferred findings" stays on even without a review record')
   }
   return { style, warnings }
 }
@@ -632,8 +632,15 @@ export function check(body, f) {
   const heads = headings(visible)
   const titles = new Set(f.style.sections.map((s) => s.title))
   for (const { title } of heads) if (!titles.has(title)) warnings.push(`"## ${title}" is not a section in your style`)
-  if (REVIEWED.includes(f.review.state) && !heads.some((h) => h.title === DEFERRED_TITLE))
+  const deferredHead = heads.find((h) => h.title === DEFERRED_TITLE)
+  if (!deferredHead)
     problems.push(`missing section "## ${DEFERRED_TITLE}"`)
+
+  if (deferredHead && f.review.state === 'absent') {
+    const next = heads.find((h) => h.at > deferredHead.at)
+    const note = visible.slice(deferredHead.at, next?.at).trim().split('\n').slice(1).join('\n').trim()
+    if (note !== 'No review record.') problems.push('Write "No review record." under "## Deferred findings"')
+  }
 
   const lines = new Set(visible.split('\n').map((line) => line.trim()))
   for (const expected of [...(f.review.reviewer || []), ...(f.review.security || [])]) {

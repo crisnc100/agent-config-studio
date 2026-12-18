@@ -6,7 +6,7 @@ description: Single-pass, read-only code review of the current branch's committe
 # code-review — review → fix → one report
 
 Review the committed diff vs the remote's default branch (auto-detected from `origin/HEAD`) for **code correctness only** (not style, not product scope, not security: it runs with `--code-only`, so it never starts a security pass, whatever the review config says).
-One pass, read-only reviewer, findings come back to the seat, every HIGH and MEDIUM is fixed in-context without asking (rule 10 below), then one report.
+One pass, read-only reviewer, findings come back to the seat, the branch builder (or the seat when no builder wrote it) fixes every HIGH and MEDIUM without asking (rule 10 below), then one report.
 
 ## Step 1 — run the shared engine
 
@@ -31,7 +31,7 @@ To name one reviewer for a run: `REVIEW_REVIEWER=<family>` (or `codex`, `claude`
 
 Per-run knobs (env → config file → built-in): `REVIEW_EFFORT=xhigh` (raise codex reasoning), `REVIEW_BASE=origin/master` (non-standard default branch). The config files are `.claude/review-config.json` (this repo) and `~/.agent-config-studio/review-gate/config.json` (all projects). A repo file sets `verifyCmd`, `classifier`, `base` or a `pick` that names a command only while git doesn't track it; otherwise those are ignored with a warning. Check active config, the merge policy included: `node "$SCRIPT" --show-config`. The review log is `~/.agent-config-studio/review-log/review-log.jsonl` (an existing older log under `~/.claude` keeps being used until that folder exists).
 
-**Docs focus.** The builder commits updates to inaccurate docs, comments and context before review. An optional context pass called by the orchestrator also runs before review. If it ran after a fix and committed after the review being checked, use `--fix-check <review-id> --focus docs --context-commit <commit>`. The prompt checks the changes for untrue or unbacked claims, removed comments that carried a reason, and changed directives. With `REVIEW_PATHS`, `--focus docs` can also review a slice of comment and doc edits and report code-line changes.
+**Docs focus.** The builder commits updates to inaccurate docs, comments and context before review. An optional context pass called by the orchestrator runs once before review. The prompt checks the changes for untrue or unbacked claims, removed comments that carried a reason, and changed directives. With `REVIEW_PATHS`, `--focus docs` can also review a slice of comment and doc edits and report code-line changes.
 
 **Big diffs: review in slices.** The prompt inlines at most 120k characters of diff; over that, the run warns and names the largest top-level folders.
 Slice the one commit instead: run the review once per path group with `REVIEW_PATHS=<pathspec>,<pathspec>` (git pathspecs, comma- or newline-separated; config `paths` also works). A list that matches no changed file is refused.
@@ -61,9 +61,9 @@ Verify every finding against the actual code before fixing (you have the diff lo
 
 **No confirmation (rule 10).** Send every HIGH and MEDIUM straight to the fix round, or dispute it with proof; never ask which to fix. A finding that is really a product choice (bug or feature?) gets the safe fix by default and is named in the report so the operator can reverse it. LOWs are filed. **One report, after the fix round and the fix check:** what was fixed, what was deferred and what was filed, each with its numbers (rule 11), plus any product-choice fix the operator may reverse; fixing the filed items is optional. Clean reviews still need --close and tests; a clean report alone is not done.
 
-## Step 3 — apply the fixes in-context
+## Step 3 — apply the fixes
 
-Fix the real cause directly (you have the diff loaded; do NOT re-spawn a model to fix). Keep fixes minimal and faithful; never suppress or paper over. Then run the repo's linter/formatter on the changed files and commit before --close, never afterward. Fixes never get a full re-review. Every non-filed finding needs a fixed or rejected status; unknown keys and any severity field refuse:
+Send HIGH and MEDIUM findings to the builder that wrote the branch to fix the real cause. Fix them yourself only when no builder wrote it. Keep fixes minimal and faithful; never suppress or paper over. Then run the repo's linter/formatter on the changed files and commit before --close, never afterward. Fixes never get a full re-review. Every non-filed finding needs a fixed or rejected status; unknown keys and any severity field refuse:
 
 ```json
 {"f1":{"status":"fixed","response":"real"},"f2":{"status":"rejected","reason":"<why>","evidence":"<file:line or test>","response":"wrong","refutedBy":{"review":"<prior review id>","finding":"<prior finding id>"}}}

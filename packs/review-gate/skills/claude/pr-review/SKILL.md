@@ -42,7 +42,7 @@ The `--show-config` output’s `security` field is `security.run` as this review
 
 The builder commits changes to docs, comments and surrounding context made inaccurate by the work in their own commit before review. Commit the build folder as well.
 
-The orchestrator calls the context pass before review when the branch still needs help with affected docs or comments. In PR mode, write `builds/<slug>/context-brief.json`, run `--check-brief`, and check the writer’s commit with `--check-commit`. The writer puts evidence in `builds/<slug>/docs-table.json` for `pr-facts --check`. When the builder’s updates already cover the change, proceed to review.
+The orchestrator calls the context pass once before review when the branch still needs help with affected docs or comments. In PR mode, write `builds/<slug>/context-brief.json`, run `--check-brief`, and check the writer’s commit with `--check-commit`. The writer puts evidence in `builds/<slug>/docs-table.json` for `pr-facts --check`. When the builder’s updates already cover the change, proceed to review.
 
 Run the review **without** `--code-only`, so the security pass runs beside the code reviewer:
 
@@ -59,11 +59,11 @@ For every review, including slices, follow-up reviews and fix checks, pass `--pl
 Close once, at the tip: no `--close` runs before the fix check, so every fix is in the one close's view; a commit after the fix check is unseen until a slice reads it.
 
 1. **Fix round.** Every HIGH and MEDIUM, `f…` and `s…`, goes to the fix round without asking (rule 10): to the builder that wrote the branch, or applied here when no builder did. LOWs are filed. Commit the fixes.
-2. **One fix check.** Run it when the fix round committed. When the context pass ran after a fix and its commit followed the review being checked, include the docs focus:
+2. **One fix check.** Run it when the fix round committed. Use the original intent and plan.
    ```bash
-   REVIEW_AUTHOR="<builder family>" node "$SCRIPT" --fix-check <review-id> --plan <plan.md> "<intent>" --focus docs --context-commit <the context pass's commit>
+   REVIEW_AUTHOR="<builder family>" node "$SCRIPT" --fix-check <review-id> --plan <plan.md> "<intent>"
    ```
-   Use plain `--fix-check <review-id>` (with the same `REVIEW_AUTHOR`) when there is no post-review context commit. With the docs focus, the prompt names the context commit and checks its docs and comments against the code while reviewing the rest of the fix. It reads the full change from the base of every file changed since the review that the review did not read, and of every file a finding cites; its security pass reads the owed ones, and one that failed or was skipped makes the merge tier HIGH. Defer every fix-check finding with a reason, including docs findings. Only a HIGH introduced by the fix itself (`inFix: true`) gets one more look under code-review rule 3. Whatever that slice's fix check finds is deferred. The deferrals reach **Deferred findings** with their scores.
+   It reads the full change from the base of every file changed since the review that the review did not read, and of every file a finding cites; its security pass reads the owed ones, and one that failed or was skipped makes the merge tier HIGH. Defer every fix-check finding with a reason, including docs findings. Only a HIGH introduced by the fix itself (`inFix: true`) gets one more look under code-review rule 3. Whatever that slice's fix check finds is deferred. The deferrals reach **Deferred findings** with their scores.
 3. **Close, once.** At the tip, after every fix is committed: `node "$SCRIPT" --close <review-id> --status builds/<slug>/status.json` with the lane's tests: LOW and MEDIUM close with targeted tests (`--test-cmd "<targeted command>"`); HIGH closes with the test command CI runs when it finishes locally in about 15 minutes without Docker, otherwise with targeted tests and CI running the rest. At HIGH the close records the operator's `fullSuite` setting or "not configured". When the lane rises, the close names a security pass still owed. A clean review closes here too. A sliced review closes every slice at this same HEAD, one after another; a close lists what no pass read (`unseen`): slice exactly those files at the tip (`REVIEW_PATHS=…`) and close the slice.
 
 ## Step 4 — Nothing left between the close and the push

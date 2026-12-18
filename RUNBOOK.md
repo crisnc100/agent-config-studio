@@ -674,8 +674,7 @@ Run `--lane-json` for the lane and its reasons before review. An explicit
 The builder commits affected docs and comments with the build, in their
 own commit. When the orchestrator calls a context pass, it runs before
 review. Commit the fix round, run its fix check and close once at the tip.
-Use `--fix-check <review-id> --focus docs --context-commit <commit>` if a
-context-pass commit followed the review being checked. Defer fix-check
+Pass explicit intent and the plan when available to reviews, slices and fix checks. Defer fix-check
 findings with reasons. A HIGH introduced by a fix gets one more look
 under code-review rule 3.
 
@@ -689,4 +688,4 @@ HIGH merge tier.
 
 The PR body includes the exact **Deferred findings** heading and scores,
 the reviewer and security lines, visible unmet criteria and all changed
-existing test paths. Its other sections can follow the author's style.
+existing test paths. With no review record, put `No review record.` under that heading. Its other sections can follow the author's style.

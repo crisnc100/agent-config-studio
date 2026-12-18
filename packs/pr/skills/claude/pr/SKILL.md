@@ -60,7 +60,7 @@ The sections, by id (default titles; the user's style may retitle any but Deferr
 
 **The review states are three, and each is said as it is:**
 
-- `review.state` "absent": the review section says `not reviewed (no review gate)`. Leave Deferred findings out.
+- `review.state` "absent": the review section says `not reviewed (no review gate)`. Write only `No review record.` under Deferred findings.
 - `review.state` "in-progress": the review section says `review in progress — not closed at this commit`, with
   `review.reason`. Deferred findings stays, saying the review is not closed yet, so nothing is deferred so far.
   Never write "not reviewed" for a review in progress.
@@ -103,7 +103,7 @@ helper runs, and never overwritten. The user edits it by hand:
 
 - `sections`: the list above, in the order they appear; each `{ "id", "title", "on" }`, and the gif entry also
   `"urls": [ … ]` (one is picked by the branch name, so a rerun keeps the same one). A section left out of the list
-  is off. "Deferred findings" keeps its title and stays on whenever a review exists.
+  is off. "Deferred findings" keeps its title and always stays on.
 - `tone`: `"plain"` or `"technical"`. `emoji`: `true` or `false`.
 
 Anything else is ignored, with a warning in the helper's JSON.
