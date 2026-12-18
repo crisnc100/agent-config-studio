@@ -199,8 +199,8 @@ function docsTable(root, flag, plan, codeFiles, changed, branch) {
   try { doc = JSON.parse(readFileSync(join(root, path), 'utf8')) } catch (e) {
     return { path, rows: [], uncovered: codeFiles, problems: [`docs table: ${path} is not valid JSON (${e.message})`] }
   }
-  const rows = Array.isArray(doc?.rows) ? doc.rows : null
-  if (!rows) return { path, rows: [], uncovered: codeFiles, problems: [`docs table: ${path} must be { "rows": [ … ] }`] }
+  const rows = Array.isArray(doc) ? doc : doc?.rows
+  if (!Array.isArray(rows)) return { path, rows: [], uncovered: codeFiles, problems: [`docs table: ${path} must be an array or { "rows": [ … ] }`] }
   const problems = []
   const lineCount = new Map()
   const linesAt = (file) => {

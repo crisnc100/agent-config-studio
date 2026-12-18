@@ -261,6 +261,7 @@ tests/ui-clarity-g.mjs                                ci:offline
 # The review gate's and the PR pack's own tests. The ci:packs and ci:packs-macos ones run in
 # CI only, in the packs job (Linux and macOS) when a PR changes packs/ and always on main, on
 # LTS Node (ci.yml says why); the manual ones are in no gate, each for the reason on its line.
+packs/pr/tests/pr.docs-array.test.mjs                 ci:packs
 packs/pr/tests/pr.docs-table.test.mjs                 ci:packs ci-only
 # Asserts gh is absent with a PATH that keeps /usr/bin: a Linux runner has gh there, a Mac has it under Homebrew.
 packs/pr/tests/pr.test.mjs                            ci:packs-macos ci-only
