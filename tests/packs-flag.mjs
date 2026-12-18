@@ -39,7 +39,7 @@ console.log('\nflag: install, use, uninstall');
 
   const planted = 'gh' + 'p_' + 'Z9y8X7w6V5u4T3s2R1q0'.repeat(2);
   for (const [h, dir] of [['claude', claude], ['codex', codex]]) {
-    const w = sb.run(process.execPath, [path.join(dir, 'flag.mjs'), 'write'], { input: JSON.stringify({ what: `from ${h} with ${planted}`, severity: 'low', harness: h }) });
+    const w = sb.run(process.execPath, [path.join(dir, 'flag.mjs'), 'write'], { input: JSON.stringify({ what: `from ${h} with ${planted}`, severity: 'low', cause: 'tool-bug', reask: false, harness: h }) });
     ok(`the installed ${h} helper files a report in the temp HOME`, w.code === 0 && /^flagged \S+\n/.test(w.stdout), w.out);
   }
   const reports = path.join(sb.home, '.agent-config-studio/field-reports');

@@ -52,6 +52,8 @@ file a duplicate.
    {
      "harness": "codex",
      "severity": "medium",
+     "cause": "tool-bug",
+     "reask": false,
      "what": "The review gate refused the push and its message told the user to paste a shell command to unblock it.",
      "expected": "The gate names the fix for the agent to make; the user is never asked to run a command.",
      "rulesInForce": ["AGENTS.md: \"Never ask the operator to run --waive or the push override.\""],
@@ -64,6 +66,12 @@ file a duplicate.
    ```
 
    - `what` and `severity` (`low` | `medium` | `high`, your guess at the cost if it keeps happening) are required.
+   - Choose one required `cause`. Use `dropped-intent` when something the owner wanted was removed or lost,
+     `added-intent` for something added or enforced without being asked, `rule-gap` for missing guidance,
+     `rule-conflict` for contradictory guidance, `agent-ignored-rule` for a clear rule ignored, or `tool-bug` for faulty tooling.
+   - Set the required boolean `reask` to `true` if the owner had to repeat or explain the request again, otherwise `false`.
+   - Use `claude`, `codex`, `grok`, `agy` (Antigravity) or `cursor` for `harness`. Only Claude and Codex support automatic
+     transcript lookup. For other harnesses skip the lookup and omit optional transcript references unless the path is known.
    - `rulesInForce`: the exact words of the skill or rule, with where they come from. Quote; never paraphrase.
    - `toolCalls`: anything you quote yourself.
    - `excerpts` stores **references**, never transcript text: the transcript's path, the line numbers (a tool id
@@ -95,6 +103,7 @@ transcript): fix the input and run it again.
 When the user asks to review the reports (`/flag review`, "what's been flagged"):
 
 ```bash
+node "$FLAG" review                          # totals by cause over 30 days
 node "$FLAG" list --since 30d                 # one line each, newest first
 node "$FLAG" list --since 30d --project <name> --json   # the full reports, to read
 node "$FLAG" show <id>                        # the report, and its excerpts read from the transcript now
@@ -106,8 +115,8 @@ stored reports, so excerpts there are references; `show` resolves them (redacted
 whose sha256 no longer matches, and says when the transcript is gone. Older reports may carry copied transcript
 entries in `toolCalls`; read them as they are. Then:
 
-1. Read the reports in full, and group them by **cause**, not by symptom: the same rule misread three ways is one
-   group.
+1. Show the last 30 days by **cause** with report and re-ask counts. Missing fields are `unknown`. Only
+   explicit `true` counts as a re-ask. Read each group's reports in full.
 2. For each group, propose one concrete change: the file (a skill's SKILL.md, an AGENTS.md or CLAUDE.md section, a
    hook), the current text quoted, and the replacement text. Cite the report ids that support it.
 3. Say which reports do not support a change (a one-off, or the rule was right and the agent was wrong), and why.
