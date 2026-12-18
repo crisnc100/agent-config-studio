@@ -302,6 +302,7 @@ packs/review-gate/tests/review.security.test.mjs      ci:packs ci-only
 packs/review-gate/tests/review.skills.test.mjs        manual                        # fails on main: build (claude) finds no code block starting EFFORT_FLAG=() in packs/build/skills/claude/build/SKILL.md
 packs/review-gate/tests/review.slices.test.mjs        ci:packs ci-only
 packs/review-gate/tests/review.test.mjs               ci:packs ci-only
+packs/review-gate/tests/review.lanes.test.mjs         ci:packs ci-only
 packs/review-gate/tests/review.tier.test.mjs          ci:packs ci-only
 packs/review-gate/tests/review.usage.test.mjs         ci:packs ci-only
 packs/review-gate/tests/review.watch.test.mjs         ci:packs ci-only

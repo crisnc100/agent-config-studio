@@ -178,7 +178,6 @@ test('8 it fails closed: block-comment delimiters, regex literals, string contin
     ['src/a.js', JS, JS.replace('/**\n * The parser.\n */\n', ''), 'a removed block comment (delimiters change)'],
     ['src/b.js', 'const a = 1\n', 'const a = 1\n/* new */\n', 'an added block comment'],
     ['src/c.js', 'const re = /\\/*x/\nconst b = 2 // b\n', 'const re = /\\/*x/\nconst b = 2 // the b\n', 'a regex literal that looks like a comment start'],
-    ['src/d.js', 'if (ok) /"/.test(s)\n// note\nconst s = 1\n', 'if (ok) /"/.test(s)\n// a note\nconst s = 1\n', 'a slash with a quote after ), which may divide or open a regex'],
     ['src/e.js', 'const t = `a\n// not a comment\nb`\n', 'const t = `a\n// still not a comment\nb`\n', 'a template literal across lines'],
     ['src/f.py', 'def f():\n    """Doc.\n    # not a comment\n    """\n', 'def f():\n    """Doc.\n    # changed text\n    """\n', 'a triple-quoted string'],
     ['src/g.sh', "cat <<EOF\n# not a comment\nEOF\n", "cat <<EOF\n# changed\nEOF\n", 'a heredoc'],
@@ -217,6 +216,9 @@ const REGEXES = ['const TESTS = /(^|\\/)(tests?)\\/|\\.(test|spec)\\.[^/]+$|"x"/
   '// A two-line comment: "quoted", (in parens) and ✅,', '// kept as plain text.', 'export const n = 1 // n', ''].join('\n')
 test('12 a whole-line comment edit passes in a file with regex literals, the skill\'s docs table and .env comments pass; code still fails', () => {
   const pass = [
+    ['src/d.js', 'if (ok) /"/.test(s)\n// note\nconst s = 1\n', 'if (ok) /"/.test(s)\n// a note\nconst s = 1\n'],
+    ['src/z.js', 'const q = a /"/ 2\n// note\n', 'const q = a /"/ 2\n// a note\n'],
+    ['src/y.js', "const a = b\n  / 2; const s = '/'\n// note\n", "const a = b\n  / 2; const s = '/'\n// a note\n"],
     ['src/r.mjs', REGEXES, REGEXES.replace('// kept as plain text.', '// reworded: "still quoted" (still in parens) ✅.')],
     ['src/s.mjs', REGEXES, REGEXES.replace('// A two-line comment: "quoted", (in parens) and ✅,\n', '')],
     ['.env.example', '# The port it listens on\nPORT=3000\n', '# The port the server listens on (default "3000")\nPORT=3000\n'],
@@ -228,8 +230,6 @@ test('12 a whole-line comment edit passes in a file with regex literals, the ski
     ['src/u.mjs', REGEXES, REGEXES.replace('export const n = 1 // n', 'export const n = 1 // the n'), 'a trailing comment on a code line'],
     ['src/v.mjs', REGEXES, REGEXES.replace('// kept as plain text.', '/* kept as plain text. */'), 'a block-comment delimiter'],
     ['src/w.mjs', REGEXES, REGEXES.replace("|^test_'/", "|^test_x'/"), 'a changed regex'],
-    ['src/z.js', 'const q = a /"/ 2\n// note\n', 'const q = a /"/ 2\n// a note\n', 'a slash with a quote after an identifier (a /"/), which may divide'],
-    ['src/y.js', "const a = b\n  / 2; const s = '/'\n// note\n", "const a = b\n  / 2; const s = '/'\n// a note\n", 'a slash starting a line after an operand'],
     ['src/aa.mjs', 'const q = {} / 2; const t = tag`a/\n// in the template\n`; // end `\n', 'const q = {} / 2; const t = tag`a/\n// changed template text\n`; // end `\n', 'a division after }, then a template across lines'],
     ['src/ab.ts', 'const n = a! / 2; const t = `x/\n// in the template\n`; // end `\n', 'const n = a! / 2; const t = `x/\n// changed template text\n`; // end `\n', 'a division after a TS non-null !'],
     ['src/ac.rs', 'let n = f()? / 2; let s = "x/\n// in the string\n"; // end "\n', 'let n = f()? / 2; let s = "x/\n// changed string text\n"; // end "\n', 'a division after a Rust ?'],
@@ -256,8 +256,7 @@ test('12 a whole-line comment edit passes in a file with regex literals, the ski
   }
 })
 
-// Frozen copies of the lines that kept review.mjs, tools/ask-model.mjs, public/app.js, server.js and public/packs-view.js
-// unreadable; a pack test never reads those live files.
+// Frozen examples keep each syntax case covered even when the source files change.
 const SHAPES = readFileSync(join(dirname(SCRIPT), '..', '..', '..', 'tests', 'fixtures', 'context-pass-shapes.txt'), 'utf8')
 const swap = (text, from, to) => { assert.ok(text.includes(from), from); return text.replace(from, () => to) }
 test('13 comment edits pass in a file holding every shape that kept the biggest runtime files unreadable; a code edit in each shape fails', () => {
@@ -482,4 +481,51 @@ test('close once: --check-commit treats a .mdx page as code, since its JSX and i
   assert.equal(run(['--check-commit', jsx]).status, 1)
   const md = commit({ 'docs/guide.md': '# Guide\n\nThe add helper adds one, always.\n' })
   assert.equal(run(['--check-commit', md]).status, 0, 'plain Markdown stays prose')
+})
+
+test('ambiguous slashes cannot hide string, template, directive or code edits', () => {
+  const prefix = 'if (ok) /"/.test(s)\n'
+  const cases = [
+    ['string.js', "const s = 'before\\\n// text\\\nafter'\n"],
+    ['template.mjs', 'const t = `before\n// text\nafter`\n'],
+    ['directive.ts', '// @ts-ignore text\nrun()\n'],
+    ['code.js', 'const text = 1\n// note\n'],
+    ['regex.js', 'const re = /text/\n// note\n'],
+    ['block.js', '/* text */\n'],
+    ['doc.js', '/** text */\n'],
+  ].map(([name, text]) => [name, prefix + text, prefix + text.replace('text', 'other')])
+  const got = verdicts(cases)
+  for (const [name] of cases) assert.equal(got[name], false, name)
+})
+
+test('a writer can reword whole comment lines in the gate and model launcher', () => {
+  const paths = ['packs/review-gate/runtime/review.mjs', 'tools/ask-model.mjs']
+  const cases = paths.map((path) => {
+    const source = readFileSync(join(dirname(SCRIPT), '../../..', path), 'utf8')
+    const target = source.match(/^ *\/\/ .*model, effort,$/m)?.[0] || source.match(/^\/\/ .+$/m)[0]
+    return [path, source, source.replace(target, () => target + ' team flag,')]
+  })
+  assert.deepEqual(verdicts(cases), Object.fromEntries(paths.map((path) => [path, true])))
+  const code = cases.map(([path, , source]) => [path, source + 'const original = 1\n', source + 'const original = 2\n'])
+  assert.deepEqual(verdicts(code), Object.fromEntries(paths.map((path) => [path, false])))
+})
+
+test('Python comments outside multiline docstrings and config comments stay editable', () => {
+  const py = '"""Long\n# literal\n"""\n# banner\nvalue = 1\n'
+  assert.deepEqual(verdicts([
+    ['validate.py', py, py.replace('# banner\n', '')],
+    ['seed.py', py, py.replace('# literal', '# edit')],
+    ['sqlbuild.py', py, py.replace('value = 1', 'value = 2')],
+    ['.env.example', '# old\nKEY=value\n', '# current\nKEY=value\n'],
+  ]), { 'validate.py': true, 'seed.py': false, 'sqlbuild.py': false, '.env.example': true })
+})
+
+test('a pinned generated module names its block even when a docs table accompanies it', () => {
+  const guide = '<!-- docs:module -->\nOperator instructions.\n<!-- /docs:module -->\n'
+  commit({ 'docs/guide.md': guide, 'tests/guide.test.js': 'assert(guide.includes("Operator instructions."))\n' })
+  const sha = commit({ 'docs/guide.md': guide.replace('Operator', 'PDF'), 'builds/guide/docs-table.json': '[]\n' })
+  const result = run(['--check-commit', sha])
+  assert.equal(result.status, 1)
+  assert.ok(result.json.problems.some((p) => p.includes('inside the generated block docs:module')), result.out)
+  assert.ok(result.json.problems.every((p) => p.startsWith('docs/guide.md:')), result.out)
 })
