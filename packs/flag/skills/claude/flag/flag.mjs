@@ -10,10 +10,11 @@
  *   node flag.mjs write < report.json        # one report from JSON on stdin; prints its id and path
  *   node flag.mjs find --transcript <path|auto> --text <s> [--harness claude|codex]
  *   node flag.mjs list [--since 2026-11-01|7d|24h] [--project <name|path>] [--json]
+ *   node flag.mjs review [--project <name|path>] [--json]
  *   node flag.mjs show <id> [--refs-only]
  *
  * The input is JSON, never argv, so nothing in it sits in a process list or shell history:
- *   { "what", "severity": "low|medium|high", "expected", "rulesInForce": [], "toolCalls": [],
+ *   { "what", "cause", "reask", "severity": "low|medium|high", "expected", "rulesInForce": [], "toolCalls": [],
  *     "agentTake", "harness", "model", "transcript": "<path>|auto",
  *     "excerpts": { "lines": ["120-140"], "toolIds": ["toolu_…", "call_…"] } }
  * Excerpts are stored as references, never as text: the transcript's real path, the line numbers (a tool id
@@ -36,8 +37,9 @@ import { fileURLToPath } from 'node:url'
 const HOME = process.env.HOME || ''
 const REPORTS = join(HOME, '.agent-config-studio', 'field-reports')
 const SEVERITIES = ['low', 'medium', 'high']
-const HARNESSES = ['claude', 'codex', 'grok']
-const INPUT_KEYS = ['what', 'severity', 'expected', 'rulesInForce', 'toolCalls', 'agentTake', 'harness', 'model', 'transcript', 'excerpts']
+const HARNESSES = ['claude', 'codex', 'grok', 'agy', 'cursor']
+const CAUSES = ['rule-gap', 'rule-conflict', 'agent-ignored-rule', 'tool-bug', 'dropped-intent', 'added-intent']
+const INPUT_KEYS = ['what', 'severity', 'cause', 'reask', 'expected', 'rulesInForce', 'toolCalls', 'agentTake', 'harness', 'model', 'transcript', 'excerpts']
 const MAX_STRING = 20000
 const MAX_SCAN = 1 << 20
 const SCAN_PER_CHAR = 32
@@ -530,6 +532,8 @@ export function buildReport(input, now = new Date()) {
   if (!SEVERITIES.includes(input.severity)) refuse(`severity must be one of ${SEVERITIES.join(', ')}`)
   const harness = input.harness ?? detectHarness()
   if (!HARNESSES.includes(harness)) refuse(`harness must be one of ${HARNESSES.join(', ')}`)
+  if (!CAUSES.includes(input.cause)) refuse(`cause must be one of ${CAUSES.join(', ')}`)
+  if (typeof input.reask !== 'boolean') refuse('reask must be a boolean')
   const transcript = resolveTranscript(optText(input.transcript, 'transcript'), harness)
   const lines = transcript.path ? readTranscript(transcript.path) : null
   if (input.excerpts !== undefined && !lines) refuse('excerpts need a transcript (a path, or "auto")')
@@ -542,13 +546,16 @@ export function buildReport(input, now = new Date()) {
     harness,
     model: optText(input.model, 'model') || (lines && modelOf(lines)) || null,
     severity: input.severity,
+    cause: input.cause,
+    reask: input.reask,
     what: input.what,
     expected: optText(input.expected, 'expected'),
     rulesInForce: asList(input.rulesInForce),
     toolCalls: quoted,
     agentTake: optText(input.agentTake, 'agentTake'),
     transcript: transcript.path,
-    transcriptHow: transcript.how,
+    transcriptHow: !transcript.path && !['claude', 'codex'].includes(harness)
+      ? 'Transcript optional for this harness (no automatic path)' : transcript.how,
   }
   const ref = input.excerpts !== undefined ? excerptRef(transcript.path, lines, input.excerpts) : null
   // The referenced lines and their tools' calls and results go through the redactor only so a secret found there is
@@ -605,6 +612,8 @@ function readReport(file) {
   if (!lstatSync(file).isFile()) refuse('not a plain file (a link is never followed)')
   const r = JSON.parse(readFileSync(file, 'utf8'))
   if (!r || typeof r !== 'object' || ['id', 'ts', 'what'].some((k) => typeof r[k] !== 'string')) refuse('not a field report')
+  if (!CAUSES.includes(r.cause)) r.cause = 'unknown'
+  if (typeof r.reask !== 'boolean') r.reask = 'unknown'
   return r
 }
 
@@ -722,6 +731,19 @@ function main(argv) {
     }
     return 0
   }
+  if (cmd === 'review') {
+    const reports = listReports({ since: parseSince('30d'), project: opt.project })
+    const rows = [...CAUSES, 'unknown'].map(cause => {
+      const group = reports.filter(r => r.cause === cause)
+      return { cause, count: group.length, reasks: group.filter(r => r.reask === true).length }
+    })
+    if (opt.json) console.log(JSON.stringify(rows, null, 2))
+    else {
+      console.log('Cause\tReports (30 days)\tRe-asks')
+      for (const r of rows) console.log([r.cause, r.count, r.reasks].join('\t'))
+    }
+    return 0
+  }
   if (cmd === 'list') {
     const reports = listReports({ since: opt.since ? parseSince(opt.since) : null, project: opt.project })
     if (opt.json) process.stdout.write(`${JSON.stringify(reports, null, 2)}\n`)
@@ -740,7 +762,7 @@ function main(argv) {
     if (report.excerpts && !opt.refsOnly) process.stdout.write(resolveExcerpts(report.excerpts, report))
     return 0
   }
-  refuse(`unknown command ${cmd} (write | find | list | show)`)
+  refuse(`unknown command ${cmd} (write | find | list | review | show)`)
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {

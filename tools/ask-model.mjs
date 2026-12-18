@@ -123,12 +123,14 @@ const USAGE = 'usage: ask-model (--role <role> [--second] | --family <family> [-
   + '\n  --x-search: grok only; leaves x_keyword_search, x_semantic_search, x_user_search and x_thread_fetch; open_page and open_page_with_find '
   + 'cannot be disallowed by name; each run is checked afterwards against grok\'s session record'
   + '\n  --build: uses the tested agy version with normal Antigravity permissions, or codex under its workspace-write sandbox; requires --family or --role builder and an explicit canonical Git worktree root in --cwd'
+  + '\n  --goal <text> and --stage phase|fix|polish|resume: optional build log fields for --build or --record-build'
+  + '\n  --duration-ms <n>: optional elapsed milliseconds for --record-build only'
   + '\n  --allow-command: an agy --build only, up to 16 times; gives agy a session allow rule for that one command string (letters, digits, spaces and _ - . / : = @ , + " \' only)'
   + '\n  --timeout-min: an agy call only; agy\'s print timeout in whole minutes (default 30, or ASK_MODEL_AGY_TIMEOUT_MIN)'
   + '\n  --resume: a codex --build only; continues the thread id an earlier codex build reported as threadId'
   + '\n  --record-build: records a build that did not run through ask-model (route "native-subagent") to build-log.jsonl without running any model; requires --family, --cwd, --head-before <sha> and --prompt-file'
   + '\n  --outcome: a --record-build only; completed, failed or interrupted (without it, completed and exitCode are null and answerMissing is omitted)';
-const VALUE_FLAGS = { '--role': 'role', '--family': 'family', '--effort': 'effort', '--effort-from': 'effortFrom', '--prompt-file': 'promptFile', '--schema': 'schemaFile', '--cwd': 'cwd', '--resume': 'resume', '--head-before': 'headBefore', '--outcome': 'outcome', '--timeout-min': 'timeoutMin' };
+const VALUE_FLAGS = { '--goal': 'goal', '--stage': 'stage', '--duration-ms': 'durationMs', '--role': 'role', '--family': 'family', '--effort': 'effort', '--effort-from': 'effortFrom', '--prompt-file': 'promptFile', '--schema': 'schemaFile', '--cwd': 'cwd', '--resume': 'resume', '--head-before': 'headBefore', '--outcome': 'outcome', '--timeout-min': 'timeoutMin' };
 const RECORD_OUTCOMES = new Set(['completed', 'failed', 'interrupted']);
 // --allow-command strings become agy rules, command(<string>), for one build. The live probes saw such a rule let through
 // the one command written in it; whether agy matches a rule exactly or as a prefix is unverified. So the set leaves out
@@ -1217,6 +1219,14 @@ function parse(argv) {
     if (agyTimeoutMin(o.timeoutMin) === null) return { error: `--timeout-min takes a whole number of minutes, 1 to ${AGY_TIMEOUT_MIN_MAX}, not ${JSON.stringify(o.timeoutMin)}` };
     o.timeoutMin = agyTimeoutMin(o.timeoutMin);
   }
+  if (!o.build && !o.recordBuild && (o.goal !== undefined || o.stage !== undefined)) return { error: '--goal and --stage require --build or --record-build' };
+  if (o.goal !== undefined && !o.goal.trim()) return { error: '--goal needs a value' };
+  if (o.stage !== undefined && !['phase', 'fix', 'polish', 'resume'].includes(o.stage)) return { error: '--stage takes phase, fix, polish or resume' };
+  if (o.durationMs !== undefined) {
+    if (!o.recordBuild) return { error: '--duration-ms is only for --record-build' };
+    if (!/^\d+$/.test(o.durationMs) || !Number.isSafeInteger(Number(o.durationMs))) return { error: '--duration-ms takes a nonnegative integer' };
+    o.durationMs = Number(o.durationMs);
+  }
   if (o.headBefore !== undefined && !o.recordBuild) return { error: '--head-before is only for --record-build' };
   if (o.outcome !== undefined && !o.recordBuild) return { error: '--outcome is only for --record-build' };
   if (o.recordBuild) {
@@ -1604,9 +1614,10 @@ function createPostflightGuard() {
   return guard;
 }
 
-function buildLogRecord({ family, model, effort, route, cwd, branch, briefHash, threadId = null, exitCode = null, completed = null, outcome = null, answerMissing, git }) {
+function buildLogRecord({ goal, stage, durationMs, family, model, effort, route, cwd, branch, briefHash, threadId = null, exitCode = null, completed = null, outcome = null, answerMissing, git }) {
   return {
     ts: new Date().toISOString(),
+    goal, stage, durationMs,
     family,
     model,
     effort: effort || null,
@@ -2436,6 +2447,7 @@ async function main(argv) {
     let repoRoot = gitStart.repo.root;
     try { repoRoot = fs.realpathSync.native(repoRoot); } catch {}
     const record = buildLogRecord({
+      goal: o.goal, stage: o.stage, durationMs: o.durationMs,
       family: m.family,
       model: m.id,
       effort: m.effort || null,
@@ -2475,6 +2487,7 @@ async function main(argv) {
   let agyTmp = null;
   let codexTmp = null;
   let buildMeta = null;
+  let buildDurationMs;
   const postflight = o.build ? createPostflightGuard() : null;
   const finish = async (exit) => {
     grokCall?.done();
@@ -2503,6 +2516,7 @@ async function main(argv) {
         else if (!result.error.includes('postflight interrupted by')) result.error = `${result.error} ${note}`;
       }
       const record = buildLogRecord({
+        goal: o.goal, stage: o.stage, durationMs: buildDurationMs,
         family: m.family,
         model: m.id,
         effort: m.effort || null,
@@ -2671,8 +2685,10 @@ async function main(argv) {
   let args;
   try { args = argvFor(vendor, { ...m, prompt, cwd, mode, mcpOff, schema, logFile, geminiDir, allowCommands: o.allowCommands ?? [], resultFile, resume: o.resume ?? null, timeoutMin }); } catch (e) { result.error = `${e.message} — ${vendor} was not run`; return finish(4); }
   const gitStart = o.build ? buildGitStart(cwd) : null;
+  const started = performance.now();
   const r = wall ? await run(SANDBOX_EXEC, agyWall(wall, [bin, ...args]), cwd, env)
     : await run(bin, args, cwd, env, { nativeBuild: o.build, postflight, ...(vendor === 'claude' && { input: prompt }) });
+  if (o.build) buildDurationMs = Math.round(performance.now() - started);
   // A call grok refused for want of approval leaves only this line, and grok still exits 0.
   if (vendor === 'grok') {
     for (const line of String(r.stderr || '').split('\n')) if (/permission required:/.test(line)) process.stderr.write(`ask-model: grok: ${line.trim()}\n`);
