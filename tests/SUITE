@@ -103,6 +103,7 @@ tests/roles-writer.mjs                                ci:offline
 tests/builder-settings.mjs                            ci:offline
 # Both build skills run their saved owner through stub worker CLIs, with no provider calls.
 tests/build-builder-skill.mjs                         ci:offline
+tests/build-eval-fields.mjs                           ci:offline
 # Paused accounts: role resolution skips them; model-id, ask-model and the reviewer pool follow.
 tests/roles-pause.mjs                                 ci:offline
 # acs pause / acs resume through bin/acs, and the stale-resolver refusal (temp HOME).
