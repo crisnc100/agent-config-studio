@@ -48,8 +48,8 @@ approves it or not — never substitute a model silently.
 
 ## Step 1 — Build the advisory brief (the quality lever)
 
-The advisor has zero session context. A thin brief produces generic advice; do not skip this. Write
-`advisor-brief.md` (in the task folder, e.g. `builds/<slug>/`, else a scratch dir) with:
+The advisor has zero session context. A thin brief produces generic advice; do not skip this. Read
+`model-id --flavor <family>` for each family that will answer, then write `advisor-brief.md` (in the task folder, e.g. `builds/<slug>/`, else a scratch dir) with:
 
 1. **THE ASK** — what the user wants this session, in their terms, with the operator's intent and decisions the
    architect added when it approved the call. One paragraph.

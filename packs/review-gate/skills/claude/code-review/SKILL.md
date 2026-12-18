@@ -125,7 +125,7 @@ Read the branch’s lane with `node "$REVIEW_SCRIPT" --lane-json` before reviewi
 
 | Command | Reviewer | When |
 |---|---|---|
-| `/code-review` | The pool pick — **one agent** (no `REVIEW_REVIEWER`; set `REVIEW_AUTHOR`) | The default. Everyday PRs. |
+| `/code-review` | The pool pick — **one agent** (no `REVIEW_REVIEWER`; set `REVIEW_AUTHOR`) | The default tier, for spot checks and build phase checkpoints. A branch ready for its PR is reviewed through `/pr-review`. |
 | `/code-review premium` | **The `judge` role's family — ONE agent, one comprehensive pass, never a team** (`REVIEW_REVIEWER=<judge family>`) at its flavor effort | The premium judgment pass. Reserve for changes where being wrong is expensive (payments, order logic, auth, migrations). |
 | `/code-review both` | The pool pick, then the `judge` role's family as double-check | Maximum confidence: run both, present ONE merged list — findings both flagged first (near-certain real), then each one's uniques. If the pool pick is already that family, the second run is the first pool family on another vendor. |
 | `/code-review claude` | Claude multi-agent team (`REVIEW_REVIEWER=claude`; its lenses run on the reviewer role's Claude families, in role order) — the ONLY multi-agent tier | Only when the user names it. With no Claude family in the reviewer role, it stops and says so. |

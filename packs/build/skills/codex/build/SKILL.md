@@ -14,7 +14,7 @@ The Grade and the close use the review gate's installed runtime (the review-gate
 | Path | When it fits | How it runs |
 |---|---|---|
 | Routine direct | Bounded, reversible, mechanical work with clear checks | Follow the working agreement's inline rule. Record acceptance inline. |
-| Lightweight | A small, single outcome a builder can deliver in one call | Use the existing brief or state the outcome and bar inline for approval. Brief the builder with the builder brief contract below. Verify the committed diff and run `/code-review`. |
+| Lightweight | A small, single outcome a builder can deliver in one call | Use the existing brief or state the outcome and bar inline for approval. Brief the builder with the builder brief contract below. Verify the committed diff, and run `/pr-review` when the branch is ready for its PR (a checkpoint before that may use `/code-review`). |
 | Full | Work that needs planning, coordination, or checkpoints | Use the four phases below with the existing plan and approvals. |
 
 A pure question uses the question or investigation workflow. If the scope or evidence outgrows a lightweight brief, write the plan and use the full loop.
@@ -152,7 +152,7 @@ When output misses the bar, check the brief first. Fix any gap and re-issue it t
 
 ## The builder brief
 
-Every brief a builder gets has the same contract, on every path and every route: a lightweight call, each phase, a fix round and a resume handoff alike. The builder has no other context, so the brief is self-contained and has these six parts.
+Every brief a builder gets has the same contract, on every path and every route: a lightweight call, each phase, a fix round and a resume handoff alike. The builder has no other context, so the brief is self-contained and has these six parts. Read `model-id --flavor <family>` for the recorded builder before writing it.
 
 - **DONE MEANS:** the observable outputs on every relevant path, early returns included, never only a purpose. Name exactly what the check measures, and the source of truth for any exception. Never call a sibling path "handled" unless it needs no change; say what must be true on it. In a fix round, the finding's text and the goal it implies. A phase's steps go here with their pass/fail checks. Any approach the orchestrator has in mind is labeled a suggestion, and the builder says so before building if it sees a problem with it.
 - **READ FIRST:** what the orchestrator already knows that changes how the work behaves or is checked: overrides and config, earlier review findings on the same code, and the test command the repo's gate really runs. One line each, with its source; no new search for this. Reading a file grants no permission to edit it.
@@ -180,7 +180,7 @@ Each "not handled" becomes a fix brief or a line in the report.
 
 ## Dispatch the recorded builder
 
-This is the one place a builder is launched. Give each worker its builder brief (the contract above) and point `BRIEF_FILE` at that complete brief. The worker runs its checks and commits the phase. On every route below, the builder never pushes, opens a PR, merges, or runs reviews, grades or other models; the orchestrator handles those. A new phase uses a fresh worker with the plan and handoff. For a callback or an unfinished phase, use its saved worker session when the route supports resume. Otherwise hand off the checkpoint using the same family and effort. Fixes use the active task owner and the same dispatch rules. Take the first route that can run the recorded family:
+This is the one place a builder is launched. Give each worker its builder brief (the contract above, written after reading `model-id --flavor "$BUILDER"`) and point `BRIEF_FILE` at that complete brief. The worker runs its checks and commits the phase. On every route below, the builder never pushes, opens a PR, merges, or runs reviews, grades or other models; the orchestrator handles those. A new phase uses a fresh worker with the plan and handoff. For a callback or an unfinished phase, use its saved worker session when the route supports resume. Otherwise hand off the checkpoint using the same family and effort. Fixes use the active task owner and the same dispatch rules. Take the first route that can run the recorded family:
 
 1. **An app delegate shown in the thread.** When the app running this session offers a delegate it shows in the thread (any vendor, in its own worktree), launch the recorded family there with the recorded model ID and effort. The operator can watch and answer it there.
 2. **A native subagent** when the recorded model is this harness's own vendor: for a `gpt-…` model, use a native Codex subagent on the recorded model and effort. Select those explicitly in the native agent controls and give the worker the self-contained brief. Use fresh context if required to set model and effort. If the native controls cannot honor the recorded settings, surface that blocker.
@@ -358,7 +358,7 @@ Skip recheck when there were no failed criteria. It needs no close of its own. A
 
 - The verifier never edits — all gate calls are read-only.
 - The grader is never the author's context. Cross-vendor per crossFamily (the grader pick above); a same-vendor grader is allowed and named in the handoff with the pick's `why`; if no gate can run, it is NOT RUN.
-- Never delete, skip, weaken, or narrow a test to make a criterion pass. A gamed check is a failed build.
+- Never delete, skip, weaken, or narrow a test to make a criterion pass. A gamed check is a failed build. If a check seems wrong, the builder reports it to its owner and never loosens it; the owner decides under the working agreement's test-change rule, a question of intent or scope goes to the architect (the brief's STOP), and an approved test change needs the operator's approval only when the repo's instructions or the brief protect that test.
 - A FAIL from Grade is not optional: fix it, or surface to the driver why the criterion is wrong.
 - Builders commit at every phase end; never push or open a PR. The orchestrator pushes and opens the PR with the review summary. Agents merge only through merge.mjs, which follows the review gate's merge policy (default off: the operator merges). Never gh pr merge, auto-merge or the merge button. Builders never run reviews, grades or other models themselves.
 

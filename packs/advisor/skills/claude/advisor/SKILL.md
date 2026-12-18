@@ -43,7 +43,7 @@ If the role has no second opinion, `second` and `both` are unavailable: say so a
 
 ## Step 1 — Build the advisory brief (the quality lever)
 
-The advisor has zero session context. A thin brief produces generic advice; do not skip this. Write `advisor-brief.md` (in the task folder, e.g. `builds/<slug>/`, or a scratch folder) with:
+The advisor has zero session context. A thin brief produces generic advice; do not skip this. Read `model-id --flavor <family>` for each family that will answer, then write `advisor-brief.md` (in the task folder, e.g. `builds/<slug>/`, or a scratch folder) with:
 
 1. **THE ASK** — what the user wants this session, in their terms, with the operator's intent and decisions the architect added when it approved the call. One paragraph.
 2. **WHAT WE KNOW** — conclusions from the codebase and conversation (never raw file dumps). Include what already exists that overlaps.
