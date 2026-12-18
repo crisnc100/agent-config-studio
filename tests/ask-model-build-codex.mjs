@@ -451,15 +451,18 @@ test('a codex build appends one build-log line on success and on failure, and sk
 
   // Clean build appends exactly one line with all plan fields.
   fs.rmSync(nested, { recursive: true, force: true });
-  const ok = f.ask(['--effort', 'high'], { kind: 'commit' });
+  const ok = f.ask(['--effort', 'high', '--goal', 'keep changes', '--stage', 'fix'], { kind: 'commit' });
   assert.equal(ok.status, 0, ok.stderr);
   const head1 = f.gitIn('rev-parse', 'HEAD');
   let lines = readBuildLog(logFile);
   assert.equal(lines.length, 1);
   assert.equal(typeof lines[0].ts, 'string');
   assert.ok(!Number.isNaN(Date.parse(lines[0].ts)), lines[0].ts);
+  assert.ok(Number.isSafeInteger(lines[0].durationMs) && lines[0].durationMs > 0);
   assert.deepEqual({ ...lines[0], ts: null }, {
     ts: null,
+    durationMs: lines[0].durationMs,
+    goal: 'keep changes', stage: 'fix',
     family: 'sol',
     model: SOL,
     effort: 'high',
@@ -556,7 +559,7 @@ test('--record-build appends a native-subagent line from head-before to HEAD wit
 
   // Without --outcome, --record-build never claims an outcome: completed and exitCode are null, answerMissing and outcome omitted.
   const rec = spawnSync(process.execPath, [
-    ASK, '--record-build', '--family', 'opus', '--cwd', f.work, '--head-before', base, '--prompt-file', f.prompt, '--effort', 'xhigh',
+    ASK, '--record-build', '--goal', 'keep changes', '--stage', 'resume', '--duration-ms', '0', '--family', 'opus', '--cwd', f.work, '--head-before', base, '--prompt-file', f.prompt, '--effort', 'xhigh',
   ], { cwd: f.work, env: f.env, encoding: 'utf8', timeout: 15_000 });
   assert.equal(rec.status, 0, rec.stderr);
   assert.deepEqual(f.started(), [], 'no model CLI is started');
@@ -566,6 +569,7 @@ test('--record-build appends a native-subagent line from head-before to HEAD wit
   assert.ok(!Number.isNaN(Date.parse(lines[0].ts)), lines[0].ts);
   assert.deepEqual({ ...lines[0], ts: null }, {
     ts: null,
+    goal: 'keep changes', stage: 'resume', durationMs: 0,
     family: 'opus',
     model: MODELS.opus,
     effort: 'xhigh',
@@ -632,6 +636,9 @@ test('--record-build appends a native-subagent line from head-before to HEAD wit
 
   // Missing or invalid flags exit 64; nonexistent commit sha exits 4.
   for (const [label, args, status, pattern] of [
+    ['invalid stage', ['--build', '--stage', 'bogus', '--family', 'sol', '--cwd', f.work, '--prompt-file', f.prompt], 64, /--stage takes/],
+    ['invalid duration', ['--record-build', '--duration-ms', '1.5', '--family', 'opus', '--cwd', f.work, '--head-before', base, '--prompt-file', f.prompt], 64, /--duration-ms takes/],
+    ['duration override', ['--build', '--duration-ms', '2', '--family', 'sol', '--cwd', f.work, '--prompt-file', f.prompt], 64, /--duration-ms is only/],
     ['missing --head-before', ['--record-build', '--family', 'opus', '--cwd', f.work, '--prompt-file', f.prompt], 64, /--record-build requires --head-before/],
     ['--head-before without --record-build', ['--family', 'opus', '--head-before', base, '--prompt-file', f.prompt], 64, /--head-before is only for --record-build/],
     ['--outcome without --record-build', ['--family', 'opus', '--outcome', 'completed', '--prompt-file', f.prompt], 64, /--outcome is only for --record-build/],
