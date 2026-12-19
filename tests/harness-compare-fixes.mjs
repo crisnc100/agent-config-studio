@@ -301,16 +301,16 @@ console.log('\nthe order calls run in');
 
 console.log('\nisolated calls drop an inherited effort override');
 {
-  const { getHarness, clearNow, spawnContained } = await import('../lib/harness.js');
+  const { getHarness, runContained } = await import('../lib/harness.js');
   const out = path.join(work, 'env-seen.jsonl');
   const bin = path.join(work, 'env-cli');
   fs.writeFileSync(bin, `#!${process.execPath}\nrequire('fs').appendFileSync(${J(out)}, JSON.stringify({ e: process.env.CLAUDE_CODE_EFFORT_LEVEL ?? null }) + '\\n');\n`, { mode: 0o755 });
-  const run = (opts) => new Promise((resolve, reject) => {
-    const desc = getHarness('claude');
-    const clearance = clearNow({ descriptor: desc, binary: bin, cwd: work });
-    const { child } = spawnContained({ descriptor: desc, binary: bin, opts, prompt: 'p', cwd: work, clearance });
-    child.on('close', resolve); child.on('error', reject);
-  });
+  // Through runContained, the runner's own path: the fake records its env and exits without a stream, so the turn
+  // itself is refused; only what the child saw matters here.
+  const run = async (opts) => {
+    const handle = runContained({ descriptor: getHarness('claude'), binary: bin, opts, prompt: 'p', cwd: work, initDeadlineMs: 5000 });
+    await handle.done.catch(() => {});
+  };
   const before = process.env.CLAUDE_CODE_EFFORT_LEVEL;
   process.env.CLAUDE_CODE_EFFORT_LEVEL = 'high';
   try {
