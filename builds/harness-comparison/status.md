@@ -1,19 +1,28 @@
 # Status
 
-- Phase 1 (Harness overview): built; the phase 1 review's eleven MEDIUM findings fixed (see log.md).
-- Phase 2 (paired comparison): built and committed.
-- PR review fix round: all 28 findings fixed with tests (see log.md); ready for the fix check.
+Both phases built, reviewed and closed. `origin/main` (640cfe3e) merged in, no conflicts. Review: four slices (astra code, mythos security), all closed at the tip; `--summary` passes.
 
 ## Criteria
-- C1–C4: met (phase 1; f1–f11 fixes in `tests/harness-overview-fixes.mjs`, `tests/harness-ui.mjs`).
-- C5: met. `tests/harness-compare-unit.mjs` (folders, readiness), `tests/harness-compare-route.mjs` (inventory, empty home).
-- C6: met. Route refusals: 0 and 6 scenarios, duplicate, unknown id, a path as id.
-- C7: met. Preview lists every call with sizes; the stub's call count is unchanged by preview and refusals.
-- C8: met. Prompt unit test (identical but the instructions); route test (same model and effort, both hashes, changed source refuses start).
-- C9: met. Verdict unit tests per branch (older checks shown, never deciding); UI test of each part, verdict, notes and summary.
-- C10: met. Both briefs in the API and the page; history read back from a new app instance; a record left running reads as interrupted.
-- C11: met. No shell; ids server-made and checked; traversal refused; answer file and key never in the writer prompt, and a scenario listing an answer as context is not ready; fixture repo HEAD and status unchanged; isolated argv (no tools, MCP, settings or session) shown in the wiring test; `tests/guards.mjs` unchanged and passing.
-- C12: met. The route test proves the fake CLI never started with the stub runner.
-- C13, C14: for the owner's read of the page strings. The older checks are labeled in data and UI.
-- C15: see the report's check list.
-- C16: for the orchestrator (real local discovery, read-only).
+
+| ID | Expected | Observed | Evidence | Verdict |
+|---|---|---|---|---|
+| C1 | One Harness sidebar item opens the page with its four parts | Present; nav tests and UI test pass | `tests/harness-ui.mjs`, `tests/shell.mjs`, `tests/reshape-nav.mjs` | PASS |
+| C2 | `GET /api/harness` returns the sections as JSON, read-only | 200 with roles, workflow, instructions, sources, evidence, scenarios, results; real-machine run read the local setup | `tests/harness-route.mjs`; local temp-home run | PASS |
+| C3 | Instruction files, pack sources, honest unknowns | Covered, including installer homes, Antigravity's agreement, custom CLIs, Cursor delivery | `tests/harness-overview.mjs`, `tests/harness-overview-fixes.mjs` | PASS |
+| C4 | Evidence counts for 14 days, no transcripts, empty states | Newest records kept under the cap; transcript scan off; `tests/loop-report.mjs` unchanged | same tests + loop-report | PASS |
+| C5 | Scenario inventory from configured folders; empty state | Six local situations found and ready (temp-home run); fixtures cover refusals | `tests/harness-compare-route.mjs`; local run | PASS |
+| C6 | 1–5 situations; refuses 0, 6+, unknown, paths | Refusals tested, no calls made | `tests/harness-compare-route.mjs` | PASS |
+| C7 | Preview lists every call; nothing before explicit start | 15 calls for five situations, ~1.09M rough tokens; 0 calls made in the local run | route test; local run | PASS |
+| C8 | Same model, effort, situation and context; only instructions differ; hashes; changed source refuses | Unit and route tests; inherited effort override dropped for isolated calls | `tests/harness-compare-unit.mjs`, `tests/harness-compare-fixes.mjs` | PASS |
+| C9 | Paired parts, plain verdict, errors, summary, no single score | Older answer-key checks never decide (D6) | unit + UI tests | PASS |
+| C10 | Both responses readable; history survives restart | New app instance reads records back; interrupted state | route + UI tests | PASS |
+| C11 | No shell, no client paths or commands, answer files never in the prompt, repo untouched, tool-less isolated calls | Tested; guards unchanged and passing | route, unit, wiring tests; `tests/guards.mjs` | PASS |
+| C12 | Tests never launch a real model | Stub runners and a fake CLI only; locator injected | `tests/harness-compare-wiring.mjs` | PASS |
+| C13 | Plain outcome language | Owner read of the page strings | UI tests, read by orchestrator | PASS |
+| C14 | Older checks labeled, never the only signal | Label and verdict rule tested | unit + UI tests | PASS |
+| C15 | Gate checks pass | Targeted close tests pass; guards group passes; offline group passes except `tests/roots-live.mjs`, which fails the same way on `origin/main` | close records; local runs | PASS with that known failure |
+| C16 | Real local discovery read-only, no paid call | Done in a temp home with copied roles; zero model calls | orchestrator run | PASS |
+
+## Open checks (not run, not authorized)
+- One live call to confirm `--setting-sources=` keeps the global CLAUDE.md out of comparison calls.
+- A look at the page in a real browser.
