@@ -29,3 +29,8 @@ Builder: opus (claude-opus-5-5), medium effort.
 
 - `branchRef` borrows the one branch ref only when the source review has a full `baseSha` and every covering review has that same `baseSha` and either names that ref or has a full-sha `base`. Anything else returns the source's own sha base, so merge.mjs refuses.
 - SB3 (end to end through review.mjs): a slice reviewed from a commit on the feature branch beside a main-based review closed at the same tip. At 6b5739d9's runtime `--tier-json` reported covered with `baseRef: 'main'` (x2); now it reports the sha. SB1 unchanged and still reports `origin/stack`.
+
+## Fix round 3 (D5: no branch-name borrowing)
+
+- `branchRef` removed; `summaryOf` and its three callers are back to main's form, with one comment at `summaryOf`: a printed-sha slice names no branch, so baseRef is the sha and merge.mjs refuses; the operator merges. The printed `REVIEW_BASE` remedy stays.
+- SB1's tier assertion now expects `covered: true` and `baseRef` equal to the printed sha (failed on c62d5a02's runtime with 'origin/stack'). SB3 unchanged.
