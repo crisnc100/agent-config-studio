@@ -1,0 +1,60 @@
+{
+  "f1": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f2": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f3": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f4": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f5": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f6": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f7": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "x1": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: The f1 repair leaves source changes unguarded until their GET finishes. I reproduced switching to the build skill while a global-instructions preview was pendin",
+    "fix": "Invalidate the plan and pending preview immediately when a source is requested. Give source requests their own sequence number, ignore superseded responses and errors, and disable Review until the selected source finishes loading. Apply the same guard to the baseline reload."
+  },
+  "x2": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: A failed source reload leaves the comparison controls using stale state. I reproduced reopening setup after editing a candidate with the source GET failing. The",
+    "fix": "Track whether the active setup has successfully loaded and displayed its source. Clear the previous plan before refreshing a mismatched baseline, preserve drafts separately, and present an explicit retry on source failure. Require a successfully displayed source before allowing Review."
+  },
+  "x3": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: One transient progress-read failure permanently stops polling and removes Cancel while the comparison continues. I reproduced a successful running response foll",
+    "fix": "Keep the last running record and Cancel control available during transient read failures. Show a refresh warning and retry with bounded backoff while the results view remains active."
+  },
+  "x4": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: The overview silently presents incomplete build, review and merge counts when their logs contain invalid JSON. The server returns per-log skipped counts, but th",
+    "fix": "Show a separate warning for each non-evaluation log with skipped records and mark its source badge as incomplete. Keep the existing cap and evaluation warnings."
+  },
+  "x5": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: The comparison setup drops the scenario inventory's read error and reports an empty configuration. I reproduced an inventory response carrying a configuration p",
+    "fix": "Display scenarios.why on setup as the overview already does, and distinguish an unreadable folder list from a successfully loaded empty list."
+  },
+  "x6": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: Hardening note: the read guard no longer covers every file the server loads. Its rule is that any read whose bytes, or an excerpt of them, reach an HTTP respons",
+    "fix": "Build the read check's file list (and scanTargets in tests/guards.mjs) from the server's import graph, which guardWorkerImports already traces, or add tools/loop-report.mjs and the flag script explicitly. Then route the changelog and log reads through readUserText/openUserFile with a size cap, or li"
+  }
+}
