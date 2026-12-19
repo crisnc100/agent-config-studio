@@ -134,8 +134,8 @@ ok('…and it says transcripts are read only by the command line report', ev.tra
 ok('no eval case content and no field report text', !text.includes('EVAL-CASE-TEXT') && !text.includes('FIELD-REPORT-WHAT'));
 
 console.log('\nharness overview: scenarios and results');
-ok('scenarios: the phase 2 shape, empty, with why, and the review eval cases counted', J(o.scenarios.folders) === '[]' && J(o.scenarios.comparable) === '[]'
-  && o.scenarios.why === 'Scenario folders arrive in the comparison step' && J(o.scenarios.other) === J([{ kind: 'review-eval-case', count: 2 }])
+ok('scenarios: no folders, none comparable, and the review eval cases counted', J(o.scenarios.folders) === '[]' && J(o.scenarios.comparable) === '[]'
+  && !('why' in o.scenarios) && J(o.scenarios.other) === J([{ kind: 'review-eval-case', count: 2 }])
   && o.scenarios.reviewEvalCases.present === true && o.scenarios.reviewEvalCases.count === 2, J(o.scenarios));
 ok('results: no comparisons yet, and the latest review eval run by family', J(o.results.comparisons) === '[]'
   && J(o.results.latestReviewEval.families.map((f) => [f.family, f.effort, f.totals.caught])) === J([['opus', 'high', 3], ['sol', 'xhigh', 4]]), J(o.results));

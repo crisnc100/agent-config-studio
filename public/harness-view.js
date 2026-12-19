@@ -290,12 +290,22 @@ function hvScenarios(data) {
   sec.dataset.part = 'scenarios';
   const sc = data.scenarios || {};
   const res = data.results || {};
-  if (!sc.comparable?.length) sec.appendChild(hvEmpty('No scenarios to compare yet. Comparing two versions of an instruction on past situations comes next.'));
+  const tryIt = el('button', 'btn primary hv-try', 'Try a change');
+  tryIt.type = 'button';
+  tryIt.onclick = () => { location.hash = '#harness/compare'; };
+  sec.appendChild(tryIt);
+  if (sc.why) sec.appendChild(el('div', 'notice warn', sc.why));
+  sec.appendChild(el('h4', 'hv-h4', 'Past situations'));
+  sec.appendChild(hcFolders(sc.folders || [], () => openHarness()));
+  if (!sc.comparable?.length) sec.appendChild(hvEmpty('No scenarios yet. Add a folder of past situations: each one a folder holding situation.json and key.json.'));
+  else sec.appendChild(hcScenarioTable(sc.comparable));
   const cases = sc.reviewEvalCases;
   if (cases) {
     sec.appendChild(hvFacts([['Code review practice cases', cases.present ? (cases.count ? hvPlural(cases.count, 'case') : 'Folder is empty') : 'Folder not found']]));
   }
-  if (!res.comparisons?.length) sec.appendChild(el('div', 'scope-note hv-line', 'No comparisons yet.'));
+  sec.appendChild(el('h4', 'hv-h4', 'Past comparisons'));
+  if (!res.comparisons?.length) sec.appendChild(hvEmpty('No comparisons yet.'));
+  else sec.appendChild(hcHistory(res.comparisons));
   const latest = res.latestReviewEval;
   if (latest?.unavailable) sec.appendChild(el('div', 'scope-note hv-line', latest.why));
   if (latest?.families?.length) {
@@ -306,6 +316,395 @@ function hvScenarios(data) {
       hvRow(t.body, [hvName(f.family) + (f.effort ? ` · ${f.effort}` : ''), x.caught != null ? `${x.caught}/${x.bugs}` : '—', x.missed ?? '—', x.falseAlarms ?? '—', x.errored ?? '—']);
     }
     sec.appendChild(t.box);
+  }
+  return sec;
+}
+
+/* ── Trying a change: shared parts ───────────────────────────────────── */
+const HC = { gen: 0, timer: null, picked: new Set(), text: null, sourceId: null, current: null, family: null, effort: null, plan: null, briefsOpen: new Set() };
+const HC_VERDICT = {
+  better: ['Better', 'ok'], worse: ['Worse', 'err'], mixed: ['Mixed', 'warn'], 'no clear difference': ['No clear difference', 'off'], error: ['Could not compare', 'err'],
+};
+const HC_STATUS = { running: 'Running', done: 'Finished', cancelled: 'Cancelled', failed: 'Failed', interrupted: 'Stopped when the studio restarted' };
+const HC_SIDE = { current: 'Current', candidate: 'Your edit' };
+function hcSummaryText(sum) {
+  const c = sum?.counts || {};
+  const parts = Object.keys(HC_VERDICT).filter((k) => c[k]).map((k) => `${HC_VERDICT[k][0].toLowerCase()} ${c[k]}`);
+  return parts.length ? parts.join(' · ') : 'no results yet';
+}
+
+/** The scenario folders with Remove, and a box to add one. `after` runs once the list changed. */
+function hcFolders(folders, after) {
+  const box = el('div', 'hc-folders');
+  if (!folders.length) box.appendChild(hvEmpty('No scenario folders yet.'));
+  for (const f of folders) {
+    const row = el('div', 'hc-folder');
+    row.appendChild(el('span', 'scope-path', f.path));
+    row.appendChild(el('span', 'scope-sub', ` ${hvPlural(f.scenarios || 0, 'scenario')}${f.other ? `, ${f.other} other ${f.other === 1 ? 'folder' : 'folders'} skipped` : ''}${f.why ? ` · ${f.why}` : ''}`));
+    if (f.removable) {
+      const rm = el('button', 'btn ghost hv-go', 'Remove');
+      rm.type = 'button';
+      rm.onclick = async () => {
+        try { await api('POST', '/api/harness/scenario-folders', { action: 'remove', path: f.path }); after(); }
+        catch (e) { notice('error', e.message); }
+      };
+      row.appendChild(rm);
+    }
+    box.appendChild(row);
+  }
+  const add = el('div', 'hc-add');
+  const input = el('input', 'models-input hc-path');
+  input.type = 'text';
+  input.placeholder = '/full/path/to/scenarios or ~/scenarios';
+  input.setAttribute('aria-label', 'Scenario folder to add');
+  const go = el('button', 'btn', 'Add folder');
+  go.type = 'button';
+  go.onclick = async () => {
+    try { await api('POST', '/api/harness/scenario-folders', { action: 'add', path: input.value }); after(); }
+    catch (e) { notice('error', e.message); }
+  };
+  add.appendChild(input);
+  add.appendChild(go);
+  box.appendChild(add);
+  return box;
+}
+
+function hcScenarioTable(list) {
+  const t = hvTable(['Situation', 'Folder', 'Files given', 'Answer key', 'Ready'], 'Scenarios');
+  for (const s of list) {
+    hvRow(t.body, [s.title, s.folder, String(s.contextFiles?.length ?? 0), `${hvPlural(s.keyLines?.judge || 0, 'expected point')} · ${s.keyLines?.checkedHere || 0} of ${s.keyLines?.script || 0} older checks run here`,
+      s.ready ? hvBadge('ready', 'ok') : hvBadge(s.why || 'not ready', 'off')]);
+  }
+  return t.box;
+}
+
+function hcHistory(list) {
+  const t = hvTable(['When', 'What changed', 'Situations', 'Result', ''], 'Past comparisons');
+  for (const c of list) {
+    const open = hvGo('Open', `#harness/compare/${c.id}`);
+    hvRow(t.body, [hvWhen(c.createdAt), c.source?.label || '', String(c.scenarios), c.status === 'done' ? hcSummaryText(c.summary) : HC_STATUS[c.status] || c.status, open]);
+  }
+  return t.box;
+}
+
+/* ── Trying a change: the setup ──────────────────────────────────────── */
+async function openHarnessCompare() {
+  if (!confirmDiscard()) return;
+  const m = /^#harness\/compare\/(c-\d{13}-[0-9a-f]{8})(&|$)/.exec(location.hash);
+  S.view = 'harness-compare';
+  leaveEditor();
+  clearTimeout(HC.timer);
+  HC.hash = m ? `#harness/compare/${m[1]}` : '#harness/compare';
+  window.history.replaceState(null, '', HC.hash);
+  renderSidebar(); renderTopbar(); renderTabs(); renderStatus();
+  $('filebar').hidden = true;
+  const c = $('content');
+  c.innerHTML = '<div class="scope"><div class="scope-sub"><span class="spinner"></span> reading…</div></div>';
+  const gen = ++HC.gen;
+  if (m) return hcShowResult(m[1], gen);
+  let sources = null, scenarios = null, error = null;
+  try { [sources, scenarios] = await Promise.all([api('GET', '/api/harness/sources'), api('GET', '/api/harness/scenarios')]); } catch (e) { error = e.message; }
+  if (gen !== HC.gen || S.view !== 'harness-compare') return;
+  c.innerHTML = '';
+  c.appendChild(hcSetup(sources, scenarios, error, gen));
+}
+const hcMoved = (h) => h !== HC.hash;
+
+function hcStep(n, title, sub) {
+  const sec = hvSection(`${n}. ${title}`, sub);
+  sec.dataset.step = String(n);
+  return sec;
+}
+
+function hcSetup(sources, scenarios, error, gen) {
+  const box = el('div', 'scope hv hc');
+  box.appendChild(pageHeading('Try a change'));
+  box.appendChild(introLine(['Change one instruction, replay up to five past situations with the current text and with your edit, and compare what comes back. Nothing is installed and no project is changed.']));
+  box.appendChild(hvGo('Back to Harness', '#harness'));
+  if (error) { box.appendChild(el('div', 'notice error', `Could not read what can be compared: ${error}`)); return box; }
+  const limit = sources.limits?.scenarios || 5;
+  const planSlot = el('div', 'hc-plan');
+  const forget = () => { HC.plan = null; planSlot.innerHTML = ''; reviewBtn.disabled = !ready(); };
+
+  // 1. What to change
+  const one = hcStep(1, 'Choose what to change', 'The current text is loaded into the box. Edit it; the changes show below. The file itself is never changed.');
+  box.appendChild(one);
+  const avail = (sources.sources || []).filter((s) => s.exists);
+  const editor = el('div', 'hc-editor');
+  if (!avail.length) one.appendChild(hvEmpty('No instruction file to change: Claude’s global instructions file is not there.'));
+  else {
+    const pick = el('div', 'pk-tabs hc-sources');
+    pick.setAttribute('role', 'group');
+    pick.setAttribute('aria-label', 'Instructions to change');
+    for (const s of avail) {
+      const b = el('button', 'pk-tab', s.label);
+      b.type = 'button';
+      b.dataset.source = s.id;
+      b.setAttribute('aria-pressed', String(s.id === HC.sourceId));
+      b.onclick = () => loadSource(s.id);
+      pick.appendChild(b);
+    }
+    one.appendChild(pick);
+  }
+  one.appendChild(editor);
+  async function loadSource(id) {
+    let src;
+    try { src = await api('GET', `/api/harness/source?id=${encodeURIComponent(id)}`); } catch (e) { notice('error', e.message); return; }
+    if (gen !== HC.gen) return;
+    if (HC.sourceId !== id || HC.current !== src.text) { HC.text = src.text; }
+    HC.sourceId = id; HC.current = src.text;
+    for (const b of one.querySelectorAll('[data-source]')) b.setAttribute('aria-pressed', String(b.dataset.source === id));
+    drawEditor();
+    forget();
+  }
+  function drawEditor() {
+    editor.innerHTML = '';
+    if (HC.current == null) return;
+    const ta = el('textarea', 'models-input hc-text');
+    ta.setAttribute('aria-label', 'Your edited instructions');
+    ta.rows = 14;
+    ta.value = HC.text;
+    const diff = el('div', 'hc-diff');
+    const redraw = () => { diff.innerHTML = ''; diff.appendChild(diffView(HC.current, HC.text, 'current', 'your edit')); };
+    let t = null;
+    ta.oninput = () => { HC.text = ta.value; forget(); clearTimeout(t); t = setTimeout(redraw, 150); };
+    editor.appendChild(ta);
+    editor.appendChild(diff);
+    redraw();
+  }
+  if (HC.sourceId && avail.some((s) => s.id === HC.sourceId)) loadSource(HC.sourceId);
+  else if (avail.length === 1) loadSource(avail[0].id);
+
+  // 2. Scenarios
+  const two = hcStep(2, 'Choose past situations', `Up to ${limit}. Each is replayed once with each version.`);
+  box.appendChild(two);
+  two.appendChild(hcFolders(scenarios.folders || [], () => openHarnessCompare()));
+  const list = scenarios.scenarios || [];
+  const known = new Set(list.filter((s) => s.ready).map((s) => s.id));
+  for (const id of [...HC.picked]) if (!known.has(id)) HC.picked.delete(id);
+  const rows = el('div', 'hc-scenarios');
+  const boxes = [];
+  const sync = () => {
+    for (const { cb, s, why } of boxes) {
+      const full = !HC.picked.has(s.id) && HC.picked.size >= limit;
+      cb.disabled = !s.ready || full;
+      why.textContent = !s.ready ? s.why : full ? `${limit} are chosen, the most one comparison takes.` : '';
+    }
+  };
+  if (!list.length) rows.appendChild(hvEmpty('No scenarios yet. Add a folder above.'));
+  for (const s of list) {
+    const row = el('label', 'hc-scenario');
+    const cb = el('input');
+    cb.type = 'checkbox';
+    cb.dataset.scenario = s.id;
+    cb.checked = HC.picked.has(s.id);
+    cb.onchange = () => { if (cb.checked) HC.picked.add(s.id); else HC.picked.delete(s.id); sync(); forget(); };
+    row.appendChild(cb);
+    const txt = el('span', 'hc-scenario-text');
+    txt.appendChild(el('span', 'hc-scenario-title', s.title));
+    txt.appendChild(el('span', 'scope-sub', ` ${s.caseId} · ${hvPlural(s.contextFiles?.length || 0, 'file')} given · ${hvPlural(s.keyLines?.judge || 0, 'expected point')}`));
+    const why = el('span', 'hc-why');
+    txt.appendChild(why);
+    row.appendChild(txt);
+    rows.appendChild(row);
+    boxes.push({ cb, s, why });
+  }
+  two.appendChild(rows);
+  sync();
+
+  // 3. Model and effort
+  const three = hcStep(3, 'Choose the model', 'Both versions are written by the same model at the same effort, so only the instructions differ.');
+  box.appendChild(three);
+  const fams = sources.models?.families || [];
+  if (!fams.length) three.appendChild(el('div', 'notice warn', sources.models?.why || 'No model can run a comparison on this machine.'));
+  const fam = el('select', 'scope-select hc-family');
+  fam.setAttribute('aria-label', 'Model');
+  for (const f of fams) { const o = el('option', null, hvName(f)); o.value = f; fam.appendChild(o); }
+  if (!fams.includes(HC.family)) HC.family = fams[0] || null;
+  if (HC.family) fam.value = HC.family;
+  const eff = el('select', 'scope-select hc-effort');
+  eff.setAttribute('aria-label', 'Effort');
+  const efforts = sources.models?.efforts || [];
+  for (const x of efforts) { const o = el('option', null, x); o.value = x; eff.appendChild(o); }
+  if (!efforts.includes(HC.effort)) HC.effort = efforts.includes('medium') ? 'medium' : efforts[0] || null;
+  if (HC.effort) eff.value = HC.effort;
+  fam.onchange = () => { HC.family = fam.value; forget(); };
+  eff.onchange = () => { HC.effort = eff.value; forget(); };
+  if (fams.length) {
+    const pair = el('div', 'hc-pair');
+    pair.appendChild(fam);
+    pair.appendChild(eff);
+    three.appendChild(pair);
+    three.appendChild(el('div', 'scope-note', 'A second model judges both answers without knowing which is which; it is chosen for you and shown before you start.'));
+  }
+
+  // 4. Review, then start
+  const four = hcStep(4, 'Review before running', 'See every call before anything runs.');
+  box.appendChild(four);
+  const ready = () => !!(HC.sourceId && HC.text != null && HC.text !== HC.current && HC.picked.size && HC.family && HC.effort);
+  const reviewBtn = el('button', 'btn hc-review', 'Review the plan');
+  reviewBtn.type = 'button';
+  reviewBtn.disabled = !ready();
+  reviewBtn.onclick = async () => {
+    reviewBtn.disabled = true;
+    try {
+      HC.plan = await api('POST', '/api/harness/comparisons/preview', { scenarioIds: [...HC.picked], sourceId: HC.sourceId, candidateText: HC.text, family: HC.family, effort: HC.effort });
+    } catch (e) { HC.plan = null; planSlot.innerHTML = ''; planSlot.appendChild(el('div', 'notice error', e.message)); reviewBtn.disabled = !ready(); return; }
+    if (gen !== HC.gen) return;
+    planSlot.innerHTML = '';
+    planSlot.appendChild(hcPlanView(HC.plan));
+    reviewBtn.disabled = !ready();
+  };
+  four.appendChild(reviewBtn);
+  four.appendChild(planSlot);
+  // Edits to the box must also re-check whether Review can run.
+  box.addEventListener('input', () => { reviewBtn.disabled = !ready(); });
+  return box;
+}
+
+function hcPlanView(plan) {
+  const box = el('div', 'hc-plan-view');
+  box.appendChild(hvFacts([
+    ['Writes both briefs', `${hvName(plan.writer.family)} · ${plan.writer.effort}`],
+    ['Judges them', `${hvName(plan.judge.family)}${plan.judge.effort ? ` · ${plan.judge.effort}` : ''} — ${plan.judge.why}`],
+    ['Instructions', `${plan.source.label}: current ${hvBytes(plan.current.bytes)}, your edit ${hvBytes(plan.candidate.bytes)}`],
+    ['In all', `${hvPlural(plan.totals.calls, 'call')} · about ${plan.totals.chars.toLocaleString()} characters sent, roughly ${plan.totals.roughTokens.toLocaleString()} tokens (a rough guess), plus the briefs the judge reads`],
+  ]));
+  const t = hvTable(['Call', 'Sent', 'Rough tokens'], 'Calls in order');
+  for (const c of plan.calls) hvRow(t.body, [c.label, `${c.chars.toLocaleString()} characters${c.plusBriefs ? ' + both briefs' : ''}`, `~${c.roughTokens.toLocaleString()}`]);
+  box.appendChild(t.box);
+  for (const s of plan.scenarios) {
+    const cut = [...s.context.truncated.map((f) => `${f} was cut short`), ...s.context.missing.map((f) => `${f} is not in that commit`)];
+    if (cut.length) box.appendChild(el('div', 'scope-note hv-line', `${s.title}: ${cut.join('; ')}.`));
+  }
+  box.appendChild(el('div', 'scope-note hv-line', 'Nothing is installed and no project is changed. The plan holds for 15 minutes.'));
+  const start = el('button', 'btn primary hc-start', 'Start comparison');
+  start.type = 'button';
+  start.onclick = async () => {
+    start.disabled = true;
+    try {
+      const { id } = await api('POST', '/api/harness/comparisons/start', { token: plan.token });
+      HC.plan = null;
+      location.hash = `#harness/compare/${id}`;
+    } catch (e) { start.disabled = false; notice('error', e.message); }
+  };
+  box.appendChild(start);
+  return box;
+}
+
+/* ── Trying a change: progress and results ───────────────────────────── */
+async function hcShowResult(id, gen) {
+  let rec = null, error = null;
+  try { rec = await api('GET', `/api/harness/comparison?id=${encodeURIComponent(id)}`); } catch (e) { error = e.message; }
+  if (gen !== HC.gen || S.view !== 'harness-compare') return;
+  const c = $('content');
+  c.innerHTML = '';
+  c.appendChild(hcResultPage(rec, error));
+  if (rec?.status === 'running') HC.timer = setTimeout(() => { if (gen === HC.gen && S.view === 'harness-compare') hcShowResult(id, gen); }, 1500);
+}
+
+function hcResultPage(rec, error) {
+  const box = el('div', 'scope hv hc');
+  box.appendChild(pageHeading('Comparison'));
+  box.appendChild(hvGo('Back to Harness', '#harness'));
+  if (error || !rec) { box.appendChild(el('div', 'notice error', `Could not read this comparison: ${error || 'no answer'}`)); return box; }
+  box.appendChild(hvFacts([
+    ['Status', HC_STATUS[rec.status] || rec.status],
+    ['What changed', rec.source?.label || ''],
+    ['Written by', `${hvName(rec.writer?.family)} · ${rec.writer?.effort || ''}, the same for both versions`],
+    ['Judged by', `${hvName(rec.judge?.family)}${rec.judge?.effort ? ` · ${rec.judge.effort}` : ''}, without knowing which is which`],
+    ['Started', hvWhen(rec.createdAt)],
+  ]));
+  if (rec.error) box.appendChild(el('div', 'notice error', rec.error));
+  if (rec.status === 'running') {
+    const stop = el('button', 'btn danger hc-cancel', 'Cancel');
+    stop.type = 'button';
+    stop.onclick = async () => {
+      stop.disabled = true;
+      try { await api('POST', '/api/harness/comparisons/cancel', { id: rec.id }); } catch (e) { notice('error', e.message); }
+    };
+    box.appendChild(stop);
+  }
+  const sum = el('section', 'hv-sec hc-summary');
+  sum.dataset.part = 'summary';
+  sum.appendChild(el('h3', 'mem-h3', 'Summary'));
+  const chips = el('div', 'hc-chips');
+  for (const [k, [word, tone]] of Object.entries(HC_VERDICT)) chips.appendChild(hvBadge(`${word}: ${rec.summary?.counts?.[k] ?? 0}`, tone));
+  sum.appendChild(chips);
+  sum.appendChild(el('div', 'scope-note hv-line', rec.summary?.note || ''));
+  sum.appendChild(el('div', 'scope-note hv-line', `How this is decided: ${rec.howDecided || ''}`));
+  box.appendChild(sum);
+  for (const sc of rec.scenarios || []) box.appendChild(hcScenarioResult(sc, rec.briefs?.[sc.id] || {}));
+  return box;
+}
+
+const HC_CALL = { waiting: 'waiting', running: 'running…', done: 'done', failed: 'failed', cancelled: 'cancelled', skipped: 'skipped' };
+function hcScenarioResult(sc, briefs) {
+  const sec = el('section', 'hv-sec hc-result');
+  sec.dataset.scenario = sc.id;
+  const head = el('div', 'hc-result-head');
+  head.appendChild(el('h3', 'mem-h3', sc.title));
+  const [word, tone] = sc.verdict ? HC_VERDICT[sc.verdict.verdict] : [HC_CALL[sc.status] || sc.status, 'off'];
+  head.appendChild(hvBadge(word, tone));
+  sec.appendChild(head);
+  sec.appendChild(el('div', 'scope-sub', sc.calls.map((c) => `${c.kind === 'judge' ? 'judge' : `writer · ${HC_SIDE[c.side].toLowerCase()}`} ${HC_CALL[c.status] || c.status}`).join(' · ')));
+  if (sc.error) sec.appendChild(el('div', 'notice error', sc.error));
+  if (sc.verdict?.parts) {
+    const p = sc.verdict.parts;
+    const word2 = (v) => (v === 'candidate' ? 'your edit' : v === 'current' ? 'current' : 'neither');
+    sec.appendChild(el('div', 'scope-note hv-line', `Favors — older checks: ${word2(p.checks)} · expected points: ${word2(p.expected)} · follows its instructions: ${word2(p.instructions)} · judge prefers: ${word2(p.preference)}.`));
+  }
+  const j = sc.judge;
+  if (j) {
+    const t = hvTable(['', HC_SIDE.current, HC_SIDE.candidate], 'Side by side');
+    const follows = (side) => `${j.sides[side].followsInstructions}${j.sides[side].missed.length ? ` — missed: ${j.sides[side].missed.join('; ')}` : ''}`;
+    hvRow(t.body, ['Follows its instructions', follows('current'), follows('candidate')]);
+    sec.appendChild(el('h4', 'hv-h4', 'Follows its instructions'));
+    sec.appendChild(t.box);
+    sec.appendChild(el('h4', 'hv-h4', 'Expected points covered'));
+    const e = hvTable(['Point', HC_SIDE.current, HC_SIDE.candidate], 'Expected points covered');
+    const met = (m) => (m ? `${m.met}${m.quote && m.met === 'yes' ? ` — “${m.quote}”` : ''}${m.note ? ` (${m.note})` : ''}` : '');
+    for (const l of j.lines) hvRow(e.body, [`${l.id}: ${l.text}`, met(l.current), met(l.candidate)]);
+    sec.appendChild(e.box);
+  }
+  if (sc.checks) {
+    sec.appendChild(el('h4', 'hv-h4', 'Older answer-key checks'));
+    sec.appendChild(el('div', 'scope-note', 'Written for an older version of the instructions: a hint, never the answer on its own.'));
+    const o = hvTable(['Check', HC_SIDE.current, HC_SIDE.candidate], 'Older answer-key checks');
+    const cand = Object.fromEntries(sc.checks.candidate.map((r) => [r.id, r]));
+    const cell = (r) => (r ? `${r.status}${r.note ? ` — ${r.note}` : ''}` : '');
+    for (const r of sc.checks.current) hvRow(o.body, [`${r.id}: ${r.text}`, cell(r), cell(cand[r.id])]);
+    sec.appendChild(o.box);
+  }
+  if (j) {
+    sec.appendChild(el('h4', 'hv-h4', 'Which brief serves the request better'));
+    const pref = j.better === 'current' || j.better === 'candidate' ? HC_SIDE[j.better] : j.better === 'same' ? 'About the same' : 'Unclear';
+    sec.appendChild(hvFacts([['Judge’s choice', pref], ['Why', j.why], ['Confidence', j.confidence]]));
+    if (j.notes?.length) sec.appendChild(el('div', 'scope-note hv-line', `Quotes the judge gave that are not in the brief count as unclear: ${j.notes.join('; ')}.`));
+  }
+  if (briefs.current != null || briefs.candidate != null) {
+    const slot = el('div', 'hc-briefs');
+    const toggle = el('button', 'btn ghost hv-go hc-read', HC.briefsOpen.has(sc.id) ? 'Hide both briefs' : 'Read both briefs');
+    toggle.type = 'button';
+    const draw = () => {
+      slot.innerHTML = '';
+      if (!HC.briefsOpen.has(sc.id)) return;
+      for (const side of ['current', 'candidate']) {
+        const col = el('div', 'hc-brief');
+        col.appendChild(el('div', 'hv-h4', HC_SIDE[side]));
+        // Model output is shown as text, never rendered.
+        col.appendChild(el('pre', 'hc-brief-text', briefs[side] ?? '(no answer)'));
+        slot.appendChild(col);
+      }
+    };
+    toggle.onclick = () => {
+      if (HC.briefsOpen.has(sc.id)) HC.briefsOpen.delete(sc.id); else HC.briefsOpen.add(sc.id);
+      toggle.textContent = HC.briefsOpen.has(sc.id) ? 'Hide both briefs' : 'Read both briefs';
+      draw();
+    };
+    sec.appendChild(toggle);
+    sec.appendChild(slot);
+    draw();
   }
   return sec;
 }

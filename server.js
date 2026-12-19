@@ -44,7 +44,7 @@ import { readCursorUsage } from './lib/usage/cursor.js';
 import {
   createModelsState, setModel, resetModel, dismiss, applySidecar, whereUsed, pinFamily, removeFamily,
 } from './lib/models-panel.js';
-import { loadRegistry } from './lib/models.js';
+import { EFFORTS, loadRegistry } from './lib/models.js';
 import { rolesView, setRole, resetRole, deleteRole, setFlavor, resetFlavor } from './lib/roles-panel.js';
 import { pause, pauseEffect, pauseState, resume } from './lib/pause.js';
 import { createDescribe, describeBackend, DESCRIBE_LIMITS } from './lib/describe.js';
@@ -55,6 +55,8 @@ import * as memoryOps from './lib/memory-ops.js';
 import { contextMap, contextFile } from './lib/context-map.js';
 import { removeBatch } from './lib/batch-delete.js';
 import { harnessOverview } from './lib/harness-overview.js';
+import { changeFolders, listScenarios } from './lib/harness-scenarios.js';
+import { LIMITS as HARNESS_LIMITS, containedRunner, createHarnessCompare, listSources, runnableFamilies, sourceText } from './lib/harness-compare.js';
 import { applyJob, buildPlan, catalogView, parseRequest, planView, startStatus, statusJob } from './lib/packs-routes.js';
 import { machine as packsMachine } from './lib/packs.js';
 import { securityApply, securityPlan } from './lib/review-security.js';
@@ -683,6 +685,8 @@ export function createApp(opts = {}) {
   });
 
   const describer = createDescribe();
+  // The Harness comparison's model calls: runContained by default; only an in-process caller (the tests) swaps it.
+  const harnessCompare = createHarnessCompare({ runModel: opts.harnessRunModel || containedRunner });
   const guide = createModelGuide();
   const audit = createAudit();
   const wizard = opts.skillWizard || createSkillWizard();
@@ -1216,7 +1220,57 @@ export function createApp(opts = {}) {
    */
   'GET /api/harness': async (req) => {
     requireStrict(req);
-    return harnessOverview();
+    return harnessOverview({ comparisons: () => harnessCompare.latest() });
+  },
+
+  /**
+   * Paired instruction comparisons (lib/harness-scenarios.js, lib/harness-compare.js). Scenarios are named by
+   * server-made ids, sources by fixed ids; a path the client sends is used only to add or remove a scenario
+   * folder. Preview spawns nothing; start runs only the plan stored under the preview's token.
+   */
+  'GET /api/harness/scenarios': async (req) => {
+    requireStrict(req);
+    return listScenarios();
+  },
+  'POST /api/harness/scenario-folders': async (req) => {
+    requireStrict(req);
+    const body = await objectBody(req);
+    changeFolders({ action: field(body, 'action', { max: 10 }), path: field(body, 'path', { max: 4096 }) });
+    return listScenarios();
+  },
+  'GET /api/harness/sources': async (req) => {
+    requireStrict(req);
+    const run = runnableFamilies();
+    return {
+      sources: listSources(),
+      models: { families: run.families.map((f) => f.family), efforts: [...EFFORTS], why: run.why },
+      running: harnessCompare.running,
+      limits: { scenarios: HARNESS_LIMITS.scenarios, candidateBytes: HARNESS_LIMITS.candidateBytes },
+    };
+  },
+  'GET /api/harness/source': async (req, url) => {
+    requireStrict(req);
+    return sourceText(url.searchParams.get('id'));
+  },
+  'POST /api/harness/comparisons/preview': async (req) => {
+    requireStrict(req);
+    return harnessCompare.preview(await objectBody(req, 256 * 1024));
+  },
+  'POST /api/harness/comparisons/start': async (req) => {
+    requireStrict(req);
+    return harnessCompare.start(await objectBody(req));
+  },
+  'POST /api/harness/comparisons/cancel': async (req) => {
+    requireStrict(req);
+    return harnessCompare.cancel(await objectBody(req));
+  },
+  'GET /api/harness/comparisons': async (req) => {
+    requireStrict(req);
+    return { comparisons: harnessCompare.list(), running: harnessCompare.running };
+  },
+  'GET /api/harness/comparison': async (req, url) => {
+    requireStrict(req);
+    return harnessCompare.get(url.searchParams.get('id'));
   },
 
   /**

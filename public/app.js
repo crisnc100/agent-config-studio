@@ -166,6 +166,10 @@ const VIEWS = [
     title: 'Skill packs', sub: 'Nothing is written until you preview a change and confirm it', open: openPacks },
   { id: 'harness', label: 'Harness', group: 'main', icon: 'harness', hash: '#harness',
     title: 'Harness', sub: 'Who does each job, what agents are told, and what happened lately', open: openHarness },
+  // No sidebar item: trying an instruction change (#harness/compare) and one comparison's results (#harness/compare/<id>).
+  { id: 'harness-compare', label: 'Try a change', group: null, parent: 'harness', icon: 'harness', hash: '#harness/compare',
+    match: (h) => /^#harness\/compare(\/c-\d{13}-[0-9a-f]{8})?(&|$)/.test(h),
+    title: 'Harness', sub: 'Try one instruction change on past situations', open: openHarnessCompare, moved: (h) => hcMoved(h) },
   // No sidebar item: a pack's own page (#packs/<id>, through `match`) and the shared fixes (#packs/setup); Packs stays marked.
   { id: 'pack', label: 'Pack', group: null, parent: 'packs', icon: 'packs', hash: '#packs/setup', match: (h) => /^#packs\/[^&/]/.test(h),
     title: 'Skill packs', sub: 'Nothing is written until you preview a change and confirm it', open: openPackPage, moved: pkMoved },

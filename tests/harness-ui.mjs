@@ -62,9 +62,9 @@ const FULL = {
       logRow('eval-log', 'Review eval log', true, 1), logRow('field-reports', 'Field reports', true, 1), logRow('changelog', 'Instruction changes', true, null)],
     skippedLines: 0, transcripts: { read: false, why: 'Session transcripts are never read here; tools/loop-report.mjs counts re-asks in them from the command line' },
   },
-  scenarios: { folders: [], comparable: [], why: 'Scenario folders arrive in the comparison step', other: [{ kind: 'review-eval-case', count: 5 }],
+  scenarios: { folders: [], comparable: [], other: [{ kind: 'review-eval-case', count: 5 }],
     reviewEvalCases: { display: '~/.agent-config-studio/review-gate/eval/cases', present: true, count: 5, capped: false } },
-  results: { comparisons: [], why: 'Comparisons arrive in the comparison step',
+  results: { comparisons: [],
     latestReviewEval: { ts: recent, families: [{ family: 'opus', model: 'm', effort: 'high', totals: { bugs: 4, caught: 3, missed: 1, clean: 2, falseAlarms: 1, errored: 0 } }] } },
 };
 
@@ -83,7 +83,7 @@ const EMPTY = {
     skippedLines: 0, transcripts: { read: false, why: 'x' },
   },
   scenarios: { ...FULL.scenarios, other: [{ kind: 'review-eval-case', count: 0 }], reviewEvalCases: { display: '~/x', present: false, count: 0, capped: false } },
-  results: { comparisons: [], why: 'x', latestReviewEval: null },
+  results: { comparisons: [], latestReviewEval: null },
 };
 
 const part = (p, id) => p.$('content').querySelector(`[data-part="${id}"]`);
@@ -132,7 +132,7 @@ console.log('\nharness page: sidebar and the four parts');
     && /Opus caught 3\/4, missed 1, false alarms 1/.test(p.text(recentPart)) && /tighten a rule/.test(p.text(recentPart)), p.text(recentPart).slice(0, 600));
   ok('…and where the numbers come from, transcripts said to be left out', /3 records/.test(p.text(recentPart)) && /never read here/.test(p.text(recentPart)));
   const sc = part(p, 'scenarios');
-  ok('Scenarios and results: comparisons come next, the practice cases and the latest run', /comes next/.test(p.text(sc)) && /5 cases/.test(p.text(sc))
+  ok('Scenarios and results: the way to try a change, no scenarios yet, the practice cases and the latest run', /Try a change/.test(p.text(sc)) && /No scenarios yet/.test(p.text(sc)) && /5 cases/.test(p.text(sc))
     && /No comparisons yet/.test(p.text(sc)) && /3\/4/.test(p.text(sc)), p.text(sc));
   ok('Models and Packs are linked, not edited here', ['Change on Models', 'Manage on Packs'].every((t) => p.$('content').querySelectorAll('button').some((b) => p.text(b) === t)));
   ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
@@ -147,7 +147,7 @@ console.log('\nharness page: empty and missing');
   ok('missing logs say "not found"; present but empty logs say none in the window', /Build log not found/.test(t('recent')) && /No reviews logged in the last 14 days/.test(t('recent'))
     && /No merges logged/.test(t('recent')) && /Review eval log not found/.test(t('recent')) && /Instruction changelog not found/.test(t('recent')), t('recent'));
   ok('no pack sources: said once, no table', /no pack sources/.test(t('told')) && /No packs found/.test(t('told')), t('told'));
-  ok('no scenarios and no practice cases folder', /No scenarios to compare yet/.test(t('scenarios')) && /Folder not found/.test(t('scenarios')) && !/Latest reviewer practice run/.test(t('scenarios')), t('scenarios'));
+  ok('no scenarios and no practice cases folder', /No scenarios yet/.test(t('scenarios')) && /No scenario folders yet/.test(t('scenarios')) && /Folder not found/.test(t('scenarios')) && !/Latest reviewer practice run/.test(t('scenarios')), t('scenarios'));
   ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
 }
 

@@ -1861,3 +1861,30 @@ pre.pk-log { align-self: stretch; max-height: 240px; overflow: auto; white-space
 .pk-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .pk-dialog-title { margin: 0; font-size: 16px; font-weight: 600; }
 .pk-dialog code { font: 12px var(--mono); }
+.hv-try { margin-bottom: var(--s3); }
+.hc-folders { display: grid; gap: var(--s2); margin-bottom: var(--s3); }
+.hc-folder { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); font-size: 13px; overflow-wrap: anywhere; }
+.hc-folder .hv-go { margin-top: 0; }
+.hc-add { display: flex; gap: var(--s2); flex-wrap: wrap; }
+.hc-add .hc-path { flex: 1 1 260px; min-width: 0; }
+.hc-sources { margin-bottom: var(--s3); }
+.hc-text { width: 100%; min-height: 220px; font: 12px var(--mono); resize: vertical; }
+.hc-diff { margin-top: var(--s3); max-height: 360px; overflow: auto; }
+.hc-scenarios { display: grid; gap: var(--s2); }
+.hc-scenario { display: flex; gap: var(--s3); align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
+.hc-scenario-text { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.hc-scenario-title { font-weight: 550; }
+.hc-why { font-size: 12px; color: var(--amber-ink); }
+.hc-why:empty { display: none; }
+.hc-pair { display: flex; gap: var(--s3); flex-wrap: wrap; }
+.hc-pair .scope-select { width: auto; min-width: 160px; margin-bottom: var(--s2); }
+.hc-plan-view { margin-top: var(--s4); display: grid; gap: var(--s3); }
+.hc-start { justify-self: start; }
+.hc-cancel { margin: var(--s3) 0; }
+.hc-chips { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); }
+.hc-result-head { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+.hc-result-head .mem-h3 { margin: 0; }
+.hc-briefs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); margin-top: var(--s2); }
+.hc-briefs:empty { display: none; }
+.hc-brief-text { margin: 0; padding: 10px 12px; max-height: 480px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px var(--mono); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius); }
+@media (max-width: 720px) { .hc-briefs { grid-template-columns: minmax(0, 1fr); } }
