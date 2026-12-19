@@ -171,6 +171,26 @@ console.log('\nharness page: a roles file that does not load, and counts that ma
   ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
 }
 
+console.log('\nharness page: every selection mode, Cursor without an agreement, added CLIs, a damaged eval log');
+{
+  const roles = { roles: [...FULL.roles.roles, { name: 'fitter', unset: false, members: [{ family: 'opus', effort: 'medium' }, { family: 'astra', effort: 'medium' }], alt: '', altMember: null, note: 'task fit', selection: 'jev' }], error: null };
+  const cursor = (delivery) => ({ ...file('cursor', 'Cursor', '~/.cursor/acs-note.md', '/h/.cursor/acs-note.md', false, 'note'), delivery });
+  const data = { ...FULL, roles,
+    instructions: { ...FULL.instructions, addedWhy: 'The CLIs added on Models are unknown: The CLI list contains invalid JSON.',
+      files: [cursor({ hook: 'current', agreement: 'missing', note: 'none' }), cursor({ hook: 'current', agreement: 'ok', note: 'installed', notePath: '~/n.md', localRefused: 'it is a symbolic link' })] },
+    evidence: { ...FULL.evidence, reviewEvals: { ...FULL.evidence.reviewEvals, incomplete: true, why: '1 line of the review eval log could not be read, so these results may be missing a record' } },
+    results: { ...FULL.results, latestReviewEval: { ...FULL.results.latestReviewEval, incomplete: true, why: '1 line of the review eval log could not be read, so these results may be missing a record' } } };
+  const p = await boot({ routes: routesFor({ 'GET /api/harness': data }), hash: '#harness' });
+  const row = part(p, 'who').querySelectorAll('tr').map((r) => p.text(r)).find((t) => t.startsWith('fitter'));
+  ok('the task-fit builder mode is shown in plain words, naming no tool', /picks the one that best fits the task, else the first in order/.test(row || '') && !/jev/i.test(p.text(part(p, 'who'))), row);
+  const told = p.text(part(p, 'told'));
+  ok('Cursor with its hook but no readable CLAUDE.md says it gets nothing', /Claude’s file cannot be read, so it gets nothing/.test(told), told.slice(0, 600));
+  ok('…a refused local note is named beside the note it falls back to', /installed at ~\/n\.md; this local note is skipped because it is a symbolic link/.test(told), told.slice(0, 800));
+  ok('an unreadable list of added CLIs says so', /added on Models are unknown/.test(told));
+  ok('a damaged eval log says the practice runs and the latest run may be missing a record', /Reviewer practice runs may be missing a record/.test(p.text(part(p, 'recent'))) && /latest reviewer practice run may be missing a record/.test(p.text(part(p, 'scenarios'))));
+  ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
+}
+
 console.log('\nharness page: a failed read');
 {
   const p = await boot({ routes: routesFor({ 'GET /api/harness': () => { throw { status: 500, body: { error: 'disk unreadable' } }; } }), hash: '#harness' });

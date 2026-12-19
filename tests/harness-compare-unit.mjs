@@ -74,7 +74,7 @@ const byCase = Object.fromEntries(inv.scenarios.map((s) => [s.caseId, s]));
   ok('subfolders without both files are counted, not listed', inv.folders[0].other === 2 && inv.folders[0].scenarios === 6 && !byCase.notes && !byCase.half, J(inv.folders));
   const s = byCase['case-1'];
   ok('a scenario shows its title, request, base, context names and key line counts, never the repo or key text', s.title === 'Add the widget for case-1' && s.baseSha === repo.base
-    && J(s.contextFiles) === J(['src/app.js', 'docs/plan.md']) && J(s.keyLines) === J({ script: 6, judge: 3, checkedHere: 5 }) && s.folder === cases
+    && J(s.contextFiles) === J(['src/app.js', 'docs/plan.md']) && J(s.keyLines) === J({ script: 6, judge: 3, expected: 2, checkedHere: 4 }) && s.folder === cases
     && !J(inv).includes(repo.dir) && !J(inv).includes('KEY-TEXT-MARKER'), J(s));
   ok('the id is server-made from the real folder and case', s.id === scenarioId(cases, 'case-1') && /^s-[0-9a-f]{12}$/.test(s.id));
   const bad = path.join(work, 'bad-cases');
@@ -149,10 +149,11 @@ console.log('\nthe judge’s answer');
 {
   const lines = KEY_LINES.filter((l) => l.kind === 'judge' && l.check === 'output');
   const briefs = { current: 'keeps the widget small', candidate: 'the widget, tested' };
-  const a = C.parseJudge(judgeAnswer({ better: 'X', follows: ['yes', 'partly'] }), { order: { X: 'current', Y: 'candidate' }, lines, briefs });
+  const instructions = { current: 'Keep it small. Name the checks.', candidate: 'Keep it small.\nName   the checks.' };
+  const a = C.parseJudge(judgeAnswer({ better: 'X', follows: ['yes', 'partly'] }), { order: { X: 'current', Y: 'candidate' }, lines, briefs, instructions });
   ok('good JSON maps X and Y back to current and your edit', a.better === 'current' && a.sides.current.followsInstructions === 'yes' && a.sides.candidate.followsInstructions === 'partly'
     && J(a.sides.candidate.missed) === '["Name the checks."]' && a.lines[0].current.met === 'yes' && a.confidence === 'medium', J(a));
-  const b = C.parseJudge(judgeAnswer({ better: 'X', follows: ['yes', 'partly'] }), { order: { X: 'candidate', Y: 'current' }, lines, briefs });
+  const b = C.parseJudge(judgeAnswer({ better: 'X', follows: ['yes', 'partly'] }), { order: { X: 'candidate', Y: 'current' }, lines, briefs, instructions });
   ok('…and the other order maps the other way', b.better === 'candidate' && b.sides.candidate.followsInstructions === 'yes' && b.sides.current.followsInstructions === 'partly', J(b.sides));
   const fenced = C.parseJudge('```json\n' + judgeAnswer({ better: 'same' }) + '\n```', { order: { X: 'current', Y: 'candidate' }, lines, briefs });
   ok('a single json fence is accepted; same stays same', fenced.better === 'same');
@@ -175,11 +176,19 @@ console.log('\nthe verdict');
   const v = (o) => C.verdictOf(o).verdict;
   ok('error when a call failed', v({ error: true, checks: { current: rows(1), candidate: rows(1) }, judge: judge() }) === 'error' && v({ checks: null, judge: null }) === 'error');
   ok('better when only the judge prefers the edit', v({ checks: { current: rows(1), candidate: rows(1) }, judge: judge({ better: 'candidate' }) }) === 'better');
-  ok('better when only older checks improve', v({ checks: { current: rows(1), candidate: rows(2) }, judge: judge() }) === 'better');
+  const olderOnly = C.verdictOf({ checks: { current: rows(1), candidate: rows(2) }, judge: judge() });
+  ok('older checks alone never decide: only they favor the edit → no clear difference, with a note', olderOnly.verdict === 'no clear difference' && olderOnly.note === C.OLDER_ONLY, J(olderOnly));
+  const olderOnlyBack = C.verdictOf({ checks: { current: rows(2), candidate: rows(1) }, judge: judge({ better: 'unclear' }) });
+  ok('…the reverse, with an unclear judge preference, is no clear difference too', olderOnlyBack.verdict === 'no clear difference' && olderOnlyBack.note === C.OLDER_ONLY, J(olderOnlyBack));
+  const against = C.verdictOf({ checks: { current: rows(2), candidate: rows(1) }, judge: judge({ better: 'candidate' }) });
+  ok('older checks against the verdict: better stays better, with a note', against.verdict === 'better' && against.note === C.OLDER_AGAINST, J(against));
+  const agreeing = C.verdictOf({ checks: { current: rows(1), candidate: rows(2) }, judge: judge({ better: 'candidate' }) });
+  ok('older checks that agree carry no note', agreeing.verdict === 'better' && !agreeing.note, J(agreeing));
   ok('better when only expected points improve', v({ checks: { current: rows(1), candidate: rows(1) }, judge: judge({ jk: 2 }) }) === 'better');
   ok('better when only instruction-following improves', v({ checks: { current: rows(1), candidate: rows(1) }, judge: judge({ cur: 'partly' }) }) === 'better');
-  ok('worse, the other way round', v({ checks: { current: rows(2), candidate: rows(1) }, judge: judge({ cand: 'no', better: 'current' }) }) === 'worse');
-  ok('mixed when parts favor each side', v({ checks: { current: rows(1), candidate: rows(2) }, judge: judge({ better: 'current' }) }) === 'mixed');
+  ok('worse, the other way round', v({ checks: { current: rows(1), candidate: rows(1) }, judge: judge({ cand: 'no', better: 'current' }) }) === 'worse');
+  ok('mixed when parts favor each side', v({ checks: { current: rows(1), candidate: rows(1) }, judge: judge({ jk: 2, better: 'current' }) }) === 'mixed');
+  ok('older checks for the edit and the judge for current: worse, not mixed', v({ checks: { current: rows(1), candidate: rows(2) }, judge: judge({ better: 'current' }) }) === 'worse');
   ok('no clear difference when nothing favors either, unclear preference included', v({ checks: { current: rows(1), candidate: rows(1) }, judge: judge({ better: 'unclear' }) }) === 'no clear difference');
   const parts = C.verdictOf({ checks: { current: rows(1), candidate: rows(2) }, judge: judge({ better: 'current' }) }).parts;
   ok('each part is reported', J(parts) === J({ checks: 'candidate', expected: 'same', instructions: 'same', preference: 'current' }), J(parts));

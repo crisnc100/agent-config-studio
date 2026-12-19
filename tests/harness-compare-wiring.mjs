@@ -1,8 +1,9 @@
 /**
  * The comparison through the real runner: with no Claude CLI the preview refuses and nothing starts; with the fake
  * CLI (tests/fixtures/describe-cli.mjs) at ~/.local/bin/claude one scenario runs through runContained, and the
- * recorded argv shows the tool-less flags on every call. No real model runs. HOME and PATH are set before
- * server.js loads.
+ * recorded argv shows the isolated flags (no tools, no MCP, no settings, no session kept) on every writer and judge
+ * call. The app looks for the CLI only at that temp path, so a Claude installed on this machine never counts. No
+ * real model runs. HOME and PATH are set before server.js loads.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -32,7 +33,8 @@ write('.claude/CLAUDE.md', 'CURRENT RULES\n');
 write('.agent-config-studio/roles.json', J({ version: 2, roles: { judge: { use: ['opus'] } } }));
 
 const { createApp } = await import('../server.js');
-const { server } = createApp();
+const { locateBinary } = await import('../lib/harness.js');
+const { server } = createApp({ harnessLocate: () => locateBinary('claude', [path.join(home, '.local', 'bin', 'claude')]) });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://localhost:${server.address().port}`;
 const req = async (method, route, body) => {
@@ -72,6 +74,8 @@ console.log('\nharness compare wiring: through runContained');
   const argvs = fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const has = (a, seq) => a.some((_, i) => seq.every((x, j) => a[i + j] === x));
   ok('three calls, each tool-less: --tools "" and --strict-mcp-config', argvs.length === 3 && argvs.every((a) => has(a, ['--tools', '']) && a.includes('--strict-mcp-config')), J(argvs));
+  ok('…and isolated: no user, project or local settings, hooks or CLAUDE.md (--setting-sources=), no session kept, never --bare',
+    argvs.every((a) => a.includes('--setting-sources=') && a.includes('--no-session-persistence') && !a.includes('--bare')), J(argvs));
   ok('…writers on the chosen model and effort, the judge on its own', argvs.filter((a) => has(a, ['--model', 'claude-sonnet-5']) && has(a, ['--effort', 'low'])).length === 2
     && argvs.filter((a) => has(a, ['--model', 'claude-opus-5-5'])).length === 1, J(argvs));
   ok('no folder a call ran in is left behind', !fs.readdirSync(os.tmpdir()).some((n) => n.startsWith('acs-harness-call-')));

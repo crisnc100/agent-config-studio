@@ -61,7 +61,7 @@ write('.agent-config-studio/review-gate/eval/cases/a/case.json', '{}');
 write('.agent-config-studio/review-gate/eval/cases/b/case.json', '{}');
 write('.agent-config-studio/review-gate/eval/cases/README.md', 'not a case');
 const statePath = write('.agent-config-studio/packs/state.json', J({ version: 1, packs: {
-  build: { version: '0.0.1', parts: { skill: { harnesses: ['claude'] } } },
+  build: { version: '0.0.1', parts: { build: { harnesses: ['claude'] } } },
   'review-gate': { version: packVersion('review-gate'), parts: { 'code-review': { harnesses: ['claude'] } } },
   advisor: { version: '999.0.0', parts: {} },
   ghost: { version: '1.0.0', parts: {} },
@@ -86,7 +86,7 @@ ok('roles: each role with its models in order, effort, note and how one is chose
   && !('userText' in o.roles), J(o.roles.roles[0]));
 const wf = Object.fromEntries(o.workflow.packs.map((p) => [p.id, p]));
 ok('workflow: every pack with a workflow, its steps and whether it is installed', wf.build?.workflow?.steps?.length > 0 && wf.build.installed === true
-  && wf['review-gate'].installed === true && wf.pr.installed === false && J(wf.build.installedParts) === '["skill"]', J(o.workflow.packs.map((p) => [p.id, p.installed])));
+  && wf['review-gate'].installed === true && wf.pr.installed === false && J(wf.build.installedParts) === '["build"]', J(o.workflow.packs.map((p) => [p.id, p.installed])));
 ok('workflow: the review settings the diagram reads (security, merge policy, cross-vendor)', o.workflow.settings?.security === 'off' && o.workflow.settings.merge.policy === 'off' && o.workflow.settings.crossFamily === 'prefer', J(o.workflow.settings));
 
 console.log('\nharness overview: instruction files and skills');

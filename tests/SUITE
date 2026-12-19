@@ -137,6 +137,7 @@ tests/harness-compare-unit.mjs                        ci:offline
 tests/harness-compare-route.mjs                       ci:offline
 tests/harness-compare-wiring.mjs                      ci:offline
 tests/harness-compare-ui.mjs                          ci:offline
+tests/harness-compare-fixes.mjs                       ci:offline
 # --allow-command: the build's session allow list, each refusal before agy starts, both build skills' launch (fake agy, temp HOME).
 tests/ask-model-allow-command.mjs                     ci:offline
 # agy's sandbox-exec wall: one profile in both runtimes; on macOS, the canary and the files it lets through (no model).

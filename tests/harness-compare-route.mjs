@@ -97,7 +97,7 @@ console.log('\nharness compare: scenarios and sources');
   const src = await get('/api/harness/sources');
   ok('sources: Claude’s global instructions with size and hash; no build skill when it is not installed', src.status === 200 && J(src.body.sources.map((s) => s.id)) === '["claude-global"]'
     && src.body.sources[0].path === '~/.claude/CLAUDE.md' && src.body.sources[0].bytes === 14 && /^[0-9a-f]{64}$/.test(src.body.sources[0].sha256), src.text);
-  ok('…the runnable models are the Claude CLI’s, and the efforts', J(src.body.models.families) === J(['fable', 'opus', 'sonnet', 'haiku']) && src.body.models.efforts.includes('medium'), J(src.body.models));
+  ok('…the runnable models are the Claude CLI’s, and the efforts', J(src.body.models.families) === J(['fable', 'opus', 'sonnet', 'haiku']) && ['fable', 'opus', 'sonnet', 'haiku'].every((f) => src.body.models.efforts[f]?.includes('medium')), J(src.body.models));
   const one = await get('/api/harness/source?id=claude-global');
   ok('one source’s text by id', one.status === 200 && one.body.text === 'CURRENT RULES\n', one.text);
   const unknown = await get('/api/harness/source?id=../../etc/passwd');

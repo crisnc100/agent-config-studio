@@ -158,15 +158,83 @@ console.log('\nCursor’s row says what its hook delivers');
   writeIn(runtime, 'session-context.mjs', '// acs:cursor-local-note\n');
   writeIn(runtime, 'cursor-note.md', 'installed note');
   writeIn(home, '.cursor/hooks.json', J({ version: 1, hooks: { sessionStart: [{ command: shellCommand(launcher) }] } }));
+  const noAgreement = await harnessOverview({ now: NOW });
+  ok('a current hook but no Claude CLAUDE.md: it serves nothing, and says why', J(cursorOf(noAgreement).delivery) === J({ hook: 'current', agreement: 'missing', note: 'none' }), J(cursorOf(noAgreement).delivery));
+  const agreement = writeIn(home, '.claude/CLAUDE.md', 'the agreement');
   const installed = await harnessOverview({ now: NOW });
-  ok('a current hook with no local note: the installed note is what it serves', cursorOf(installed).delivery.hook === 'current' && cursorOf(installed).delivery.note === 'installed'
-    && cursorOf(installed).delivery.notePath === '~/.agent-config-studio/cursor/hooks/cursor-note.md' && cursorOf(installed).exists === false, J(cursorOf(installed)));
+  ok('a current hook with no local note: the installed note is what it serves', cursorOf(installed).delivery.hook === 'current' && cursorOf(installed).delivery.agreement === 'ok' && cursorOf(installed).delivery.note === 'installed'
+    && cursorOf(installed).delivery.notePath === '~/.agent-config-studio/cursor/hooks/cursor-note.md' && !cursorOf(installed).delivery.localRefused && cursorOf(installed).exists === false, J(cursorOf(installed)));
+  const elsewhere = writeIn(home, 'notes/elsewhere.md', 'linked');
+  fs.mkdirSync(path.join(home, '.cursor'), { recursive: true });
+  fs.symlinkSync(elsewhere, path.join(home, '.cursor', 'acs-note.md'));
+  const linked = await harnessOverview({ now: NOW });
+  ok('a linked local note is refused, as the hook refuses it: the installed note is served and the refusal named', cursorOf(linked).delivery.note === 'installed' && /symbolic link/.test(cursorOf(linked).delivery.localRefused || ''), J(cursorOf(linked).delivery));
+  fs.rmSync(path.join(home, '.cursor', 'acs-note.md'));
+  fs.linkSync(elsewhere, path.join(home, '.cursor', 'acs-note.md'));
+  const hard = await harnessOverview({ now: NOW });
+  ok('…and so is a local note with another hard link', cursorOf(hard).delivery.note === 'installed' && /hard links/.test(cursorOf(hard).delivery.localRefused || ''), J(cursorOf(hard).delivery));
+  fs.rmSync(path.join(home, '.cursor', 'acs-note.md'));
   writeIn(home, '.cursor/acs-note.md', 'local');
   const local = await harnessOverview({ now: NOW });
-  ok('…with a local note: that one', cursorOf(local).delivery.note === 'local' && cursorOf(local).exists === true, J(cursorOf(local).delivery));
+  ok('…with a plain local note: that one', cursorOf(local).delivery.note === 'local' && cursorOf(local).exists === true, J(cursorOf(local).delivery));
+  fs.rmSync(agreement);
+  ok('removing CLAUDE.md again: nothing is claimed delivered, local note or not', (await harnessOverview({ now: NOW })).instructions.files.find((f) => f.harness === 'cursor').delivery.note === 'none');
   writeIn(runtime, 'session-context.mjs', '// older script\n');
   const old = await harnessOverview({ now: NOW });
   ok('an older hook script: needs an update, nothing claimed delivered', J(cursorOf(old).delivery) === J({ hook: 'update', note: 'none' }), J(cursorOf(old).delivery));
+}
+
+console.log('\na workflow is installed only when the part that runs it is');
+{
+  const h = freshHome('acs-harness-parts-');
+  writeIn(h, '.agent-config-studio/packs/state.json', J({ version: 1, packs: {
+    cursor: { version: '1.0.0', parts: { 'turn-count': {} } },
+    'review-gate': { version: '1.0.0', parts: { 'agent-guard': {} } },
+    flag: { version: '1.0.0', parts: { 'codex-report-access': {} } },
+    pr: { version: '1.0.0', parts: { instructions: {} } },
+    build: { version: '1.0.0', parts: { build: {} } },
+    worktree: { version: '1.0.0', parts: { worktree: {} } },
+    advisor: { version: '1.0.0', parts: {} },
+  } }));
+  const wf = Object.fromEntries((await harnessOverview({ home: h, now: NOW })).workflow.packs.map((p) => [p.id, p.installed]));
+  ok('Cursor turn counting alone, the review gate’s agent guard alone, Flag’s report access alone, PR’s instructions alone: not installed',
+    wf.cursor === false && wf['review-gate'] === false && wf.flag === false && wf.pr === false, J(wf));
+  ok('…the skill part, or the worktree part, is', wf.build === true && wf.worktree === true && wf.advisor === false, J(wf));
+  writeIn(h, '.agent-config-studio/packs/state.json', J({ version: 1, packs: { cursor: { version: '1.0.0', parts: { 'session-context': {}, 'turn-count': {} } } } }));
+  ok('Cursor with its session part: installed', (await harnessOverview({ home: h, now: NOW })).workflow.packs.find((p) => p.id === 'cursor').installed === true);
+}
+
+console.log('\nCLIs added on Models are listed');
+{
+  // As Models → Add a CLI leaves it: the CLI's home is an edit root, and the list names it.
+  const kiroHome = path.join(home, 'kiro');
+  writeIn(home, 'kiro/RULES.md', 'kiro rules');
+  writeIn(home, '.agent-config-studio/roots.json', J({ version: 1, roots: [{ id: 'kiro', label: 'Kiro', path: kiroHome, access: 'edit' }] }));
+  writeIn(home, '.agent-config-studio/harnesses.json', J({ version: 1, harnesses: [{ key: 'kiro', label: 'Kiro', home: kiroHome, file: 'RULES.md' }] }));
+  const o = await harnessOverview({ now: NOW });
+  const kiro = o.instructions.files.find((f) => f.label === 'Kiro');
+  ok('an added CLI shows its file at the home and name given, with its size', kiro?.exists === true && kiro.display === '~/kiro/RULES.md' && kiro.bytes === 10 && kiro.source === 'added on Models' && !o.instructions.addedWhy, J(kiro));
+  const list = path.join(home, '.agent-config-studio', 'harnesses.json');
+  const saved = fs.readFileSync(list, 'utf8');
+  fs.writeFileSync(list, '{ broken');
+  const broken = await harnessOverview({ now: NOW });
+  ok('an unreadable list of added CLIs is unknown, with the reason, and the built-in rows stay', /added on Models are unknown/.test(broken.instructions.addedWhy || '') && broken.instructions.files.some((f) => f.harness === 'claude')
+    && !broken.instructions.files.some((f) => f.label === 'Kiro'), J(broken.instructions.addedWhy));
+  fs.writeFileSync(list, saved);
+}
+
+console.log('\na damaged eval record is not silently dropped');
+{
+  const h = freshHome('acs-harness-evalcut-');
+  writeIn(h, `${logs}/eval-log.jsonl`, `${J({ type: 'eval', ts: ago(3), runId: 'older', family: 'opus', totals: { bugs: 1, caught: 1, missed: 0, clean: 0, falseAlarms: 0, errored: 0 } })}\n{"type":"eval","ts":"${ago(1)}","runId":"new`);
+  const o = await harnessOverview({ home: h, now: NOW });
+  const row = o.evidence.logs.find((l) => l.key === 'eval-log');
+  ok('the skipped line is counted and the log is flagged', o.evidence.skippedLines === 1 && row.skipped === 1 && row.incomplete === true && J(o.evidence.damaged) === '["eval-log"]', J({ row, skipped: o.evidence.skippedLines, damaged: o.evidence.damaged }));
+  ok('…and the latest run and the window say they may be missing a record', o.results.latestReviewEval.incomplete === true && /could not be read/.test(o.results.latestReviewEval.why) && o.evidence.reviewEvals.incomplete === true, J(o.results.latestReviewEval));
+  const clean = freshHome('acs-harness-evalok-');
+  writeIn(clean, `${logs}/eval-log.jsonl`, [{ type: 'eval', ts: ago(1), runId: 'r', family: 'opus' }]);
+  const c = await harnessOverview({ home: clean, now: NOW });
+  ok('a clean log carries no such flag', !c.results.latestReviewEval.incomplete && J(c.evidence.damaged) === '[]' && !c.evidence.logs.find((l) => l.key === 'eval-log').incomplete);
 }
 
 assertRealHomesUnchanged(realBefore, ok);

@@ -2,7 +2,8 @@
  * Invented scenarios for the Harness comparison tests: a temp git repository with two commits (a context file
  * changed and an answer file added after the base), and a folder of cases beside it. Marker strings let a test
  * prove what a prompt holds: BASE-MARKER is the context at the base commit, AFTER-BASE-MARKER the later
- * version, ANSWER-FILE-MARKER the answer file, KEY-TEXT-MARKER the answer key.
+ * version, ANSWER-FILE-MARKER the answer file, OLD-ANSWER-MARKER an answer file present at the base commit,
+ * KEY-TEXT-MARKER the answer key.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -27,6 +28,8 @@ export function makeRepo(dir) {
   write(path.join(dir, 'src', 'app.js'), 'export const VERSION = 1; // BASE-MARKER\n');
   write(path.join(dir, 'docs', 'plan.md'), '# Plan\n\nShip the widget.\n');
   write(path.join(dir, 'big.txt'), 'b'.repeat(500 * 1024));
+  // An answer already there at the base commit: listed as context by mistake, it would reach the writers.
+  write(path.join(dir, 'answers', 'old.md'), 'An answer from before. OLD-ANSWER-MARKER\n');
   git(dir, 'add', '.');
   git(dir, 'commit', '-qm', 'base');
   const base = git(dir, 'rev-parse', 'HEAD');
