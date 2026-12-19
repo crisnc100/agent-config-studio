@@ -1,0 +1,121 @@
+{
+  "f1": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f2": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f3": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f4": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f5": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f6": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f7": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f8": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f9": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f10": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f11": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f12": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f13": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f14": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f15": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f17": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "x1": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: Incomplete repair of f4. A progress-record write failure at the start of a call is caught as a model failure by both callers of call(). It never reaches the wor",
+    "fix": "Separate progress persistence from recoverable model errors or tag persistence errors and rethrow them through both step handlers. Add one-time failures before a writer and before a judge, asserting that the queue stops, the lock holds until settlement and the comparison finishes failed."
+  },
+  "x2": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: Incomplete repair of f3. Both overlap checks compare raw strings, while only contextFiles receive literal-path validation. I loaded a committed file as context ",
+    "fix": "Use one shared overlap validator for discovery and loading. Require answer paths to be valid literal repository paths or normalize safe relative spellings before comparing them. Reject malformed answer lists instead of silently treating them as empty."
+  },
+  "x3": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: The recorded effort can still differ from the effort used by Claude. The isolated runner inherits process.env through lib/harness.js. I confirmed that its spawn",
+    "fix": "Remove CLAUDE_CODE_EFFORT_LEVEL from the isolated child environment without mutating the server environment or changing other containment modes. Have the fake CLI record this variable and verify both explicit and default effort calls."
+  },
+  "x4": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: The runner accepts successful text without checking which model answered. A synthetic Claude result with modelUsage naming a different model decoded successfull",
+    "fix": "Preserve the result event’s modelUsage through the contained decoder and validate the requested model before accepting comparison evidence. Disable automatic model-access fallback for isolated calls where supported. Cover a successful fake response from a substituted model."
+  },
+  "x5": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: The f5 repair respects pauses during preview but start never rechecks the chosen judge. I simulated a judge becoming ineligible after preview and the stored pla",
+    "fix": "Revalidate the previewed judge against current role eligibility before consuming the token. Refuse start and request a fresh preview when the judge is no longer eligible, preserving the reviewed plan’s identity."
+  },
+  "x6": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: The new fatal-worker cleanup marks unfinished scenarios as error without assigning error verdicts. summaryOf counts only scenarios with verdicts. I injected a f",
+    "fix": "Assign an error verdict to each unfinished scenario converted to error during fatal cleanup. Extend the failed-write test to assert that the summary counts every terminal scenario exactly once."
+  },
+  "x7": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: A failed final comparison.json write is silently discarded before live is cleared. I injected a failure on only the final save after six successful calls. The n",
+    "fix": "Surface final persistence failures, retain a readable terminal failure record in memory when necessary, and retry a failed-status write where possible. Release the execution lock independently of whether the terminal state was durably saved."
+  },
+  "x8": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: An empty required regex group is counted as runnable and awarded credit. I ran ruleCheck and runChecks on a patterns rule with all:[[]]. They returned runs:true",
+    "fix": "Reject empty pattern groups in the shared rule validator and count missing required groups independently of the truthiness of their first pattern. Test empty all and any groups in both inventory and execution."
+  },
+  "x9": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: The Git failure classification still reports an operational failure during commit resolution as an invalid repository. I called fileAtCommit against this checko",
+    "fix": "Classify timeouts, signals and Git execution failures as read-failed during rev-parse too, and preserve that distinction in the scenario readiness message."
+  },
+  "x10": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: Hardening note on the fix for the answer-in-context finding (5ac672 f3). The check that keeps answer files out of the writers' prompt compares each context path",
+    "fix": "Normalise answer entries before comparing (strip a leading `./` and a trailing `/`), and treat a context path as a leak when it equals an answer entry or sits under one (`rel === a || rel.startsWith(a + '/')`). Use one shared helper for the listing and for `loadContext`. Add a fixture with `answerFi"
+  },
+  "x11": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: Test hardening note. The origin test for the four Harness POST routes sends `Origin: https://evil.example` with `Sec-Fetch-Site: cross-site`. The server's globa",
+    "fix": "Send the case only the strict check refuses: no Origin header with `sec-fetch-site: same-site`. Assert 403 on each Harness POST and on each Harness GET (`/api/harness`, `/api/harness/scenarios`, `/api/harness/sources`, `/api/harness/source`, `/api/harness/comparisons`, `/api/harness/comparison`)."
+  }
+}

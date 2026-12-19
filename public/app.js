@@ -164,6 +164,12 @@ const VIEWS = [
     title: 'Memory', sub: 'Claude auto-memory by project — review, and clean up with a preview first', open: openMemory },
   { id: 'packs', label: 'Packs', group: 'main', icon: 'packs', hash: '#packs',
     title: 'Skill packs', sub: 'Nothing is written until you preview a change and confirm it', open: openPacks },
+  { id: 'harness', label: 'Harness', group: 'main', icon: 'harness', hash: '#harness',
+    title: 'Harness', sub: 'Who does each job, what agents are told, and what happened lately', open: openHarness },
+  // No sidebar item: trying an instruction change (#harness/compare) and one comparison's results (#harness/compare/<id>).
+  { id: 'harness-compare', label: 'Try a change', group: null, parent: 'harness', icon: 'harness', hash: '#harness/compare',
+    match: (h) => /^#harness\/compare(\/c-\d{13}-[0-9a-f]{8})?(&|$)/.test(h),
+    title: 'Harness', sub: 'Try one instruction change on past situations', open: openHarnessCompare, moved: (h) => hcMoved(h) },
   // No sidebar item: a pack's own page (#packs/<id>, through `match`) and the shared fixes (#packs/setup); Packs stays marked.
   { id: 'pack', label: 'Pack', group: null, parent: 'packs', icon: 'packs', hash: '#packs/setup', match: (h) => /^#packs\/[^&/]/.test(h),
     title: 'Skill packs', sub: 'Nothing is written until you preview a change and confirm it', open: openPackPage, moved: pkMoved },
@@ -184,7 +190,7 @@ const VIEWS = [
 const viewById = (id) => VIEWS.find((v) => v.id === id) || null;
 /** The sidebar: one list, in this order. Setup sits in the footer with Trash and Theme. */
 const NAV_GROUPS = [
-  ['main', null, ['home', 'context', 'tools', 'models', 'usage', 'memory', 'packs']],
+  ['main', null, ['home', 'context', 'tools', 'models', 'usage', 'memory', 'packs', 'harness']],
 ];
 /**
  * Pages that were merged or moved, and where their bookmarks land now. Any
@@ -222,6 +228,7 @@ const ICONS = {
   context: svg('<path d="M8 2 2.5 5 8 8l5.5-3zM2.5 8 8 11l5.5-3M2.5 11 8 14l5.5-3"/>'),
   worktrees: svg('<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><path d="M4.5 5v6M11.5 7c0 2.5-3 2.5-5.5 4"/>'),
   usage: svg('<path d="M2.5 11.5a5.5 5.5 0 1 1 11 0"/><path d="M8 11.5 10.5 7"/>'),
+  harness: svg('<circle cx="3.5" cy="8" r="1.5"/><circle cx="12.5" cy="3.5" r="1.5"/><circle cx="12.5" cy="12.5" r="1.5"/><path d="M5 8h3.5M8.5 3.5v9M8.5 3.5H11M8.5 12.5H11"/>'),
   setup: svg('<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M3.6 12.4l1.3-1.3M11.1 4.9l1.3-1.3"/>'),
   trash: svg('<path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.6 8.6a1 1 0 0 0 1 .9h4.8a1 1 0 0 0 1-.9l.6-8.6"/>'),
   sun: svg('<circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/>'),

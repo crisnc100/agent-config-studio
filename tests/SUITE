@@ -126,6 +126,18 @@ tests/ask-model-build-alias.mjs                       ci:offline
 # A codex --build: the workspace-write argv, thread id, --resume, completed signal, cancellation, refusals (fake codex, temp HOME).
 tests/ask-model-build-codex.mjs                       ci:offline
 tests/loop-report.mjs                                 ci:offline
+# The Harness page: its overview from a fixture home (no transcript reaches it), the route in a temp HOME, and the page in the fake DOM.
+tests/harness-overview.mjs                            ci:offline
+tests/harness-overview-fixes.mjs                      ci:offline
+tests/harness-route.mjs                               ci:offline
+tests/harness-ui.mjs                                  ci:offline
+# Trying an instruction change: scenarios, context at the base commit, checks, judge and verdict (unit); the routes with a stub
+# runner and the fake Claude CLI through runContained (temp HOME, no model); the pages in the fake DOM.
+tests/harness-compare-unit.mjs                        ci:offline
+tests/harness-compare-route.mjs                       ci:offline
+tests/harness-compare-wiring.mjs                      ci:offline
+tests/harness-compare-ui.mjs                          ci:offline
+tests/harness-compare-fixes.mjs                       ci:offline
 # --allow-command: the build's session allow list, each refusal before agy starts, both build skills' launch (fake agy, temp HOME).
 tests/ask-model-allow-command.mjs                     ci:offline
 # agy's sandbox-exec wall: one profile in both runtimes; on macOS, the canary and the files it lets through (no model).

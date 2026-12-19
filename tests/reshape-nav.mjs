@@ -27,7 +27,7 @@ console.log('\nreshape: the sidebar');
 {
   const p = await boot();
   const labels = (sel) => p.$(sel).querySelectorAll('.nav-item').map((b) => p.text(b.querySelector('.nav-label')));
-  ok('the sidebar is exactly Home, Context, Tools, Models, Usage, Memory, Packs, in that order', JSON.stringify(labels('nav')) === JSON.stringify(['Home', 'Context', 'Tools', 'Models', 'Usage', 'Memory', 'Packs']), labels('nav').join(', '));
+  ok('the sidebar is exactly Home, Context, Tools, Models, Usage, Memory, Packs, Harness, in that order', JSON.stringify(labels('nav')) === JSON.stringify(['Home', 'Context', 'Tools', 'Models', 'Usage', 'Memory', 'Packs', 'Harness']), labels('nav').join(', '));
   const foot = labels('nav-foot');
   ok('the footer is Setup, Trash, then the theme switch', foot.length === 3 && foot[0] === 'Setup' && foot[1] === 'Trash' && /theme$/i.test(foot[2]), foot.join(', '));
 }

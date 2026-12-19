@@ -1,0 +1,37 @@
+{
+  "f1": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f2": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f3": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f4": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "f5": {
+    "status": "fixed",
+    "response": "real"
+  },
+  "x1": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: The Cursor delivery repair still reports that Claude’s agreement is delivered when the local note is absent and the installed fallback exists but cannot be open",
+    "fix": "When the installed note cannot be read, distinguish an absent local note from a refused one. Report no delivery in the former case and agreement-only delivery in the latter. Add fixtures for both outcomes."
+  },
+  "x2": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: The custom CLI inventory silently drops registered entries that fail individual validation. loadHarnesses() returns these failures in warnings without setting e",
+    "fix": "Propagate registry warnings alongside valid entries through addedWhy or a separate displayed warning list. Cover a registered CLI whose home was moved or whose edit root was removed."
+  },
+  "x3": {
+    "status": "deferred",
+    "reason": "One fix round and one fix check per review policy; fix-check findings are deferred, none is a HIGH introduced by the fix. Left for a follow-up: The eval-log repair handles invalid JSON but still accepts malformed eval objects as the latest result. A record missing ts compares as the string 'undefined', ",
+    "fix": "Validate the timestamp before adding an eval record to byRun, count invalid records as skipped, and compare parsed timestamps. Test malformed but parseable records both before and after a valid run."
+  }
+}
