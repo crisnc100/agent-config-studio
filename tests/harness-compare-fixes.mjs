@@ -299,6 +299,31 @@ console.log('\nthe order calls run in');
   ok('each judge starts only after both of its writers finished, never more than two calls at once, six calls in all', judgeAfterWriters && most <= 2 && calls.length === 6, `${most} ${J(events)}`);
 }
 
+console.log('\nisolated calls drop an inherited effort override');
+{
+  const { getHarness, clearNow, spawnContained } = await import('../lib/harness.js');
+  const out = path.join(work, 'env-seen.jsonl');
+  const bin = path.join(work, 'env-cli');
+  fs.writeFileSync(bin, `#!${process.execPath}\nrequire('fs').appendFileSync(${J(out)}, JSON.stringify({ e: process.env.CLAUDE_CODE_EFFORT_LEVEL ?? null }) + '\\n');\n`, { mode: 0o755 });
+  const run = (opts) => new Promise((resolve, reject) => {
+    const desc = getHarness('claude');
+    const clearance = clearNow({ descriptor: desc, binary: bin, cwd: work });
+    const { child } = spawnContained({ descriptor: desc, binary: bin, opts, prompt: 'p', cwd: work, clearance });
+    child.on('close', resolve); child.on('error', reject);
+  });
+  const before = process.env.CLAUDE_CODE_EFFORT_LEVEL;
+  process.env.CLAUDE_CODE_EFFORT_LEVEL = 'high';
+  try {
+    await run({ model: 'm', effort: 'low', toolless: true, isolated: true });
+    await run({ model: 'm', toolless: true, isolated: true });
+    await run({ model: 'm', effort: 'low', toolless: true });
+  } finally {
+    if (before === undefined) delete process.env.CLAUDE_CODE_EFFORT_LEVEL; else process.env.CLAUDE_CODE_EFFORT_LEVEL = before;
+  }
+  const seen = fs.readFileSync(out, 'utf8').trim().split('\n').map((l) => JSON.parse(l).e);
+  ok('an isolated call, with or without an effort, never sees CLAUDE_CODE_EFFORT_LEVEL; a plain tool-less call (Describe) still does', J(seen) === J([null, null, 'high']), J(seen));
+}
+
 fs.rmSync(rolesFile);
 assertRealHomesUnchanged(realBefore, ok);
 console.log(`\n${pass} passed, ${fail} failed\n`);
