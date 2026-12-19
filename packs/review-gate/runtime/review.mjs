@@ -3727,11 +3727,16 @@ const tierLines = (t) => t.tier ? [`Merge tier: ${t.tier.toUpperCase()} (${t.rea
 const summaryOf = (text, tier, base, items, review, covering = []) =>
   ({ text, tier, base, baseRef: branchRef(review, covering), deferred: items.map((f) => f.id) })
 // The merge check matches baseRef to the PR's base branch. A slice run with a printed REVIEW_BASE sha names no branch, so
-// it takes the branch the other covering reviews name, only when they all name the same one.
+// it takes the one branch the other covering reviews name, only when every covering review measured from its same base
+// commit. Any other mix keeps the sha, and the merge check refuses: a branch name on another base would vouch for
+// changes no review read.
 function branchRef(review, covering) {
   if (!fullObjectId(review.base)) return review.base ?? null
+  const sha = review.baseSha
   const refs = new Set(covering.map((r) => r.base).filter((ref) => ref && !fullObjectId(ref)))
-  return refs.size === 1 ? [...refs][0] : review.base
+  if (!fullObjectId(sha) || refs.size !== 1 ||
+    !covering.every((r) => r.baseSha === sha && (fullObjectId(r.base) || refs.has(r.base)))) return review.base
+  return [...refs][0]
 }
 async function closeReview(id) {
   requireClean()

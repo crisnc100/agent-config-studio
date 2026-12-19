@@ -24,3 +24,8 @@ Builder: opus (claude-opus-5-5), medium effort.
 - f1: `summaryOf` takes the covering reviews; `branchRef` keeps `review.base` unless it is a full sha, then uses the one branch ref every other covering review names (several different refs, or none, keep the sha, so merge.mjs still refuses). `slicedSummary` passes its slices' reviews, `coveredBy`'s multi-close path passes `used`. `closeSummary` passes none: coveredBy reaches it only for a single unsliced close, so no other covering review exists.
 - SB1 now asserts `--tier-json` reports `covered: true, baseRef: 'origin/stack'`; it failed before the fix with the slice's sha.
 - Architect Handback: "Severity counts" became "Routine severity counts".
+
+## Fix round 2 (D4: one-time follow-up for x1 and x2)
+
+- `branchRef` borrows the one branch ref only when the source review has a full `baseSha` and every covering review has that same `baseSha` and either names that ref or has a full-sha `base`. Anything else returns the source's own sha base, so merge.mjs refuses.
+- SB3 (end to end through review.mjs): a slice reviewed from a commit on the feature branch beside a main-based review closed at the same tip. At 6b5739d9's runtime `--tier-json` reported covered with `baseRef: 'main'` (x2); now it reports the sha. SB1 unchanged and still reports `origin/stack`.

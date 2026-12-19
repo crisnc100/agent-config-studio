@@ -163,3 +163,23 @@ test('SB2 a default-branch review left partially unseen prints the slice without
   assert.equal(close(sliced.id).record.status, 'complete')
   allowed(script(['--summary']))
 })
+
+test('SB3 a slice reviewed from a commit on the feature branch keeps its sha as baseRef beside a review based on main, so the merge check refuses', () => {
+  git('checkout', '-qb', 'feat')
+  commit({ 'src/one.js': 'export const one = 2\n' })
+  const r = review()
+  assert.equal(close(r.id).record.status, 'complete')
+  const mid = commit({ 'lib/two.js': 'export const two = 2\n' })
+  commit({ 'docs/three.md': 'three, edited\n' })
+  // The original review closed again at the tip leaves lib/two.js unseen; a slice measured from `mid` never reads it.
+  assert.deepEqual(close(r.id).record.unseen, ['docs/three.md', 'lib/two.js'])
+  const fromMid = { REVIEW_BASE: mid, REVIEW_PATHS: 'docs/three.md' }
+  const sliced = review(fromMid)
+  assert.equal(sliced.baseSha, mid)
+  assert.equal(close(sliced.id, fromMid).record.status, 'complete')
+  const tier = script(['--tier-json'])
+  allowed(tier)
+  const json = JSON.parse(tier.stdout.trim().split('\n').at(-1))
+  assert.equal(json.covered, true); assert.equal(json.base, mid)
+  assert.equal(json.baseRef, mid)
+})
