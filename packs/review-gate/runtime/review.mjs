@@ -3808,7 +3808,7 @@ async function closeReview(id) {
     const old = chain.filter(predatesManifests).map((r) => r.id)
     console.log(`Unseen: ${unseen.join(', ')} — no pass of this review read ${unseen.length === 1 ? 'its' : 'their'} current change` +
       `${old.length ? ` (${old.join(', ')} predates prompt manifests)` : ''}. Review exactly ${unseen.length === 1 ? 'that file' : 'those files'} at the tip ` +
-      `(REVIEW_PATHS=${unseen.join(',')}) and close that slice.`)
+      `(${sliceBaseEnv(base, review.base, head)}REVIEW_PATHS=${unseen.join(',')}) and close that slice.`)
   }
 }
 // The fixed rule: a blocking or protected finding of the review marked fixed needs a reader after the fix, the review's
@@ -5029,8 +5029,15 @@ function carriedCover(entries, tip) {
   }
   return null
 }
+// A slice measures from its REVIEW_BASE's merge base with HEAD. When the review's own base ref no longer gives the base
+// coverage was measured from (a non-default base branch that moved since the review), the slice must name that base.
+function sliceBaseEnv(base, ref, tip) {
+  let sliceBase = null
+  try { sliceBase = reviewBase(ref || BASE, tip) } catch {}
+  return sliceBase === base ? '' : `REVIEW_BASE=${base} `
+}
 // Names the uncovered files, so the agent reviews just those as a slice.
-function uncoveredNote(result) {
+function uncoveredNote(result, tip) {
   if (!result || result.covered) return ''
   const exempt = result.exempt.length ? `; exempt (not reviewed): ${result.exempt.join(', ')}` : ''
   if (!result.unseen.length)
@@ -5040,7 +5047,7 @@ function uncoveredNote(result) {
   const more = unseen.length > 20 ? ` and ${unseen.length - 20} more` : ''
   const where = tipClose ? `the closes at ${tipClose.head} leave` : 'no close this tip descends from has a manifest that read the tip state of'
   const legacy = result.legacy.map((r) => `; the close of review ${r.review.id} predates prompt manifests; run one fresh review at the tip`)
-  return `; ${where} ${unseen.length} file(s) uncovered: ${shown}${more} — review them as a slice (REVIEW_PATHS=${unseen.join(',')}) and close it at the tip` +
+  return `; ${where} ${unseen.length} file(s) uncovered: ${shown}${more} — review them as a slice (${sliceBaseEnv(result.base, result.anchor.review.base, tip)}REVIEW_PATHS=${unseen.join(',')}) and close it at the tip` +
     `${[...new Set(legacy)].join('')}${exempt}`
 }
 // The summary for HEAD: its own coverage, then a carried tip. An uncovered tip keeps its coverage result for display.
@@ -5048,7 +5055,7 @@ function headSummary(entries, head) {
   const result = manifestCover(entries, head)
   if (result?.covered) return { summary: coverSummary(entries, result, head) }
   const carry = carriedCover(entries, head)
-  if (!carry) return { result, reason: `No complete close covers HEAD${uncoveredNote(result)}` }
+  if (!carry) return { result, reason: `No complete close covers HEAD${uncoveredNote(result, head)}` }
   return { summary: coverSummary(entries, carry.result, head, carry) }
 }
 function printSummary() {
@@ -5124,7 +5131,7 @@ function pushGate() {
         const carry = result?.covered ? null : carriedCover(entries, tip)
         if (!result?.covered && !carry) {
           uncovered.push(ref)
-          throw new Error(`No complete close covers tip ${tip}${uncoveredNote(result)}`)
+          throw new Error(`No complete close covers tip ${tip}${uncoveredNote(result, tip)}`)
         }
         const base = (carry ? carry.result : result).base
         const def = defaultTip()
