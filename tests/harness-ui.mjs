@@ -20,13 +20,20 @@ const logRow = (key, label, present, records) => ({ key, label, display: `~/.age
 const FULL = {
   generatedAt: recent,
   roles: { roles: [
-    { name: 'builder', unset: false, members: [{ family: 'opus', effort: 'medium' }, { family: 'astra', effort: 'medium' }], alt: '', altMember: null, note: 'implements from a brief' },
-    { name: 'judge', unset: true, members: [], alt: '', altMember: null, note: 'grades finished work' },
+    { name: 'advisor', unset: false, members: [{ family: 'fable', effort: 'high' }], alt: 'astra', altMember: { family: 'astra', effort: 'xhigh' }, note: 'scope calls', selection: 'ordered' },
+    { name: 'builder', unset: false, members: [{ family: 'opus', effort: 'medium' }, { family: 'astra', effort: 'low' }], alt: '', altMember: null, note: 'implements from a brief', selection: 'random' },
+    { name: 'judge', unset: true, members: [], alt: '', altMember: null, note: 'grades finished work', selection: 'ordered' },
+    { name: 'reviewer', unset: false, members: [{ family: 'fable', effort: 'high' }, { family: 'opus', effort: 'xhigh' }], alt: '', altMember: null, note: 'reviews code', selection: 'ordered' },
   ], error: null },
   workflow: {
     packs: [
       { id: 'build', title: 'Build', command: '/build', installed: true, installedParts: ['skill'],
         workflow: { command: '/build', steps: [{ id: 'shape', label: 'Shape', what: 'Plans it.', who: 'agent' }, { id: 'build', label: 'Build', what: 'Writes it.', who: 'role', role: 'builder' }] } },
+      { id: 'advisor', title: 'Advisor', command: '/advisor', installed: true, installedParts: ['skill'],
+        workflow: { command: '/advisor', variants: [{ id: 'advisor', label: 'Advisor' }, { id: 'second', label: 'Second' }, { id: 'both', label: 'Both' }],
+          steps: [{ id: 'ask', label: 'Advise', what: 'A verdict.', who: 'role', role: 'advisor', variants: { second: { use: 'alt' }, both: { use: 'both' } } }] } },
+      { id: 'flag', title: 'Flag', command: '/flag', installed: true, installedParts: ['skill'], workflow: { command: '/flag', strip: 'files the report, no extra model.', stripWho: 'agent' } },
+      { id: 'handoff', title: 'Handoff', command: '/handoff', installed: false, installedParts: [], workflow: { command: '/handoff', strip: 'writes a handoff file.' } },
       { id: 'pr', title: 'PR', command: '/pr', installed: false, installedParts: [],
         workflow: { command: '/pr', steps: [{ id: 'facts', label: 'Facts', what: 'Reads.', who: 'script', tool: 'facts' }] } },
     ],
@@ -34,7 +41,9 @@ const FULL = {
   },
   instructions: {
     files: [file('claude', 'Claude', '~/.claude/CLAUDE.md', '/h/.claude/CLAUDE.md'), file('grok', 'Grok', '~/.grok/AGENTS.md', PATHS.grokAgents),
-      file('codex', 'Codex', '~/.codex/AGENTS.md', '/h/.codex/AGENTS.md', false)],
+      file('codex', 'Codex', '~/.codex/AGENTS.md', '/h/.codex/AGENTS.md', false),
+      { ...file('cursor', 'Cursor', '~/.cursor/acs-note.md', '/h/.cursor/acs-note.md', false, 'note'), delivery: { hook: 'current', note: 'installed', notePath: '~/.agent-config-studio/cursor/hooks/cursor-note.md' } },
+      file('agy', 'Antigravity', '~/.gemini/GEMINI.md', '/h/.gemini/GEMINI.md', false), file('agy', 'Antigravity', '~/.gemini/AGENTS.md', '/h/.gemini/AGENTS.md', true, 'agreement')],
     skills: [{ name: 'build', pack: 'build', harness: 'claude', installed: { display: '~/.claude/skills/build/SKILL.md', exists: true, modified: recent, open: null },
       source: { display: 'packs/build/skills/claude/build/SKILL.md', exists: true, open: null } }],
   },
@@ -90,15 +99,32 @@ console.log('\nharness page: sidebar and the four parts');
   ok('the page has its heading and the four parts in order', p.text(p.$('content').querySelector('h2')) === 'Harness'
     && JSON.stringify(p.$('content').querySelectorAll('section').map((s) => s.getAttribute('data-part'))) === '["who","told","recent","scenarios"]', p.errors.join(' | '));
   const who = part(p, 'who');
-  ok('Who does what: one row per role, its models in order, and an unset role marked', /builderOpus, Astramedium/.test(p.text(who)) && /judgenot set/.test(p.text(who)), p.text(who).slice(0, 300));
-  ok('…the installed pack drawn as its steps with who runs them', !!who.querySelector('[data-pack="build"] .pk-flow') && who.querySelectorAll('.step').length === 2
-    && /Opus/.test(p.text(who.querySelector('[data-pack="build"]'))));
-  ok('…the pack that is not installed named, not drawn', !who.querySelector('[data-pack="pr"]') && /Not installed: \/pr/.test(p.text(who)));
+  const roleRow = (name) => { const r = who.querySelectorAll('tr').find((tr) => tr.querySelector('td') && p.text(tr.querySelector('td')) === name); return r ? p.text(r) : null; };
+  ok('Who does what: each model with its own effort, and how one is chosen', roleRow('builder') === 'builderOpus · medium, Astra · lowpicks one at randomimplements from a brief'
+    && roleRow('reviewer') === 'reviewerFable · high, Opus · xhighfirst in orderreviews code', `${roleRow('builder')} | ${roleRow('reviewer')}`);
+  ok('…a second opinion with its own effort, a one-model job, and an unset role marked', roleRow('advisor') === 'advisorFable · high · second opinion Astra · xhighits only modelscope calls'
+    && /judgenot set/.test(p.text(who)), roleRow('advisor'));
+  ok('…the installed packs drawn as their steps with who runs them, one-step packs too', !!who.querySelector('[data-pack="build"] .pk-flow') && who.querySelector('[data-pack="build"]').querySelectorAll('.step').length === 2
+    && /Opus/.test(p.text(who.querySelector('[data-pack="build"]'))) && /files the report/.test(p.text(who.querySelector('[data-pack="flag"]'))), p.text(who).slice(0, 600));
+  ok('…the packs that are not installed named, not drawn, one-step ones included', !who.querySelector('[data-pack="pr"]') && /Not installed: \/handoff, \/pr/.test(p.text(who)), p.text(who).slice(-200));
+  const adv = () => who.querySelector('[data-pack="advisor"]');
+  const tab = (label) => adv().querySelectorAll('button').find((b) => p.text(b) === label);
+  ok('Advisor starts on its own model', tab('Advisor').getAttribute('aria-pressed') === 'true' && /Fable/.test(p.text(adv())) && !/Astra/.test(p.text(adv().querySelector('.step'))), p.text(adv()));
+  tab('Both').click();
+  await settle(5);
+  ok('…clicking Both selects it and shows both models', tab('Both').getAttribute('aria-pressed') === 'true' && tab('Advisor').getAttribute('aria-pressed') === 'false'
+    && /Fable/.test(p.text(adv().querySelector('.step'))) && /Astra/.test(p.text(adv().querySelector('.step'))), p.text(adv()));
+  tab('Second').click();
+  await settle(5);
+  ok('…and Second shows the second opinion only', tab('Second').getAttribute('aria-pressed') === 'true' && /Astra/.test(p.text(adv().querySelector('.step'))) && !/Fable/.test(p.text(adv().querySelector('.step'))), p.text(adv()));
   const told = part(p, 'told');
   ok('What agents are told: each file with its size and age, a missing one marked', /2\.0 KB/.test(p.text(told)) && /2 days ago/.test(p.text(told)) && /~\/\.codex\/AGENTS\.mdnot found/.test(p.text(told)), p.text(told).slice(0, 400));
   const rows = told.querySelectorAll('tr');
   const openIn = (display) => rows.find((r) => p.text(r).includes(display))?.querySelectorAll('button').some((b) => p.text(b) === 'Open');
   ok('…Open only where the studio lists the file (Grok’s is listed, Claude’s fixture file is not)', openIn('~/.grok/AGENTS.md') === true && openIn('~/.claude/CLAUDE.md') === false);
+  ok('…Cursor says it reads Claude’s file with the installed note, and its own override is “no local note”', /Cursor \(reads Claude’s file, with the note the Cursor pack installed at ~\/\.agent-config-studio\/cursor\/hooks\/cursor-note\.md\)/.test(p.text(told))
+    && /acs-note\.mdno local note/.test(p.text(told)), p.text(told).slice(0, 900));
+  ok('…Antigravity’s working agreement listed beside its guide', /Antigravity \(working agreement\)~\/\.gemini\/AGENTS\.md/.test(p.text(told)), p.text(told).slice(0, 900));
   ok('…pack versions in plain words', /Newer version here/.test(p.text(told)) && /Up to date/.test(p.text(told)) && /Not installed/.test(p.text(told)));
   const recentPart = part(p, 'recent');
   ok('What happened recently: builds, reviews, merges, reports, practice runs and check-backs', /3 builds · 2 timed · 1 h 30 min/.test(p.text(recentPart))
@@ -122,6 +148,26 @@ console.log('\nharness page: empty and missing');
     && /No merges logged/.test(t('recent')) && /Review eval log not found/.test(t('recent')) && /Instruction changelog not found/.test(t('recent')), t('recent'));
   ok('no pack sources: said once, no table', /no pack sources/.test(t('told')) && /No packs found/.test(t('told')), t('told'));
   ok('no scenarios and no practice cases folder', /No scenarios to compare yet/.test(t('scenarios')) && /Folder not found/.test(t('scenarios')) && !/Latest reviewer practice run/.test(t('scenarios')), t('scenarios'));
+  ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
+}
+
+console.log('\nharness page: a roles file that does not load, and counts that may be low');
+{
+  const broken = { ...FULL, roles: { roles: FULL.roles.roles.map((r) => ({ ...r, unset: true, members: [] })), error: 'roles.json line 3: unexpected token' },
+    instructions: { ...FULL.instructions, files: [{ ...file('cursor', 'Cursor', '~/.cursor/acs-note.md', '/h/.cursor/acs-note.md', true, 'note'), delivery: { hook: 'missing', note: 'none' } },
+      { ...file('cursor', 'Cursor', '~/.cursor/acs-note.md', '/h/.cursor/acs-note.md', true, 'note'), delivery: { hook: 'update', note: 'none' } }] },
+    evidence: { ...FULL.evidence, incomplete: ['build-log'], logs: FULL.evidence.logs.map((l) => (l.key === 'build-log' ? { ...l, capped: true, incomplete: true } : l)) },
+    results: { ...FULL.results, latestReviewEval: { unavailable: true, why: 'The review eval log could not be read: EISDIR' } } };
+  const p = await boot({ routes: routesFor({ 'GET /api/harness': broken }), hash: '#harness' });
+  const who = part(p, 'who');
+  ok('the read error is shown, and no job is called “not set”', /roles file could not be read/.test(p.text(who)) && /unexpected token/.test(p.text(who)) && !/not set/.test(p.text(who)), p.text(who).slice(0, 500));
+  ok('…the steps say roles are unavailable', /roles unavailable/.test(p.text(who.querySelector('[data-pack="build"]'))), p.text(who.querySelector('[data-pack="build"]')));
+  const told = part(p, 'told');
+  ok('Cursor without its hook does not claim to read Claude’s file; an old hook says it needs an update', /no session hook installed, so it does not get Claude’s file/.test(p.text(told))
+    && /needs an update/.test(p.text(told)), p.text(told).slice(0, 600));
+  const rec = part(p, 'recent');
+  ok('a log read only in part says the counts may be low', /Some counts may be low: Build log/.test(p.text(rec)) && /newest records kept/.test(p.text(rec)), p.text(rec).slice(0, 900));
+  ok('an unreadable eval log says so where the latest run would be', /could not be read: EISDIR/.test(p.text(part(p, 'scenarios'))), p.text(part(p, 'scenarios')));
   ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
 }
 

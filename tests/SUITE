@@ -128,6 +128,7 @@ tests/ask-model-build-codex.mjs                       ci:offline
 tests/loop-report.mjs                                 ci:offline
 # The Harness page: its overview from a fixture home (no transcript reaches it), the route in a temp HOME, and the page in the fake DOM.
 tests/harness-overview.mjs                            ci:offline
+tests/harness-overview-fixes.mjs                      ci:offline
 tests/harness-route.mjs                               ci:offline
 tests/harness-ui.mjs                                  ci:offline
 # --allow-command: the build's session allow list, each refusal before agy starts, both build skills' launch (fake agy, temp HOME).

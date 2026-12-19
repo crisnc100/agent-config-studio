@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { createReadStream, existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { createReadStream, existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -26,25 +26,70 @@ export function loopPaths(paths = {}, home = homedir()) {
   }
 }
 
-/** Valid JSON objects from a .jsonl file, line by line; `meta` counts what was read and whether `max` stopped it. */
+/**
+ * Valid JSON objects from a .jsonl file, line by line; `meta` counts what was read. With a finite `max` the
+ * whole file is still read, but only the newest `max` records are kept and yielded once it ends, so a long log
+ * never shows its oldest records in place of recent ones; `meta.capped` says older ones were dropped and
+ * `meta.firstTs` is the `ts` of the oldest record kept. The file stream is destroyed however iteration ends.
+ */
 export async function *records(file, { max = Infinity, meta = {}, onSkip = (f, line) => console.error(`Skipping invalid JSON at ${f}:${line}`) } = {}) {
   meta.present = existsSync(file)
   meta.records ??= 0
   meta.skipped ??= 0
   meta.capped = false
   if (!meta.present) return
-  const lines = createInterface({ input: createReadStream(file), crlfDelay: Infinity })
-  let line = 0
-  for await (const text of lines) {
-    line++
-    if (!text.trim()) continue
-    let record
-    try { record = JSON.parse(text) } catch { meta.skipped++; onSkip(file, line); continue }
-    if (!record || typeof record !== 'object') continue
-    if (meta.records >= max) { meta.capped = true; lines.close(); break }
-    meta.records++
-    yield { record, line }
+  const input = createReadStream(file)
+  const lines = createInterface({ input, crlfDelay: Infinity })
+  const bounded = Number.isFinite(max)
+  const kept = []
+  try {
+    let line = 0
+    for await (const text of lines) {
+      line++
+      if (!text.trim()) continue
+      let record
+      try { record = JSON.parse(text) } catch { meta.skipped++; onSkip(file, line); continue }
+      if (!record || typeof record !== 'object') continue
+      if (!bounded) { meta.records++; yield { record, line }; continue }
+      if (max <= 0) { meta.capped = true; continue }
+      kept.push({ record, line })
+      // Trimmed in batches so a long log costs linear time, not a shift per line.
+      if (kept.length >= 2 * max) { kept.splice(0, kept.length - max); meta.capped = true }
+    }
+  } finally {
+    lines.close()
+    input.destroy()
   }
+  if (!bounded) return
+  if (kept.length > max) { kept.splice(0, kept.length - max); meta.capped = true }
+  meta.records = kept.length
+  meta.firstTs = kept[0]?.record.ts ?? null
+  yield * kept
+}
+
+/**
+ * Field reports for a bounded read: at most `max` files are opened, newest first by the date their names start
+ * with, and names dated more than a day before `since` are never opened. `meta.capped` says files in the window
+ * were left unread. Each file is checked the way flag.mjs reads one: a plain file holding id, ts and what.
+ */
+function recentReports(dir, since, max, meta) {
+  let names = []
+  try { names = readdirSync(dir).filter(n => n.endsWith('.json')) } catch (e) { if (e.code !== 'ENOENT') throw e }
+  const floor = new Date(since.getTime() - 86400000).toISOString().slice(0, 10)
+  const dated = names.filter(n => !/^\d{4}-\d{2}-\d{2}/.test(n) || n.slice(0, 10) >= floor).sort().reverse()
+  meta.capped = dated.length > max
+  const out = []
+  for (const n of dated.slice(0, Math.max(0, max))) {
+    try {
+      const file = join(dir, n)
+      if (!lstatSync(file).isFile()) continue
+      const r = JSON.parse(readFileSync(file, 'utf8'))
+      if (!r || typeof r !== 'object' || ['id', 'ts', 'what'].some(k => typeof r[k] !== 'string')) continue
+      if (typeof r.cause !== 'string' || !/^[a-z][a-z-]{0,40}$/.test(r.cause)) r.cause = 'unknown'
+      if (Date.parse(r.ts) >= since.getTime()) out.push(r)
+    } catch {}
+  }
+  return out
 }
 function *transcripts(dir) {
   if (!existsSync(dir)) return
@@ -132,8 +177,8 @@ function countBuild(totals, build) {
 /**
  * Builds, reviews, merges and field reports per branch since `since` (a Date, or a string such as 14d), plus
  * instruction changes past their 14-day check-back. `scanTranscripts: false` never opens a session transcript and
- * returns `scan: null`. `max` caps the records read from each log; `logs` says what each read found and whether
- * the cap stopped it.
+ * returns `scan: null`. A finite `max` keeps each log's newest `max` records and opens at most `max` field reports;
+ * `logs` says what each read found, whether the cap dropped older records, and the oldest kept record's `ts`.
  */
 export async function loopReport({ since = '14d', now = Date.now(), paths = {}, home = homedir(), scanTranscripts = true, max = Infinity, onSkip } = {}) {
   since = since instanceof Date ? since : parseSince(since, now)
@@ -187,8 +232,10 @@ export async function loopReport({ since = '14d', now = Date.now(), paths = {}, 
     latest.set(branch, Date.parse(m.ts))
     branch.merge = m.action
   }
-  const reports = listReports({ since }, where['field-reports'])
-  logs['field-reports'] = { present: existsSync(where['field-reports']), records: reports.length }
+  logs['field-reports'] = { present: existsSync(where['field-reports']) }
+  const reports = Number.isFinite(max) ? recentReports(where['field-reports'], since, max, logs['field-reports']) : listReports({ since }, where['field-reports'])
+  logs['field-reports'].records = reports.length
+  logs['field-reports'].capped ??= false
   for (const r of reports) {
     if (!inWindow(r.ts)) continue
     const branch = row(r.branch)

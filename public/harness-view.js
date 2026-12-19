@@ -5,7 +5,7 @@
  * workflow.js's wfDiagram at call time only. Everything shown comes from one GET /api/harness; the page
  * writes nothing and links to Models, Packs and the file editor for changes.
  */
-const HV = { gen: 0 };
+const HV = { gen: 0, variants: {} };
 
 async function openHarness() {
   if (!confirmDiscard()) return;
@@ -27,6 +27,7 @@ async function openHarness() {
 
 const hvPlural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 const hvName = (f) => (f ? f[0].toUpperCase() + f.slice(1) : '');
+const HV_TOOL = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' };
 function hvBytes(n) {
   if (n == null) return '';
   return n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
@@ -122,21 +123,24 @@ function hvPage(data, error) {
 function hvWho(data) {
   const sec = hvSection('Who does what', 'Which models take each job, and the steps the installed skills follow. Change who does a job on Models.');
   sec.dataset.part = 'who';
-  const roles = data.roles?.roles;
-  if (!roles) sec.appendChild(hvEmpty(data.roles?.why || 'Your roles could not be read.'));
+  // A roles file that does not load leaves the jobs unknown, not unset: the reason is shown and nothing is drawn as chosen.
+  const rolesError = data.roles?.error || null;
+  const roles = rolesError ? null : data.roles?.roles;
+  if (rolesError) sec.appendChild(el('div', 'notice error', `Your roles file could not be read, so who does each job is unknown: ${rolesError}`));
+  else if (!roles) sec.appendChild(hvEmpty(data.roles?.why || 'Your roles could not be read.'));
   else if (!roles.length) sec.appendChild(hvEmpty('No roles are set yet.'));
   else {
-    const { box, body } = hvTable(['Job', 'Models, first choice first', 'Effort', 'What it is for'], 'Roles');
+    const { box, body } = hvTable(['Job', 'Models and effort', 'How one is chosen', 'What it is for'], 'Roles');
     for (const r of roles) {
-      const models = r.unset ? hvBadge('not set', 'off') : (r.members.map((m) => hvName(m.family)).join(', ') + (r.alt ? ` · second opinion ${hvName(r.alt)}` : ''));
-      hvRow(body, [r.name, models, r.unset ? '' : (r.members[0]?.effort || ''), r.note]);
+      hvRow(body, [r.name, r.unset ? hvBadge('not set', 'off') : hvMembers(r), r.unset ? '' : hvSelection(r), r.note]);
     }
     sec.appendChild(box);
   }
   sec.appendChild(hvGo('Change on Models', '#models'));
 
   const packs = data.workflow?.packs || [];
-  const flows = packs.filter((p) => p.installed && p.workflow?.steps?.length);
+  const hasSteps = (p) => !!(p.workflow?.strip || p.workflow?.steps?.length);
+  const flows = packs.filter((p) => p.installed && hasSteps(p));
   const ctx = { roles, rolesError: roles ? null : 'unavailable', settings: data.workflow?.settings || {},
     installedParts: null, pickedParts: new Set() };
   sec.appendChild(el('h4', 'hv-h4', 'The steps'));
@@ -146,16 +150,34 @@ function hvWho(data) {
     const card = el('div', 'hv-flow');
     card.dataset.pack = p.id;
     card.appendChild(el('div', 'hv-flow-title', `${p.command || p.title} · ${p.title}`));
-    card.appendChild(wfDiagram(p.workflow, { ...ctx, installedParts: new Set(p.installedParts) }));
+    // The chosen way to run it (Advisor's Second, Both) is kept per pack while the page is open.
+    const draw = () => wfDiagram(p.workflow, {
+      ...ctx, installedParts: new Set(p.installedParts), variant: HV.variants[p.id],
+      onVariant: (id) => { HV.variants[p.id] = id; diagram.remove(); diagram = draw(); card.appendChild(diagram); },
+    });
+    let diagram = draw();
+    card.appendChild(diagram);
     sec.appendChild(card);
   }
-  const rest = packs.filter((p) => p.installed === false && p.workflow?.steps?.length).map((p) => p.command || p.title);
+  const rest = packs.filter((p) => p.installed === false && hasSteps(p)).map((p) => p.command || p.title);
   if (rest.length) {
     const line = el('div', 'scope-note hv-line', `Not installed: ${rest.join(', ')}. `);
     line.appendChild(hvGo('See Packs', '#packs'));
     sec.appendChild(line);
   }
   return sec;
+}
+
+/** Each model of a job with its own effort, then the second opinion with its own: "Opus · medium, Astra · high". */
+function hvMembers(r) {
+  const one = (m) => (m.effort ? `${hvName(m.family)} · ${m.effort}` : hvName(m.family));
+  const alt = r.alt ? ` · second opinion ${one(r.altMember || { family: r.alt })}` : '';
+  return r.members.map(one).join(', ') + alt;
+}
+/** How a job with several models picks one, in plain words. */
+function hvSelection(r) {
+  if (r.members.length < 2) return 'its only model';
+  return r.selection === 'random' ? 'picks one at random' : 'first in order';
 }
 
 /* ── What agents are told ────────────────────────────────────────────── */
@@ -173,8 +195,9 @@ function hvTold(data) {
   const files = data.instructions?.files || [];
   const { box, body } = hvTable(['Tool', 'File', 'Size', 'Last changed'], 'Instruction files');
   for (const f of files) {
-    const tool = f.kind === 'note' ? `${f.label} (reads Claude’s file)` : f.label;
-    hvRow(body, [tool, hvFile(f.display, f.open), f.exists ? hvBytes(f.bytes) : hvBadge('not found', 'off'), f.exists ? hvWhen(f.modified) : '']);
+    const tool = f.kind === 'note' ? hvCursorLabel(f) : f.kind === 'agreement' ? `${f.label} (working agreement)` : f.label;
+    const size = f.exists ? hvBytes(f.bytes) : hvBadge(f.kind === 'note' ? 'no local note' : 'not found', 'off');
+    hvRow(body, [tool, hvFile(f.display, f.open), size, f.exists ? hvWhen(f.modified) : '']);
   }
   sec.appendChild(box);
   sec.appendChild(el('div', 'scope-note hv-line', 'These files are edited directly; there is no other copy.'));
@@ -186,7 +209,7 @@ function hvTold(data) {
     for (const s of skills) {
       const inst = s.installed.exists ? hvFile(`${s.installed.display} · ${hvWhen(s.installed.modified)}`, s.installed.open) : hvBadge('not installed', 'off');
       const src = s.source.exists ? hvFile(s.source.display, s.source.open) : hvBadge('none', 'off');
-      hvRow(t.body, [`/${s.name}`, hvName(s.harness), inst, src]);
+      hvRow(t.body, [`/${s.name}`, HV_TOOL[s.harness] || hvName(s.harness), inst, src]);
     }
     sec.appendChild(t.box);
   }
@@ -208,6 +231,16 @@ function hvTold(data) {
   return sec;
 }
 
+/** Cursor's row: what its session hook actually delivers, from the model guide's own hook check. */
+function hvCursorLabel(f) {
+  const d = f.delivery || {};
+  if (d.hook === 'update') return `${f.label} (its session hook needs an update before it reads Claude’s file)`;
+  if (d.hook !== 'current') return `${f.label} (no session hook installed, so it does not get Claude’s file)`;
+  if (d.note === 'local') return `${f.label} (reads Claude’s file, with this local note)`;
+  if (d.note === 'installed') return `${f.label} (reads Claude’s file, with the note the Cursor pack installed at ${d.notePath})`;
+  return `${f.label} (reads Claude’s file)`;
+}
+
 /* ── What happened recently ──────────────────────────────────────────── */
 function hvRecent(ev) {
   const sec = hvSection('What happened recently', `The last ${ev.window?.days || 14} days, counted from the logs the build and review skills write.`);
@@ -225,10 +258,12 @@ function hvRecent(ev) {
     ['Merges', missing('merge-log', 'Merge log') || (merges.length ? merges.map(([a, n]) => `${a} ${n}`).join(' · ') : 'No merges logged')],
     ['Problems reported', missing('field-reports', 'Field reports folder') || (causes.length ? causes.map(([c, n]) => `${c.replace(/-/g, ' ')} ${n}`).join(' · ') : 'None reported')],
     ['Asked twice', ev.reasks ? `${hvPlural(ev.reasks, 'report')} where you had to ask again` : 'None reported'],
-    ['Reviewer practice runs', missing('eval-log', 'Review eval log') || (evals.records ? `${hvPlural(evals.runs || evals.records, 'run')} · ${(evals.families || []).map((f) => f.caught != null ? `${hvName(f.family)} caught ${f.caught}/${f.bugs}, missed ${f.missed}, false alarms ${f.falseAlarms}` : `${hvName(f.family)} ${hvPlural(f.records, 'run')}`).join(' · ')}` : 'None in this window')],
+    ['Reviewer practice runs', missing('eval-log', 'Review eval log') || (evals.unavailable ? evals.why : evals.records ? `${hvPlural(evals.runs || evals.records, 'run')} · ${(evals.families || []).map((f) => f.caught != null ? `${hvName(f.family)} caught ${f.caught}/${f.bugs}, missed ${f.missed}, false alarms ${f.falseAlarms}` : `${hvName(f.family)} ${hvPlural(f.records, 'run')}`).join(' · ')}` : 'None in this window')],
     ['Rule changes to check', missing('changelog', 'Instruction changelog') || (ev.checkBack?.due ? `${hvPlural(ev.checkBack.due, 'change')} past the 14-day check with no result yet` : 'None waiting')],
   ];
   sec.appendChild(hvFacts(rows));
+  const short = (ev.incomplete || []).map((k) => logs[k]?.label || k);
+  if (short.length) sec.appendChild(el('div', 'notice warn', `Some counts may be low: ${short.join(', ')} ${short.length === 1 ? 'is' : 'are'} long enough that only the newest records were read, and they do not reach back the whole ${ev.window.days} days.`));
   if (ev.checkBack?.headings?.length) {
     const ul = el('ul', 'hv-list');
     for (const h of ev.checkBack.headings) ul.appendChild(el('li', null, h));
@@ -240,7 +275,8 @@ function hvRecent(ev) {
     const li = el('li');
     li.appendChild(el('span', 'scope-path', l.display));
     li.appendChild(document.createTextNode(' '));
-    li.appendChild(l.present ? hvBadge(l.records != null ? hvPlural(l.records, 'record') + (l.capped ? ', stopped at the limit' : '') : 'found', l.capped ? 'warn' : 'ok') : hvBadge('not found', 'off'));
+    const kept = l.key === 'field-reports' ? 'the newest reports read' : 'the newest records kept';
+    li.appendChild(l.why ? hvBadge('could not be read', 'err') : l.present ? hvBadge(l.records != null ? hvPlural(l.records, l.key === 'field-reports' ? 'report' : 'record') + (l.capped ? `, ${kept}` : '') : 'found', l.capped ? 'warn' : 'ok') : hvBadge('not found', 'off'));
     ul.appendChild(li);
   }
   sec.appendChild(ul);
@@ -261,6 +297,7 @@ function hvScenarios(data) {
   }
   if (!res.comparisons?.length) sec.appendChild(el('div', 'scope-note hv-line', 'No comparisons yet.'));
   const latest = res.latestReviewEval;
+  if (latest?.unavailable) sec.appendChild(el('div', 'scope-note hv-line', latest.why));
   if (latest?.families?.length) {
     sec.appendChild(el('h4', 'hv-h4', `Latest reviewer practice run · ${hvWhen(latest.ts)}`));
     const t = hvTable(['Model', 'Bugs caught', 'Missed', 'False alarms', 'Errors'], 'Latest reviewer practice run');

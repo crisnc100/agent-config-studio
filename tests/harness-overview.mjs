@@ -81,8 +81,9 @@ const text = J(o);
 
 console.log('\nharness overview: sections');
 ok('the answer has exactly the seven sections and a time', J(Object.keys(o).sort()) === J(['evidence', 'generatedAt', 'instructions', 'results', 'roles', 'scenarios', 'sources', 'workflow']), J(Object.keys(o)));
-ok('roles: each role with its models in order, effort and note, nothing else from the roles file', Array.isArray(o.roles.roles) && o.roles.roles.length > 0
-  && o.roles.roles.every((r) => J(Object.keys(r).sort()) === J(['alt', 'altMember', 'members', 'name', 'note', 'unset'])) && !('userText' in o.roles), J(o.roles.roles[0]));
+ok('roles: each role with its models in order, effort, note and how one is chosen, nothing else from the roles file', Array.isArray(o.roles.roles) && o.roles.roles.length > 0
+  && o.roles.roles.every((r) => J(Object.keys(r).sort()) === J(['alt', 'altMember', 'members', 'name', 'note', 'selection', 'unset']) && ['ordered', 'random', 'jev'].includes(r.selection))
+  && !('userText' in o.roles), J(o.roles.roles[0]));
 const wf = Object.fromEntries(o.workflow.packs.map((p) => [p.id, p]));
 ok('workflow: every pack with a workflow, its steps and whether it is installed', wf.build?.workflow?.steps?.length > 0 && wf.build.installed === true
   && wf['review-gate'].installed === true && wf.pr.installed === false && J(wf.build.installedParts) === '["skill"]', J(o.workflow.packs.map((p) => [p.id, p.installed])));
