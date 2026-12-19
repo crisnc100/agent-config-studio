@@ -54,6 +54,7 @@ import { createAudit } from './lib/audit.js';
 import * as memoryOps from './lib/memory-ops.js';
 import { contextMap, contextFile } from './lib/context-map.js';
 import { removeBatch } from './lib/batch-delete.js';
+import { harnessOverview } from './lib/harness-overview.js';
 import { applyJob, buildPlan, catalogView, parseRequest, planView, startStatus, statusJob } from './lib/packs-routes.js';
 import { machine as packsMachine } from './lib/packs.js';
 import { securityApply, securityPlan } from './lib/review-security.js';
@@ -1207,6 +1208,15 @@ export function createApp(opts = {}) {
     requireStrict(req);
     const { dest, dests, name, content, retry } = await objectBody(req, 256 * 1024);
     return wizard.create({ dest, dests, name, content, retry: retry === true });
+  },
+
+  /**
+   * The Harness page (lib/harness-overview.js): roles, workflows, instruction files, pack sources, the last
+   * 14 days of the logs and the scenario inventory, as one read-only answer. It never reads a transcript.
+   */
+  'GET /api/harness': async (req) => {
+    requireStrict(req);
+    return harnessOverview();
   },
 
   /**

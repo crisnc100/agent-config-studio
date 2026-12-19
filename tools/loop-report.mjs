@@ -1,38 +1,51 @@
 #!/usr/bin/env node
-import { createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs'
+import { createReadStream, existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { listReports, parseSince } from '../packs/flag/skills/claude/flag/flag.mjs'
 
-const acs = join(homedir(), '.agent-config-studio')
-const claude = join(homedir(), '.claude')
-const paths = ['log-dir', 'build-log', 'review-log', 'merge-log', 'field-reports', 'projects', 'changelog']
-const { values: args } = parseArgs({ options: {
-  ...Object.fromEntries(paths.map(key => [key, { type: 'string' }])),
-  since: { type: 'string', default: '14d' }, json: { type: 'boolean' }
-} })
-const now = Date.now()
-const since = parseSince(args.since, now)
-const inWindow = ts => Date.parse(ts) >= since && Date.parse(ts) <= now
-const logDir = args['log-dir'] ?? [join(acs, 'review-log'), join(claude, 'review-log')].find(d => existsSync(d)) ?? claude
-const log = name => args[name] ?? join(logDir, name + '.jsonl')
+const logNames = ['build-log', 'review-log', 'merge-log']
 
-async function *records(file) {
-  if (!existsSync(file)) return
+/**
+ * Where each source lives: an explicit path wins, then ~/.agent-config-studio/review-log, then
+ * ~/.claude/review-log. `home` is read at call time so a caller with its own HOME gets its own logs.
+ */
+export function loopPaths(paths = {}, home = homedir()) {
+  const acs = join(home, '.agent-config-studio')
+  const claude = join(home, '.claude')
+  const logDir = paths['log-dir'] ?? [join(acs, 'review-log'), join(claude, 'review-log')].find(d => existsSync(d)) ?? claude
+  return {
+    logDir,
+    ...Object.fromEntries(logNames.map(name => [name, paths[name] ?? join(logDir, name + '.jsonl')])),
+    'field-reports': paths['field-reports'] ?? join(acs, 'field-reports'),
+    projects: paths.projects ?? join(claude, 'projects'),
+    changelog: paths.changelog ?? join(acs, 'instructions-changelog.md')
+  }
+}
+
+/** Valid JSON objects from a .jsonl file, line by line; `meta` counts what was read and whether `max` stopped it. */
+export async function *records(file, { max = Infinity, meta = {}, onSkip = (f, line) => console.error(`Skipping invalid JSON at ${f}:${line}`) } = {}) {
+  meta.present = existsSync(file)
+  meta.records ??= 0
+  meta.skipped ??= 0
+  meta.capped = false
+  if (!meta.present) return
   const lines = createInterface({ input: createReadStream(file), crlfDelay: Infinity })
   let line = 0
   for await (const text of lines) {
     line++
     if (!text.trim()) continue
-    try {
-      const record = JSON.parse(text)
-      if (record && typeof record === 'object') yield { record, line }
-    } catch { console.error(`Skipping invalid JSON at ${file}:${line}`) }
+    let record
+    try { record = JSON.parse(text) } catch { meta.skipped++; onSkip(file, line); continue }
+    if (!record || typeof record !== 'object') continue
+    if (meta.records >= max) { meta.capped = true; lines.close(); break }
+    meta.records++
+    yield { record, line }
   }
 }
-
 function *transcripts(dir) {
   if (!existsSync(dir)) return
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -76,7 +89,7 @@ function ownerText(r) {
   return text
 }
 
-async function scan(dir) {
+async function scan(dir, inWindow) {
   const result = { count: 0, examples: [], note: `Phrase match only. Skips machine sessions and messages over ${maxCorrectionLength} characters. This undercounts owner corrections.` }
   for (const file of transcripts(dir)) {
     let firstPrompt = true
@@ -97,7 +110,7 @@ async function scan(dir) {
   return result
 }
 
-function checkBack(file) {
+function checkBack(file, now) {
   if (!existsSync(file)) return []
   const entries = readFileSync(file, 'utf8').split(/^## /m).slice(1)
   const due = []
@@ -116,74 +129,99 @@ function countBuild(totals, build) {
   else totals.untimedBuilds++
 }
 
-const branches = new Map()
-function row(branch) {
-  branch ||= '(unknown)'
-  if (!branches.has(branch)) branches.set(branch, {
-    branch, builds: 0, buildMs: 0, untimedBuilds: 0, goals: Object.create(null),
-    reviews: 0, reviewMs: 0, fixChecks: 0, merge: null, causes: Object.create(null), reasks: 0
-  })
-  return branches.get(branch)
+/**
+ * Builds, reviews, merges and field reports per branch since `since` (a Date, or a string such as 14d), plus
+ * instruction changes past their 14-day check-back. `scanTranscripts: false` never opens a session transcript and
+ * returns `scan: null`. `max` caps the records read from each log; `logs` says what each read found and whether
+ * the cap stopped it.
+ */
+export async function loopReport({ since = '14d', now = Date.now(), paths = {}, home = homedir(), scanTranscripts = true, max = Infinity, onSkip } = {}) {
+  since = since instanceof Date ? since : parseSince(since, now)
+  const inWindow = ts => Date.parse(ts) >= since && Date.parse(ts) <= now
+  const where = loopPaths(paths, home)
+  const logs = Object.fromEntries(logNames.map(name => [name, {}]))
+  const read = name => records(where[name], { max, meta: logs[name], ...(onSkip && { onSkip }) })
+
+  const branches = new Map()
+  function row(branch) {
+    branch ||= '(unknown)'
+    if (!branches.has(branch)) branches.set(branch, {
+      branch, builds: 0, buildMs: 0, untimedBuilds: 0, goals: Object.create(null),
+      reviews: 0, reviewMs: 0, fixChecks: 0, merge: null, causes: Object.create(null), reasks: 0
+    })
+    return branches.get(branch)
+  }
+
+  const heads = new Map()
+  const reviewBranches = new Map()
+  function index(head, branch) {
+    if (!head || !branch) return
+    heads.set(head, heads.has(head) && heads.get(head) !== branch ? null : branch)
+  }
+  for await (const { record: b } of read('build-log')) {
+    index(b.git?.headAfter, b.branch)
+    if (!inWindow(b.ts)) continue
+    const branch = row(b.branch)
+    countBuild(branch, b)
+    if (b.goal) {
+      const goal = branch.goals[b.goal] ??= { builds: 0, buildMs: 0, untimedBuilds: 0 }
+      countBuild(goal, b)
+    }
+  }
+  for await (const { record: r } of read('review-log')) {
+    if (r.type === 'close') index(r.closeHead, reviewBranches.get(r.review))
+    if (r.type !== 'review' || !['review', 'fix-check', undefined].includes(r.kind)) continue
+    if (r.id) reviewBranches.set(r.id, r.branch)
+    index(r.head, r.branch)
+    if (!inWindow(r.ts)) continue
+    const branch = row(r.branch)
+    if (r.kind === 'fix-check') branch.fixChecks++
+    else branch.reviews++
+    if (Number.isFinite(r.durationMs)) branch.reviewMs += r.durationMs
+  }
+  const latest = new Map()
+  for await (const { record: m } of read('merge-log')) {
+    if (m.dryRun || m.phase !== 'outcome' || !inWindow(m.ts)) continue
+    const branch = row(m.branch || heads.get(m.tip))
+    if (Date.parse(m.ts) < latest.get(branch)) continue
+    latest.set(branch, Date.parse(m.ts))
+    branch.merge = m.action
+  }
+  const reports = listReports({ since }, where['field-reports'])
+  logs['field-reports'] = { present: existsSync(where['field-reports']), records: reports.length }
+  for (const r of reports) {
+    if (!inWindow(r.ts)) continue
+    const branch = row(r.branch)
+    branch.causes[r.cause] = (branch.causes[r.cause] ?? 0) + 1
+    if (r.reask === true) branch.reasks++
+  }
+
+  const scanned = scanTranscripts ? await scan(where.projects, inWindow) : null
+  logs.changelog = { present: existsSync(where.changelog) }
+  return { since, branches: [...branches.values()], scan: scanned, checkBack: checkBack(where.changelog, now), logs, paths: where }
 }
 
-const heads = new Map()
-const reviewBranches = new Map()
-function index(head, branch) {
-  if (!head || !branch) return
-  heads.set(head, heads.has(head) && heads.get(head) !== branch ? null : branch)
-}
-for await (const { record: b } of records(log('build-log'))) {
-  index(b.git?.headAfter, b.branch)
-  if (!inWindow(b.ts)) continue
-  const branch = row(b.branch)
-  countBuild(branch, b)
-  if (b.goal) {
-    const goal = branch.goals[b.goal] ??= { builds: 0, buildMs: 0, untimedBuilds: 0 }
-    countBuild(goal, b)
+async function main() {
+  const { values: args } = parseArgs({ options: {
+    ...Object.fromEntries(['log-dir', ...logNames, 'field-reports', 'projects', 'changelog'].map(key => [key, { type: 'string' }])),
+    since: { type: 'string', default: '14d' }, json: { type: 'boolean' }
+  } })
+  const { since, branches, scan: scanned, checkBack: due } = await loopReport({ since: args.since, paths: args })
+  const report = { since: since.toISOString(), branches, scan: scanned, checkBack: due }
+  if (args.json) console.log(JSON.stringify(report, null, 2))
+  else {
+    console.log(`Since ${report.since}`)
+    const builds = b => `${b.builds} builds, ${b.buildMs} ms (${b.untimedBuilds} untimed)`
+    for (const b of report.branches) {
+      console.log(`${b.branch} — ${builds(b)}, ${b.reviews} reviews + ${b.fixChecks} fix checks, ${b.reviewMs} ms total, merge ${b.merge ?? '-'}`)
+      for (const [goal, g] of Object.entries(b.goals)) console.log(`  ${goal} — ${builds(g)}`)
+      console.log(`  Field reports ${JSON.stringify(b.causes)}, ${b.reasks} re-asks`)
+    }
+    console.log(`Transcript re-asks: ${report.scan.count}. ${report.scan.note}`)
+    for (const e of report.scan.examples) console.log(`  ${e.file}:${e.line} — ${e.phrase}`)
+    console.log(`Instruction changes over 14 days old without a result: ${report.checkBack.length}`)
+    for (const heading of report.checkBack) console.log('  ' + heading)
   }
-}
-for await (const { record: r } of records(log('review-log'))) {
-  if (r.type === 'close') index(r.closeHead, reviewBranches.get(r.review))
-  if (r.type !== 'review' || !['review', 'fix-check', undefined].includes(r.kind)) continue
-  if (r.id) reviewBranches.set(r.id, r.branch)
-  index(r.head, r.branch)
-  if (!inWindow(r.ts)) continue
-  const branch = row(r.branch)
-  if (r.kind === 'fix-check') branch.fixChecks++
-  else branch.reviews++
-  if (Number.isFinite(r.durationMs)) branch.reviewMs += r.durationMs
-}
-const latest = new Map()
-for await (const { record: m } of records(log('merge-log'))) {
-  if (m.dryRun || m.phase !== 'outcome' || !inWindow(m.ts)) continue
-  const branch = row(m.branch || heads.get(m.tip))
-  if (Date.parse(m.ts) < latest.get(branch)) continue
-  latest.set(branch, Date.parse(m.ts))
-  branch.merge = m.action
-}
-for (const r of listReports({ since }, args['field-reports'] ?? join(acs, 'field-reports'))) {
-  if (!inWindow(r.ts)) continue
-  const branch = row(r.branch)
-  branch.causes[r.cause] = (branch.causes[r.cause] ?? 0) + 1
-  if (r.reask === true) branch.reasks++
 }
 
-const report = {
-  since: since.toISOString(), branches: [...branches.values()],
-  scan: await scan(args.projects ?? join(claude, 'projects')),
-  checkBack: checkBack(args.changelog ?? join(acs, 'instructions-changelog.md'))
-}
-if (args.json) console.log(JSON.stringify(report, null, 2))
-else {
-  console.log(`Since ${report.since}`)
-  const builds = b => `${b.builds} builds, ${b.buildMs} ms (${b.untimedBuilds} untimed)`
-  for (const b of report.branches) {
-    console.log(`${b.branch} — ${builds(b)}, ${b.reviews} reviews + ${b.fixChecks} fix checks, ${b.reviewMs} ms total, merge ${b.merge ?? '-'}`)
-    for (const [goal, g] of Object.entries(b.goals)) console.log(`  ${goal} — ${builds(g)}`)
-    console.log(`  Field reports ${JSON.stringify(b.causes)}, ${b.reasks} re-asks`)
-  }
-  console.log(`Transcript re-asks: ${report.scan.count}. ${report.scan.note}`)
-  for (const e of report.scan.examples) console.log(`  ${e.file}:${e.line} — ${e.phrase}`)
-  console.log(`Instruction changes over 14 days old without a result: ${report.checkBack.length}`)
-  for (const heading of report.checkBack) console.log('  ' + heading)
-}
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) await main()
