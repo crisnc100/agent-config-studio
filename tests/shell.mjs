@@ -42,9 +42,9 @@ const noErrors = (p) => p.errors.length === 0;
     ok(`1 ${label} is a VIEWS row in ${group} and a sidebar button there`, !!b && v.group === group && !!where, `${v?.group}`);
   }
   ok('1 Home has its own sidebar item, first', p.$('nav').querySelector('.nav-item')?.getAttribute('id') === 'btn-home');
-  ok('1 the sidebar is one untitled list: Home, Context, Tools, Models, Usage, Memory, Packs, in that order',
+  ok('1 the sidebar is one untitled list: Home, Context, Tools, Models, Usage, Memory, Packs, Harness, in that order',
     JSON.stringify(p.$('nav').querySelectorAll('.nav-group').map((g) => [p.text(g.querySelector('.nav-group-title')), g.querySelectorAll('.nav-item').map((b) => p.text(b.querySelector('.nav-label')))]))
-      === JSON.stringify([['', ['Home', 'Context', 'Tools', 'Models', 'Usage', 'Memory', 'Packs']]]),
+      === JSON.stringify([['', ['Home', 'Context', 'Tools', 'Models', 'Usage', 'Memory', 'Packs', 'Harness']]]),
     JSON.stringify(p.$('nav').querySelectorAll('.nav-group').map((g) => p.text(g))));
   ok('1 Files, Scope, Folders, Audit, Worktrees, Skills and MCP have no sidebar item', ['files', 'scope', 'folders', 'audit', 'worktrees', 'skills', 'mcp', 'search'].every((id) => !p.$(`btn-${id}`)));
   // The theme item names the theme it switches to ("Light theme" / "Dark theme").
@@ -308,7 +308,7 @@ const searchPage = async (p) => { p.navigate('#search'); await settle(5); return
   ok('5 Tools on the icon rail opens the Tools page, the rail left as it is', again.$('app').classList.contains('rail-collapsed') && again.eval('S.view') === 'tools');
   const blocked = await boot({ storage: 'throws', hash: '#tools' });
   ok('5 with localStorage throwing, the page still boots and renders the sidebar',
-     blocked.eval('S.view') === 'tools' && blocked.$('sidebar').querySelectorAll('.nav-item').length === 10 && noErrors(blocked), blocked.errors.join(' | '));
+     blocked.eval('S.view') === 'tools' && blocked.$('sidebar').querySelectorAll('.nav-item').length === 11 && noErrors(blocked), blocked.errors.join(' | '));
   blocked.$('rail-toggle').click();
   blocked.$('btn-theme').click();
   ok('5 …and the rail and theme toggles still work there', blocked.$('app').classList.contains('rail-collapsed')
