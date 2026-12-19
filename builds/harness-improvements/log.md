@@ -18,3 +18,9 @@ Builder: opus (claude-opus-5-5), medium effort.
 
 - `tests/phase1.mjs` under `node tests/run.mjs offline --jobs 4`: 4 checks fail because the real claude/grok CLIs are not logged in inside the runner's decoy HOME. Same 4 failures on a clean 6e6a1b3f worktree; passes 15/15 run directly in both trees.
 - `review.skills.test.mjs` and `review.packs.test.mjs` (both `manual` in tests/SUITE, "fails on main"): the same 11 failing tests on 6e6a1b3f and on this branch.
+
+## Fix round 1
+
+- f1: `summaryOf` takes the covering reviews; `branchRef` keeps `review.base` unless it is a full sha, then uses the one branch ref every other covering review names (several different refs, or none, keep the sha, so merge.mjs still refuses). `slicedSummary` passes its slices' reviews, `coveredBy`'s multi-close path passes `used`. `closeSummary` passes none: coveredBy reaches it only for a single unsliced close, so no other covering review exists.
+- SB1 now asserts `--tier-json` reports `covered: true, baseRef: 'origin/stack'`; it failed before the fix with the slice's sha.
+- Architect Handback: "Severity counts" became "Routine severity counts".

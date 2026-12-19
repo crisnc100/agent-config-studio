@@ -138,6 +138,11 @@ test('SB1 a review stacked on a base branch that later merged main prints a slic
   assert.deepEqual(sliced.files, ['lib/two.js'])
   assert.equal(close(sliced.id, slice).record.status, 'complete')
   allowed(script(['--summary'], STACKED))
+  // The merge check compares baseRef with the PR's base branch: it stays the stacked branch, not the slice's sha.
+  const tier = script(['--tier-json'], STACKED)
+  allowed(tier)
+  const json = JSON.parse(tier.stdout.trim().split('\n').at(-1))
+  assert.equal(json.covered, true); assert.equal(json.baseRef, 'origin/stack')
   allowed(push())
 })
 

@@ -3724,7 +3724,15 @@ function tipTier(closes, { base, tip, deferred, preExisting = [], read = {} }) {
 }
 const tierLines = (t) => t.tier ? [`Merge tier: ${t.tier.toUpperCase()} (${t.reasons.join('; ')}). Policy ${t.policy}: ${t.merges ? 'would merge' : 'needs a human'}`] : []
 // A summary: the PR-body text and the tip's tier it prints, with the base and the deferred finding ids it counts.
-const summaryOf = (text, tier, base, items, review) => ({ text, tier, base, baseRef: review.base ?? null, deferred: items.map((f) => f.id) })
+const summaryOf = (text, tier, base, items, review, covering = []) =>
+  ({ text, tier, base, baseRef: branchRef(review, covering), deferred: items.map((f) => f.id) })
+// The merge check matches baseRef to the PR's base branch. A slice run with a printed REVIEW_BASE sha names no branch, so
+// it takes the branch the other covering reviews name, only when they all name the same one.
+function branchRef(review, covering) {
+  if (!fullObjectId(review.base)) return review.base ?? null
+  const refs = new Set(covering.map((r) => r.base).filter((ref) => ref && !fullObjectId(ref)))
+  return refs.size === 1 ? [...refs][0] : review.base
+}
 async function closeReview(id) {
   requireClean()
   const entries = readLog()
@@ -4592,7 +4600,7 @@ function slicedSummary(entries, { slices, baseSha, closeHead }, head, carry = nu
   const { items, criteria, findings, preExisting, preExistingItems } = deferredLines(entries, slices[0].review, coverOf(slices.map((s) => s.close), head, carry))
   const tier = tipTier(slices.map((s) => s.close), { base: baseSha, tip: head, deferred: items, preExisting: preExistingItems, read })
   lines.push(...tierLines(tier), 'Deferred findings', ...findings, ...preExisting)
-  return summaryOf([...criteria, ...lines].join('\n'), tier, baseSha, items, slices[0].review)
+  return summaryOf([...criteria, ...lines].join('\n'), tier, baseSha, items, slices[0].review, slices.map((s) => s.review))
 }
 const carriedLine = (carry, head) => `Carried: ${head} has the exact tree of ${carry.from} (${carry.tree}), which the close below covers; the history was rewritten after it`
 const FULL_SUITE_CI_LINE = 'Full suite: left to CI (CI does not run the local-only tests: live watchers, live containment and the slow ' +
@@ -5014,7 +5022,7 @@ function coveredBy(entries, result, tip, carry) {
   const { items, criteria, findings, preExisting, preExistingItems } = deferredLines(entries, tipClose.review, coverOf(used.map((r) => r.close), tip, carry))
   const tier = tipTier(used.map((r) => r.close), { base, tip, deferred: items, preExisting: preExistingItems, read: result })
   lines.push(...tierLines(tier), 'Deferred findings', ...findings, ...preExisting)
-  return summaryOf([...criteria, ...lines].join('\n'), tier, base, items, tipClose.review)
+  return summaryOf([...criteria, ...lines].join('\n'), tier, base, items, tipClose.review, used.map((r) => r.review))
 }
 // A rewritten tip (squash, split, rebase) is covered when it does not descend from a logged head (a close, review,
 // Grade, fix-check or recheck head) whose tree is exactly its own, and that head is covered: the review carries over.
