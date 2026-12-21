@@ -59,13 +59,16 @@ Every method gets the same contract, and its output comes back to the seat, not 
 
 **A `gemini-…` advisor gets no shell.** It runs through Antigravity's `agy`, whose commands no sandbox ask-model can check would confine, so ask-model refuses `--investigate` for it. The block below calls it without that flag, on a prompt that holds the whole brief and says it cannot run commands. The mode is chosen for each advisor separately, so `both` can mix the two.
 
+Run the block from the repository the advice is about: the advisor works in that folder, wherever the brief is.
+
 ```bash
 METHOD=advisor                                  # advisor | second | both | the family the user named
 DIR=<absolute path of the folder holding advisor-brief.md>
 CONTRACT="$HOME/.claude/skills/advisor/advisor-contract.md"
 { printf 'Read %s/advisor-brief.md, then the READ FIRST files it names. ' "$DIR"; cat "$CONTRACT"; } > "$DIR/advisor-prompt.md"
-{ printf 'You have no shell here and cannot run commands or tests, whatever the contract below allows. Judge from this brief and the files you can read in this repository, and name what you could not verify.\n\n'
-  cat "$DIR/advisor-brief.md"; printf '\n\n'; cat "$CONTRACT"; } > "$DIR/advisor-prompt-no-shell.md"
+{ printf 'You have no shell here and cannot run commands or tests, whatever the contract below allows. Judge from this brief and the files you can read in this repository, and name what you could not verify.\n\n' &&
+  cat "$DIR/advisor-brief.md" && printf '\n\n' && cat "$CONTRACT"; } > "$DIR/advisor-prompt-no-shell.md" ||
+  rm -f "$DIR/advisor-prompt-no-shell.md"     # no half prompt and no stale one: ask-model then refuses with exit 64
 ask_advisor() {
   local who family
   case "$1" in
@@ -76,7 +79,7 @@ ask_advisor() {
     *)       who=(--family "$1"); family=$1 ;;
   esac
   # The id only picks the mode; when this lookup fails, ask-model says why and exits 64.
-  if [[ "$(model-id "$family" 2>/dev/null)" == gemini-* ]]; then
+  if [[ "$(model-id "$family" 2>/dev/null || true)" == gemini-* ]]; then
 ask-model "${who[@]}" --prompt-file "$DIR/advisor-prompt-no-shell.md"
   else
 ask-model "${who[@]}" --investigate --prompt-file "$DIR/advisor-prompt.md"
@@ -99,7 +102,7 @@ fi
 - **3** — that family's CLI is not installed. Say so (see No silent substitute).
 - **4** — the call failed; the reason is on stderr. There is no advice to use, and no fallback to another model or mode.
 - **5** — files changed during the call. ask-model names them on stderr and reverts nothing: tell the user which files changed, and never revert them yourself. The advice is still printed.
-- **64** — the role or family does not resolve: stop and tell the user to set the `advisor` role in ACS → Models → Roles.
+- **64** — the role or family does not resolve: stop and tell the user to set the `advisor` role in ACS → Models → Roles. When stderr says `cannot read --prompt-file`, the brief or the contract could not be read instead: fix `DIR` or the missing file and run the block again.
 
 For `both`, the block runs each advisor as its own background job, with its output kept outside the repo (a file the other job writes there would show as changed), and prints each `.exit` file with its code.
 Each `.err` file's first line names the family that answered: label each answer with it. A file changed during `both` shows in both reports; say so rather than guessing which advisor changed it.
