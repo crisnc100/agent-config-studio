@@ -91,6 +91,17 @@ const part = (p, id) => p.$('content').querySelector(`[data-part="${id}"]`);
 const tabBtn = (p, id) => p.$('content').querySelector(`[role="tablist"] [data-tab="${id}"]`);
 const showTab = async (p, id) => { tabBtn(p, id).click(); await settle(5); };
 const btn = (root, p, label) => root.querySelectorAll('button').find((b) => p.text(b) === label);
+// A fold's toggle is a plain ghost button wired to the body it shows: aria-controls names the body, aria-expanded matches it.
+const fold = (box) => {
+  const b = box?.querySelector('.hv-more-head .hv-more-btn');
+  const body = box?.querySelector('.hv-more-body');
+  const wired = !!b && !!body && b.localName === 'button' && b.type === 'button' && b.classList.contains('btn') && b.classList.contains('ghost')
+    && !!body.id && b.getAttribute('aria-controls') === body.id && b.getAttribute('aria-expanded') === String(!body.hidden);
+  return { b, body, wired, open: wired && !body.hidden, closed: wired && body.hidden };
+};
+// In view: no ancestor is hidden.
+const inView = (n) => { for (let x = n; x && x.nodeType === 1; x = x.parentNode) if (x.hidden) return false; return !!n; };
+const noFoldElements = (root) => !root.querySelector('details') && !root.querySelector('summary');
 const gets = (p) => p.requests.filter((r) => r.method === 'GET' && r.path === '/api/harness').length;
 
 console.log('\nharness page: the sidebar, three tabs, and the Overview');
@@ -112,15 +123,27 @@ console.log('\nharness page: the sidebar, three tabs, and the Overview');
     c.querySelectorAll('section').map((s) => s.getAttribute('data-part')).join(','));
 
   const roles = part(p, 'roles');
-  const role = (name) => roles.querySelector(`details[data-role="${name}"]`);
-  const line = (name) => p.text(role(name)?.querySelector('summary'));
+  const role = (name) => roles.querySelector(`.hv-role[data-role="${name}"]`);
+  const line = (name) => p.text(role(name)?.querySelector('.hv-role-line'));
   ok('roles: one line per job, each model with its own effort', line('builder') === 'builder — Opus · medium, Astra · low' && line('reviewer') === 'reviewer — Fable · high, Opus · xhigh', `${line('builder')} | ${line('reviewer')}`);
   ok('…a second opinion with its own effort, and an unset role marked', line('advisor') === 'advisor — Fable · high · second opinion Astra · xhigh' && line('judge') === 'judge — not set', `${line('advisor')} | ${line('judge')}`);
-  ok('…each closed, and opening one shows how one is chosen and what it is for', ['advisor', 'builder', 'judge', 'reviewer'].every((n) => role(n).localName === 'details' && !role(n).open)
+  ok('…each closed, and opening one shows how one is chosen and what it is for', ['advisor', 'builder', 'judge', 'reviewer'].every((n) => fold(role(n)).closed && inView(role(n).querySelector('.hv-role-line')) && p.text(fold(role(n)).b) === 'Details')
     && /How one is chosenpicks one at randomWhat it is forimplements from a brief/.test(p.text(role('builder')))
     && /How one is chosenits only modelWhat it is forscope calls/.test(p.text(role('advisor'))) && /How one is chosenfirst in orderWhat it is forreviews code/.test(p.text(role('reviewer')))
     && /grades finished work/.test(p.text(role('judge'))) && !/How one is chosen/.test(p.text(role('judge'))), p.text(roles).slice(0, 600));
   ok('…with Change on Models', !!btn(roles, p, 'Change on Models'));
+  ok('Overview draws no <details> or <summary>', noFoldElements(p.$('content')));
+  const bf = fold(role('builder'));
+  bf.b.focus();
+  bf.b.click();
+  await settle(5);
+  ok('…Details opens a role: aria-expanded true, its body shown, the button says Hide details and keeps focus', fold(role('builder')).open && p.text(fold(role('builder')).b) === 'Hide details'
+    && p.eval('document.activeElement?.getAttribute("aria-controls")') === fold(role('builder')).body.id && fold(role('reviewer')).closed);
+  fold(role('builder')).b.click();
+  await settle(5);
+  ok('…and Hide details closes it again', fold(role('builder')).closed && p.text(fold(role('builder')).b) === 'Details');
+  fold(role('advisor')).b.click();
+  await settle(5);
 
   const wf = part(p, 'workflow');
   const pill = (id) => wf.querySelector(`[data-flow="${id}"]`);
@@ -150,12 +173,16 @@ console.log('\nharness page: the sidebar, three tabs, and the Overview');
 
   const rec = part(p, 'recent');
   const counts = rec.querySelector('.hv-counts');
-  ok('recent activity: builds, reviews, merges and problems reported as counts in view', !!counts && !counts.closest('details') && /3 builds · 2 timed · 1 h 30 min/.test(p.text(counts))
+  ok('recent activity: builds, reviews, merges and problems reported as counts in view', !!counts && inView(counts) && !counts.closest('.hv-more') && /3 builds · 2 timed · 1 h 30 min/.test(p.text(counts))
     && /2 reviews · 1 fix check/.test(p.text(counts)) && /merged 1/.test(p.text(counts)) && /rule gap 1/.test(p.text(counts)), p.text(rec).slice(0, 600));
-  const more = rec.querySelector('details[data-part="recent-more"]');
-  ok('…the rest under a closed Details: asked twice, practice runs, check-backs, where the numbers come from, transcripts left out', !!more && !more.open && p.text(more.querySelector('summary')) === 'Details'
-    && /1 report where you had to ask again/.test(p.text(more)) && /Opus caught 3\/4, missed 1, false alarms 1/.test(p.text(more)) && /1 change past the 14-day check/.test(p.text(more))
-    && /tighten a rule/.test(p.text(more)) && /3 records/.test(p.text(more)) && /never read here/.test(p.text(more)), p.text(more));
+  const more = rec.querySelector('.hv-more[data-part="recent-more"]');
+  const moreText = p.text(fold(more).body);
+  ok('…the rest under a closed Details: asked twice, practice runs, check-backs, where the numbers come from, transcripts left out', fold(more).closed && p.text(fold(more).b) === 'Details'
+    && /1 report where you had to ask again/.test(moreText) && /Opus caught 3\/4, missed 1, false alarms 1/.test(moreText) && /1 change past the 14-day check/.test(moreText)
+    && /tighten a rule/.test(moreText) && /3 records/.test(moreText) && /never read here/.test(moreText), moreText);
+  fold(more).b.click();
+  await settle(5);
+  ok('…Details opens it: aria-expanded true, the body shown, the button says Hide details', fold(more).open && p.text(fold(more).b) === 'Hide details');
   ok('…and no warning when nothing is short', !rec.querySelector('.notice'));
 
   await showTab(p, 'configuration');
@@ -181,14 +208,25 @@ console.log('\nharness page: the sidebar, three tabs, and the Overview');
   ok('…with Try a change on hand', p.text(p.$('content').querySelector('.hv-head .hv-try')) === 'Try a change');
   const sc = part(p, 'scenarios');
   ok('…no scenarios yet, no comparisons yet, the practice cases and the latest run', /No scenarios yet/.test(p.text(sc)) && /No comparisons yet/.test(p.text(sc)) && /5 cases/.test(p.text(sc)) && /3\/4/.test(p.text(sc)), p.text(sc));
-  const manage = sc.querySelector('details[data-part="folders"]');
-  ok('…with no folder, Manage scenarios is open and shows the way to add one', !!manage && manage.open && p.text(manage.querySelector('summary')) === 'Manage scenarios'
-    && /No scenario folders yet/.test(p.text(manage)) && !!btn(manage, p, 'Add folder') && !!manage.querySelector('input'), p.text(manage));
+  const manage = sc.querySelector('.hv-more[data-part="folders"]');
+  ok('…with no folder, Manage scenarios is open and shows the way to add one', fold(manage).open && p.text(fold(manage).b) === 'Hide scenario folders'
+    && /No scenario folders yet/.test(p.text(fold(manage).body)) && inView(btn(manage, p, 'Add folder')) && inView(manage.querySelector('input')), p.text(manage));
+  ok('Experiments draws no <details> or <summary>', noFoldElements(p.$('content')));
+  fold(manage).b.click();
+  await settle(5);
+  ok('…Hide scenario folders closes it: aria-expanded false, the body hidden, the button says Manage scenarios', fold(manage).closed && p.text(fold(manage).b) === 'Manage scenarios');
+  fold(manage).b.click();
+  await settle(5);
 
   await showTab(p, 'overview');
   ok('back on Overview: #harness, the pack and its way to run it kept, nothing read again', p.eval('location.hash') === '#harness' && gets(p) === 1
     && part(p, 'workflow').querySelector('[data-flow="advisor"]').getAttribute('aria-pressed') === 'true'
     && part(p, 'workflow').querySelector('[data-pack="advisor"]').querySelectorAll('button').find((b) => p.text(b) === 'Second').getAttribute('aria-pressed') === 'true');
+  {
+    const r = (n) => fold(part(p, 'roles').querySelector(`.hv-role[data-role="${n}"]`));
+    ok('…folds opened by hand are still open after the tab switch, the rest still closed', r('advisor').open && r('builder').closed && r('reviewer').closed
+      && fold(part(p, 'recent').querySelector('.hv-more[data-part="recent-more"]')).open);
+  }
   p.$('content').querySelector('.hv-head .hv-try').click();
   ok('Try a change points at #harness/compare', p.eval('location.hash') === '#harness/compare', p.eval('location.hash'));
   ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
@@ -237,12 +275,12 @@ console.log('\nharness page: a roles file that does not load, and counts that ma
   const p = await boot({ routes: routesFor({ 'GET /api/harness': broken }), hash: '#harness' });
   const roles = part(p, 'roles');
   ok('the read error is shown, and no job is drawn, none called “not set”', /roles file could not be read/.test(p.text(roles)) && /unexpected token/.test(p.text(roles)) && !/not set/.test(p.text(roles))
-    && !roles.querySelector('details'), p.text(roles).slice(0, 500));
+    && !roles.querySelector('.hv-more') && noFoldElements(roles), p.text(roles).slice(0, 500));
   ok('…the steps say roles are unavailable', /roles unavailable/.test(p.text(part(p, 'workflow').querySelector('[data-pack="build"]'))), p.text(part(p, 'workflow')));
   const rec = part(p, 'recent');
   const warns = rec.querySelectorAll('.notice.warn');
-  ok('a log read only in part says the counts may be low, outside Details', warns.some((n) => /Some counts may be low: Build log/.test(p.text(n))) && warns.every((n) => !n.closest('details'))
-    && /newest records kept/.test(p.text(rec.querySelector('details[data-part="recent-more"]'))), p.text(rec).slice(0, 900));
+  ok('a log read only in part says the counts may be low, outside Details', warns.some((n) => /Some counts may be low: Build log/.test(p.text(n))) && warns.every((n) => inView(n) && !n.closest('.hv-more'))
+    && /newest records kept/.test(p.text(fold(rec.querySelector('.hv-more[data-part="recent-more"]')).body)), p.text(rec).slice(0, 900));
   ok('…and a log that could not be read is named outside Details too', warns.some((n) => /Could not be read: Merge log/.test(p.text(n))), warns.map((n) => p.text(n)).join(' | '));
   await showTab(p, 'configuration');
   const told = part(p, 'told');
@@ -263,10 +301,10 @@ console.log('\nharness page: every selection mode, Cursor without an agreement, 
     evidence: { ...FULL.evidence, reviewEvals: { ...FULL.evidence.reviewEvals, incomplete: true, why: '1 line of the review eval log could not be read, so these results may be missing a record' } },
     results: { ...FULL.results, latestReviewEval: { ...FULL.results.latestReviewEval, incomplete: true, why: '1 line of the review eval log could not be read, so these results may be missing a record' } } };
   const p = await boot({ routes: routesFor({ 'GET /api/harness': data }), hash: '#harness' });
-  const fitter = p.text(part(p, 'roles').querySelector('details[data-role="fitter"]'));
+  const fitter = p.text(part(p, 'roles').querySelector('.hv-role[data-role="fitter"]'));
   ok('the task-fit builder mode is shown in plain words, naming no tool', /picks the one that best fits the task, else the first in order/.test(fitter) && !/jev/i.test(p.text(part(p, 'roles'))), fitter);
   const evalWarn = part(p, 'recent').querySelectorAll('.notice.warn').find((n) => /Reviewer practice runs may be missing a record/.test(p.text(n)));
-  ok('a damaged eval log says the practice runs may be missing a record, outside Details', !!evalWarn && !evalWarn.closest('details'));
+  ok('a damaged eval log says the practice runs may be missing a record, outside Details', !!evalWarn && inView(evalWarn) && !evalWarn.closest('.hv-more'));
   await showTab(p, 'configuration');
   const told = p.text(part(p, 'told'));
   ok('Cursor with its hook but no readable CLAUDE.md says it gets nothing', /Claude’s file cannot be read, so it gets nothing/.test(told), told.slice(0, 600));
@@ -289,19 +327,31 @@ console.log('\nharness page: scenarios by short name, the rest on demand');
   ];
   const data = { ...FULL, scenarios: { ...FULL.scenarios, folders: [{ path: '~/scenarios', removable: true, present: true, scenarios: 8, other: 0 }], comparable: list } };
   const p = await boot({ routes: routesFor({ 'GET /api/harness': data }), hash: '#harness/experiments' });
-  const item = (n) => part(p, 'scenarios').querySelector(`details[data-scenario="s-00000000000${n}"]`);
+  const item = (n) => part(p, 'scenarios').querySelector(`.hc-item[data-scenario="s-00000000000${n}"]`);
   const name = (n) => p.text(item(n)?.querySelector('.hc-scenario-title'));
   ok('the six local cases show their short names', JSON.stringify([1, 2, 3, 4, 5, 6].map(name)) === JSON.stringify(['Partial close and a text-only follow-up', 'Deferred findings hidden in a fold',
     'ProjectVista porch roof fit', 'Lighter review for low-risk PRs', 'Stop when a fix conflicts with tests', 'Merge tier misses text-only follow-ups']), [1, 2, 3, 4, 5, 6].map(name).join(' | '));
   ok('another case shows its request, cut at a word to about 70 characters', name(7) === 'When the reviewer finds a medium issue in a stacked branch the builder…' && name(7).length <= 71, name(7));
   ok('…and one with no request shows its case id in words', name(8) === 'No title here', name(8));
-  ok('each is closed; its request, folder, case, commit, files and answer key open on demand', [1, 7, 8].every((n) => item(n).localName === 'details' && !item(n).open)
-    && /RequestClose the review that covers only part of the branch Then post a text-only follow-up\.Folder~\/scenariosCasecovering-closeCommitabc12341efFiles given2Answer key2 expected points · 2 of 3 older checks run here/.test(p.text(item(1))), p.text(item(1)));
-  ok('the same case in two folders is told apart by folder and commit, each with its ready state', /~\/scenarios · covering-close · abc1234/.test(p.text(item(1).querySelector('summary')))
-    && /~\/snapshot-b · covering-close · fed9876/.test(p.text(item(9).querySelector('summary'))) && /ready/.test(p.text(item(1).querySelector('summary')))
-    && /Its base commit is not in that project/.test(p.text(item(9).querySelector('summary'))), p.text(item(9)));
-  const manage = part(p, 'scenarios').querySelector('details[data-part="folders"]');
-  ok('with a folder, Manage scenarios is closed and holds the folder with Remove', !!manage && !manage.open && /~\/scenarios/.test(p.text(manage)) && !!btn(manage, p, 'Remove') && !!btn(manage, p, 'Add folder'));
+  ok('each is closed; its request, folder, case, commit, files and answer key open on demand', [1, 7, 8].every((n) => fold(item(n)).closed && p.text(fold(item(n)).b) === 'Details')
+    && /^RequestClose the review that covers only part of the branch Then post a text-only follow-up\.Folder~\/scenariosCasecovering-closeCommitabc12341efFiles given2Answer key2 expected points · 2 of 3 older checks run here$/.test(p.text(fold(item(1)).body)), p.text(item(1)));
+  const head = (n) => item(n).querySelector('.hv-more-head');
+  ok('…while closed, its name, ready state and where-line stay in view', [1, 9].every((n) => inView(head(n)) && !head(n).closest('.hv-more-body')
+    && inView(head(n).querySelector('.hc-scenario-title')) && inView(head(n).querySelector('.hc-where'))));
+  ok('the same case in two folders is told apart by folder and commit, each with its ready state', /~\/scenarios · covering-close · abc1234/.test(p.text(head(1)))
+    && /~\/snapshot-b · covering-close · fed9876/.test(p.text(head(9))) && /ready/.test(p.text(head(1)))
+    && /Its base commit is not in that project/.test(p.text(head(9))), p.text(item(9)));
+  fold(item(7)).b.click();
+  await settle(5);
+  ok('Details opens one scenario: aria-expanded true, its facts shown, Hide details on the button; the others stay closed', fold(item(7)).open && p.text(fold(item(7)).b) === 'Hide details'
+    && /RequestWhen the reviewer finds/.test(p.text(fold(item(7)).body)) && fold(item(1)).closed);
+  ok('no <details> or <summary> on the scenario list', noFoldElements(p.$('content')));
+  const manage = part(p, 'scenarios').querySelector('.hv-more[data-part="folders"]');
+  ok('with a folder, Manage scenarios is closed and holds the folder with Remove', fold(manage).closed && p.text(fold(manage).b) === 'Manage scenarios'
+    && /~\/scenarios/.test(p.text(fold(manage).body)) && !!btn(fold(manage).body, p, 'Remove') && !!btn(fold(manage).body, p, 'Add folder'));
+  fold(manage).b.click();
+  await settle(5);
+  ok('…Manage scenarios opens it: aria-expanded true, the folder and Remove shown', fold(manage).open && inView(btn(manage, p, 'Remove')) && p.text(fold(manage).b) === 'Hide scenario folders');
   ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
 }
 

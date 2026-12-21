@@ -16,6 +16,15 @@ const pages = [];
 const boot = async (o) => { const p = await bootPage(o); pages.push(p); await settle(20); return p; };
 const recent = new Date(Date.now() - 3600_000).toISOString();
 const navBtn = (p, label) => p.$('content').querySelector('.hc-nav').querySelectorAll('button').find((b) => p.text(b) === label);
+// A fold's toggle is a plain ghost button wired to the body it shows: aria-controls names the body, aria-expanded matches it.
+const fold = (box) => {
+  const b = box?.querySelector('.hv-more-head .hv-more-btn');
+  const body = box?.querySelector('.hv-more-body');
+  const wired = !!b && !!body && b.localName === 'button' && b.type === 'button' && b.classList.contains('btn') && b.classList.contains('ghost')
+    && !!body.id && b.getAttribute('aria-controls') === body.id && b.getAttribute('aria-expanded') === String(!body.hidden);
+  return { b, body, wired, open: wired && !body.hidden, closed: wired && body.hidden };
+};
+const noFoldElements = (root) => !root.querySelector('details') && !root.querySelector('summary');
 const go = async (p, label, times = 1) => { for (let i = 0; i < times; i++) { navBtn(p, label).click(); await settle(5); } };
 /** The steps on view: the numbers of the step sections that are not hidden. */
 const shown = (p) => p.$('content').querySelectorAll('section[data-step]').filter((s) => !s.hidden).map((s) => s.dataset.step).join();
@@ -105,9 +114,19 @@ console.log('\nharness compare: the setup');
   const four = c.querySelector('[data-step="4"]');
   ok('step 4 alone, no Next: the choices so far and the default model in one line, before any Review', shown(p) === '4' && navBtn(p, 'Next').hidden
     && p.text(four.querySelector('.hc-choices')) === 'Claude’s global instructions · 5 situations' && p.text(four.querySelector('.hc-model')) === 'Written by Sonnet · medium (the same for both versions)', p.text(four).slice(0, 500));
-  const change = four.querySelector('details.hc-change');
-  ok('…the model and effort under a closed Change, the runnable ones offered, the judge note beside them', !!change && !change.open && !!change.querySelector('.hc-family') && !!change.querySelector('.hc-effort')
-    && c.querySelector('.hc-family').querySelectorAll('option').map((o) => o.value).join() === 'sonnet,opus,haiku' && c.querySelector('.hc-effort').value === 'medium' && /judges both answers without knowing which is which/.test(p.text(change)));
+  const change = four.querySelector('.hv-more.hc-change');
+  ok('…the model and effort under a closed Change, the runnable ones offered, the judge note beside them', fold(change).closed && p.text(fold(change).b) === 'Change'
+    && !!fold(change).body.querySelector('.hc-family') && !!fold(change).body.querySelector('.hc-effort')
+    && c.querySelector('.hc-family').querySelectorAll('option').map((o) => o.value).join() === 'sonnet,opus,haiku' && c.querySelector('.hc-effort').value === 'medium' && /judges both answers without knowing which is which/.test(p.text(fold(change).body)));
+  ok('…and the compare page draws no <details> or <summary>', noFoldElements(c));
+  fold(change).b.focus();
+  fold(change).b.click();
+  await settle(5);
+  ok('…Change opens it: aria-expanded true, the selects shown, the button says Done and keeps focus', fold(change).open && p.text(fold(change).b) === 'Done'
+    && p.eval('document.activeElement?.getAttribute("aria-controls")') === fold(change).body.id);
+  fold(change).b.click();
+  await settle(5);
+  ok('…Done closes it again', fold(change).closed && p.text(fold(change).b) === 'Change');
   const fam = c.querySelector('.hc-family');
   const efforts = () => c.querySelector('.hc-effort').querySelectorAll('option').map((o) => o.value).join();
   fam.value = 'opus'; fam.onchange();
@@ -187,7 +206,13 @@ console.log('\nharness compare: empty states');
   }), hash: '#harness/compare' });
   const t = p.text(p.$('content'));
   ok('no folders and no scenarios say so, with the way to add one', /No scenario folders yet/.test(t) && /No scenarios yet/.test(t) && /Add folder/.test(t), t.slice(0, 600));
-  ok('…the folder controls under Manage scenarios, open with no folder', p.$('content').querySelector('[data-step="3"] details[data-part="folders"]')?.open === true);
+  const manage = fold(p.$('content').querySelector('[data-step="3"] .hv-more[data-part="folders"]'));
+  ok('…the folder controls under Manage scenarios, open with no folder', manage.open && p.text(manage.b) === 'Hide scenario folders' && /Add folder/.test(p.text(manage.body)));
+  manage.b.click();
+  await settle(5);
+  ok('…Hide scenario folders closes it: aria-expanded false, the body hidden', fold(p.$('content').querySelector('[data-step="3"] .hv-more[data-part="folders"]')).closed
+    && p.text(manage.b) === 'Manage scenarios');
+  ok('…and no <details> or <summary> on the page', noFoldElements(p.$('content')));
   ok('no runnable model says why, and Review stays off', /not installed/.test(t) && p.$('content').querySelector('.hc-review').disabled === true);
   p.$('content').querySelectorAll('button').find((b) => p.text(b) === 'Back to Harness').click();
   ok('Back to Harness from the setup goes to the Experiments tab', p.eval('location.hash') === '#harness/experiments', p.eval('location.hash'));
@@ -364,7 +389,13 @@ console.log('\nharness compare: display names in the picker and the plan, reopen
   const title = (n) => c.querySelector(`[data-scenario="s-00000000000${n}"]`).parentNode.querySelector('.hc-scenario-title');
   ok('the picker shows the short name, the request on demand, the folder line kept', p.text(title(1)) === 'Merge tier misses text-only follow-ups' && title(1).title === 'When the merge tier returns early on a text-only follow-up\nKeep the review that covered it.'
     && /~\/scenarios · tier-early-return · abc1234/.test(p.text(title(1).parentNode)) && p.text(title(2)) === 'Add widget 2', p.text(title(1).parentNode));
-  ok('…with a folder, Manage scenarios is closed', c.querySelector('[data-step="3"] details[data-part="folders"]').open === false);
+  const manage = () => fold(c.querySelector('[data-step="3"] .hv-more[data-part="folders"]'));
+  ok('…with a folder, Manage scenarios is closed', manage().closed && p.text(manage().b) === 'Manage scenarios');
+  manage().b.click();
+  await settle(5);
+  ok('…Manage scenarios opens it: aria-expanded true, the folder shown', manage().open && /~\/scenarios/.test(p.text(manage().body)) && p.text(manage().b) === 'Hide scenario folders');
+  manage().b.click();
+  await settle(5);
   await go(p, 'Next');
   p.input(c.querySelector('textarea'), 'y\n');
   await go(p, 'Next');
