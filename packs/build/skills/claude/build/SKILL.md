@@ -86,7 +86,7 @@ Use this contract for every message assigning work to a new or running builder, 
 
 Every callback carries a **recommended answer** so the orchestrator can reply in one line. Anything derivable from the brief, the plan or the repo, and not a STOP condition: the builder resolves it and keeps moving.
 
-**What every builder does.** It records deliberate choices in `log.md`, and commits at every phase end, including the build folder before each review. It never pushes, opens a PR, merges, or runs reviews, grades or other models; the orchestrator runs those.
+**What every builder does.** It records deliberate choices in `log.md` only when the approved scope permits that write. Otherwise put those choices in the handback without creating or editing a log. Commit at every phase end, including only authorized build records before each review. It never pushes, opens a PR, merges, or runs reviews, grades or other models; the orchestrator runs those.
 
 **The sibling check**, word for word, at the end of every brief:
 
@@ -170,7 +170,7 @@ Work in a folder for the task (e.g. `builds/<slug>/`). Files hold state so each 
 
 1. **Understand** (orchestrator + exploration subagents). If the idea rests on unknowns, explore: read the relevant code, list paths, find how it connects — conclusions come back, not file dumps. Write `context.md`. Show the driver a short summary and confirm the **one-sentence outcome** (Frame).
 2. **Shape** (orchestrator drafts, the advisor role attacks when the Bounce runs). In `plan.md`, keep a Decisions section separate from agent defaults. Give each owner decision an ID and record the owner’s words or explicit approval. Optional examples, test data and brain dumps validate work when they arrive. Start buildable work without waiting for them. Draft `plan.md`: the outcome, named phases, the steps, and a checklist of acceptance criteria where **each criterion is checkable by a command, test, or observable behavior**, plus how each will be verified. For a plan of more than one PR, or when the architect asks, run the **Bounce** (gates.md) and fold its real gaps into the plan. Then show the driver the criteria to sharpen and approve (Bar).
-3. **Build.** The builder implements against `plan.md`, runs deterministic checks (`verify.sh` or tests) in the foreground, records decisions in `log.md`, and commits the phase and build folder. The owner verifies acceptance and runs Grade only when required. Browser QA is optional for browser-observable criteria. Give it the target URL, setup, and those criteria verbatim. State at handback whether it ran and what it established.
+3. **Build.** The builder implements against `plan.md`, runs deterministic checks (`verify.sh` or tests) in the foreground, and commits the phase. The owner verifies acceptance and runs Grade only when required. Browser QA is optional for browser-observable criteria. Give it the target URL, setup, and those criteria verbatim. State at handback whether it ran and what it established.
 4. **Judge.** Give the driver the result, the per-criterion verdicts and evidence, and any unresolved or unverified items. Include the dedicated judge decision and reason and, when required, the Grade record, verdict, and grader. The driver judges against the approved bar.
 
 ## Hard rules
