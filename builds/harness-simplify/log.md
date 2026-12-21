@@ -85,3 +85,16 @@ Commits: cdc3b01d (code), 9ab0cff7 (tests only).
 - Repaint paths that rebuild folds: tab switch (`HV.data`), `hcFolders` add/remove via `openHarness()`/`openHarnessCompare()`, hash reopen. All read `HV_FOLDS`. Applied; tab switch asserted.
 - `.hv-more[data-part=…]` and `.hc-scenarios + .hv-more` CSS still match the new wrapper. Applied.
 - The fold ids are unique per page (module counter), so `aria-controls` never collides across repaints. Applied.
+
+## Fix round 3 — slice review 2026-12-21-13-32-28-a68351
+
+Commits: c30ff64e (code), 5f961ce6 (tests only). f2 and f3 (LOW) are filed and were not touched.
+
+### Choices
+- **f1**: when the preview finds the file changed and the reload succeeds, `show(2, true)` runs, whatever step is on view. Steps only move one at a time, so the way back to Review passes step 2 by Next. The step-4 warning is kept: it still holds true when the user gets back there, and a changed choice clears it through `forget()` as before. A reload that fails or is replaced by a newer choice (`loadSource` returns null) does not move the page.
+- **f4**: the no-model check moves from the empty-state case into its own case with a ready scenario, reaching step 4. The empty-state no-folder and no-scenario checks are unchanged.
+
+### Sibling check
+- Moving to step 2 after a reload: the preview's changed-file path is the only place the preview reloads. The reopen restore already caps at step 2 when `moved` (fix round 1). A pill click and the single-source auto-load are user-started and happen on step 1. Applied; not needed elsewhere.
+- The step-4 warning and "Back to edit": still drawn after the move; Back to edit still goes to step 2. Applied.
+- Hidden-step text in tests: the new no-model case checks the warning is in view on step 4. Other compare tests that read `p.text` of hidden steps check content, not visibility, and were outside this brief. Not handled.
