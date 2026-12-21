@@ -24,7 +24,7 @@
       {
         "id": "send",
         "label": "Send it",
-        "what": "Only the situation, not your conclusion.",
+        "what": "The answer, its context and your question.",
         "who": "agent"
       },
       {

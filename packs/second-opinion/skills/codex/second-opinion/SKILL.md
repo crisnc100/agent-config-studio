@@ -69,7 +69,9 @@ done
 wait
 ```
 
-Read each `.exit` file by the exit codes in `consulting.md`. A model that didn't answer is named, never dropped. For a named effort, add `--effort <e>` to the `ask-model` line.
+Read each `.exit` file by the exit codes in `consulting.md`. A model that didn't answer is named, never dropped.
+
+**A named effort** belongs to one family. Run that family through the single-model block with `--effort <e>` added to its `ask-model` line, once per such family with the same prompt. Families without one stay in the loop; run it all in parallel. Never add `--effort` to the loop: it would override every family's own.
 
 In a Codex seat, Codex's sandbox can block the terminal call: see "From a Codex seat" in `consulting.md`.
 

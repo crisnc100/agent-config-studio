@@ -84,9 +84,10 @@ else
 fi
 ```
 
-- **A family from the role other than its first:** set `METHOD` to that family and add `--effort <e>` to both `ask-model` lines, with the effort `model-id --effort <family> --role advisor` prints (none printed: no flag). A named effort goes in the same place.
-- **Several named families:** run the block once per family, in parallel, each with its own `DIR` holding a copy of the brief.
-- **`both`:** it prints each side's exit code. The first line of each `.err` file names the family to label that answer with. A changed file shows in both reports; don't guess who changed it.
+- **Any `METHOD=<family>`,** the role's first family included: add `--effort <e>` to both `ask-model` lines. Use the effort the user named for that family, else what `model-id --effort <family> --role advisor` prints (none printed: no flag).
+- **An effort named for `advisor` or `second`** goes on the same two lines. For `both`, run the two as separate blocks, in parallel, each with its own effort and `DIR`.
+- **Several named families:** run the block once per family, in parallel, each with its own effort and its own `DIR` holding a copy of the brief.
+- **`both`:** it prints each side's exit code. Label each answer from the `ask-model: <family> (<id>, effort …, …)` line in its `.err` file, which may not be the first: a pause warning can come before it and name another family. A changed file shows in both reports; don't guess who changed it.
 
 **`--investigate` gives the advisor a shell** to verify things. It is told never to change files, and ask-model reports any change to the work tree. The shell runs inside its CLI's own sandbox; where that can't run, ask-model exits 4 and runs nothing.
 

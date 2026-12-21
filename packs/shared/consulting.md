@@ -47,15 +47,15 @@ Never switch to another model silently.
 
 ## Ask through `ask-model`
 
-It picks the CLI from the id, keeps MCP out, and checks the answering model where the CLI reports one. The answer is on stdout; a stderr line names the family, id and effort. Never pipe the call: a pipe hides a failure as exit 0. If `ask-model` or `model-id` is missing, tell the user to run `acs install-model-id`.
+It picks the CLI from the id, keeps MCP out, and checks the answering model where the CLI reports one. Codex and `agy` don't, so mark every `gpt-…` and `gemini-…` answer **unverified**, whether the exit is 0 or 5. The answer is on stdout; the stderr line `ask-model: <family> (<id>, effort …, …)` names what was asked, and warnings can come before it. Never pipe the call: a pipe hides a failure as exit 0. If `ask-model` or `model-id` is missing, tell the user to run `acs install-model-id`.
 
 | Exit | Meaning | Do |
 |---|---|---|
-| 0 | The answer. | Use it. `agy` reports only the model it was asked for, so mark a `gemini-…` answer **unverified**. |
+| 0 | The answer. | Use it. |
 | 2 | Another model answered. | Tell the user. Never present it as the chosen model's answer. |
 | 3 | That family's CLI is not installed. | Report **NOT RUN**. When asking several, name it and keep the others. |
 | 4 | The call failed or was refused; stderr says why. | Report it. There is no answer to use, and no fallback to another model or mode. |
-| 5 | Files changed during the call; stderr names them. | The answer is still printed. Tell the user which files changed. Nothing is reverted, and you don't revert them either. |
+| 5 | Files changed during the call; stderr names them. | The answer is still printed, unless the call also failed; stderr then says why. Tell the user which files changed. Nothing is reverted, and you don't revert them either. |
 | 64 | The role or family does not resolve. | Say so; a role is set in ACS → Models → Roles. When asking several, name it and keep the others. |
 | 64, `cannot read --prompt-file` | The brief, contract or prompt could not be read. | Fix the path or the missing file and run the block again. |
 
