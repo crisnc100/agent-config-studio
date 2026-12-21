@@ -352,7 +352,7 @@ console.log('\nharness compare: same case in two folders, X and Y, paired checks
 
 console.log('\nharness compare: display names in the picker and the plan, reopening');
 {
-  let list = [scenario(1, { caseId: 'tier-early-return', title: 'When the merge tier returns early on a text-only follow-up' }), scenario(2)];
+  let list = [scenario(1, { caseId: 'tier-early-return', title: 'When the merge tier returns early on a text-only follow-up', request: 'When the merge tier returns early on a text-only follow-up\nKeep the review that covered it.' }), scenario(2)];
   const named = { ...PLAN, scenarios: [{ ...PLAN.scenarios[0], caseId: 'tier-early-return', title: 'When the merge tier returns early on a text-only follow-up' }] };
   const routes = routesFor({
     'GET /api/harness/sources': SOURCES, 'GET /api/harness/scenarios': () => ({ folders: SCENARIOS.folders, scenarios: list }),
@@ -362,7 +362,7 @@ console.log('\nharness compare: display names in the picker and the plan, reopen
   const p = await boot({ routes, hash: '#harness/compare' });
   const c = p.$('content');
   const title = (n) => c.querySelector(`[data-scenario="s-00000000000${n}"]`).parentNode.querySelector('.hc-scenario-title');
-  ok('the picker shows the short name, the request on demand, the folder line kept', p.text(title(1)) === 'Merge tier misses text-only follow-ups' && title(1).title === 'When the merge tier returns early on a text-only follow-up'
+  ok('the picker shows the short name, the request on demand, the folder line kept', p.text(title(1)) === 'Merge tier misses text-only follow-ups' && title(1).title === 'When the merge tier returns early on a text-only follow-up\nKeep the review that covered it.'
     && /~\/scenarios · tier-early-return · abc1234/.test(p.text(title(1).parentNode)) && p.text(title(2)) === 'Add widget 2', p.text(title(1).parentNode));
   ok('…with a folder, Manage scenarios is closed', c.querySelector('[data-step="3"] details[data-part="folders"]').open === false);
   await go(p, 'Next');
@@ -393,6 +393,86 @@ console.log('\nharness compare: display names in the picker and the plan, reopen
   const head = (id) => p.text(p.$('content').querySelector(`[data-scenario="${id}"] h3`));
   ok('result headings use the short name, a record without a case id its title', head('s-000000000001') === 'Partial close and a text-only follow-up' && head('s-000000000002') === 'Add widget 2'
     && /~\/scenarios · covering-close · abc1234/.test(p.text(p.$('content').querySelector('[data-scenario="s-000000000001"]'))), `${head('s-000000000001')} | ${head('s-000000000002')}`);
+  const recorded = (id) => p.$('content').querySelector(`[data-scenario="${id}"] .hc-recorded`);
+  ok('…the recorded title kept beside a short name that differs, not repeated when they match', p.text(recorded('s-000000000001')) === 'Recorded as: Add widget 1' && !recorded('s-000000000002'));
+  ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
+}
+
+console.log('\nharness compare: reopening after the file changed under the edit');
+{
+  let text = 'Rule one.\n', sha = 'a'.repeat(64);
+  const routes = routesFor({
+    'GET /api/harness/sources': SOURCES, 'GET /api/harness/scenarios': SCENARIOS,
+    'GET /api/harness/source': () => ({ id: 'claude-global', text, sha256: sha }),
+    'POST /api/harness/comparisons/preview': () => ({ ...PLAN, current: { sha256: sha, bytes: text.length } }),
+  });
+  const p = await boot({ routes, hash: '#harness/compare' });
+  const reach4 = async (edit) => {
+    await go(p, 'Next');
+    p.input(p.$('content').querySelector('textarea'), edit);
+    await go(p, 'Next');
+    p.$('content').querySelector('[data-scenario="s-000000000001"]').click();
+    await settle(5);
+    await go(p, 'Next');
+  };
+  await reach4('Rule one, edited.\n');
+  ok('on step 4 before leaving', shown(p) === '4');
+  const reopen = async () => { p.navigate('#harness/experiments'); await settle(20); p.navigate('#harness/compare'); await settle(40); };
+  text = 'Rule zero.\nRule one.\n'; sha = 'c'.repeat(64);
+  await reopen();
+  const c = p.$('content');
+  ok('the file changed under the edit: reopening lands on step 2 with the notice on view, no Start', shown(p) === '2' && /changed since your edit was started/.test(p.text(c.querySelector('[data-step="2"]')))
+    && c.querySelector('textarea').value === 'Rule one, edited.\n' && !c.querySelector('.hc-start'), shown(p));
+  await go(p, 'Next', 2);
+  p.$('content').querySelector('.hc-review').click();
+  await settle(20);
+  ok('…stepping on and reviewing gives a plan to start', shown(p) === '4' && !!p.$('content').querySelector('.hc-start'));
+  text = 'Rule one, edited.\n'; sha = 'e'.repeat(64);
+  await reopen();
+  ok('the file now equals the edit: reopening lands on step 2, Next waiting for a change, no Start', shown(p) === '2' && navBtn(p, 'Next').disabled === true && !p.$('content').querySelector('.hc-start'), shown(p));
+  ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
+}
+
+console.log('\nharness compare: a source still loading or failed does not meet step 1');
+{
+  let release = null, fail = false;
+  const routes = routesFor({
+    'GET /api/harness/sources': { ...SOURCES, sources: [...SOURCES.sources, { id: 'build-skill', label: 'The build skill (Claude)', path: '~/.claude/skills/build/SKILL.md', exists: true, bytes: 9, sha256: 'd'.repeat(64) }] },
+    'GET /api/harness/scenarios': SCENARIOS,
+    'GET /api/harness/source': (_b, u) => {
+      if (u.searchParams.get('id') !== 'build-skill') return { id: 'claude-global', text: 'Global.\n', sha256: 'a'.repeat(64) };
+      if (fail) throw { status: 500, body: { error: 'source unreadable' } };
+      return new Promise((res) => { release = () => res({ id: 'build-skill', text: 'Build.\n', sha256: 'd'.repeat(64) }); });
+    },
+  });
+  const p = await boot({ routes, hash: '#harness/compare' });
+  const c = p.$('content');
+  const tab = (id) => c.querySelector(`[data-source="${id}"]`);
+  ok('two sources, none chosen: Next waits', navBtn(p, 'Next').disabled === true);
+  tab('claude-global').click();
+  await settle(10);
+  ok('…one loaded: Next ready', navBtn(p, 'Next').disabled === false);
+  tab('build-skill').click();
+  await settle(10);
+  ok('another chosen while it loads: that pill pressed, Next waits', tab('build-skill').getAttribute('aria-pressed') === 'true' && tab('claude-global').getAttribute('aria-pressed') === 'false'
+    && navBtn(p, 'Next').disabled === true);
+  release();
+  await settle(10);
+  ok('…once it lands, its text is in the box and Next is ready', c.querySelector('textarea').value === 'Build.\n' && navBtn(p, 'Next').disabled === false);
+  tab('claude-global').click();
+  await settle(10);
+  tab('build-skill').click();
+  await settle(2);
+  tab('claude-global').click();
+  await settle(10);
+  release();
+  await settle(10);
+  ok('a late answer for a source no longer chosen is ignored', tab('claude-global').getAttribute('aria-pressed') === 'true' && c.querySelector('textarea').value === 'Global.\n' && navBtn(p, 'Next').disabled === false,
+    c.querySelector('textarea').value);
+  fail = true;
+  tab('build-skill').click();
+  await settle(10);
+  ok('a failed load leaves Next off for that choice, the pressed pill and Next in agreement', tab('build-skill').getAttribute('aria-pressed') === 'true' && navBtn(p, 'Next').disabled === true, String(navBtn(p, 'Next').disabled));
   ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
 }
 

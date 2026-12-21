@@ -118,7 +118,7 @@ console.log('\nharness page: the sidebar, three tabs, and the Overview');
   ok('…a second opinion with its own effort, and an unset role marked', line('advisor') === 'advisor — Fable · high · second opinion Astra · xhigh' && line('judge') === 'judge — not set', `${line('advisor')} | ${line('judge')}`);
   ok('…each closed, and opening one shows how one is chosen and what it is for', ['advisor', 'builder', 'judge', 'reviewer'].every((n) => role(n).localName === 'details' && !role(n).open)
     && /How one is chosenpicks one at randomWhat it is forimplements from a brief/.test(p.text(role('builder')))
-    && /How one is chosenits only modelWhat it is forscope calls/.test(p.text(role('advisor'))) && /first in order/.test(p.text(role('reviewer')))
+    && /How one is chosenits only modelWhat it is forscope calls/.test(p.text(role('advisor'))) && /How one is chosenfirst in orderWhat it is forreviews code/.test(p.text(role('reviewer')))
     && /grades finished work/.test(p.text(role('judge'))) && !/How one is chosen/.test(p.text(role('judge'))), p.text(roles).slice(0, 600));
   ok('…with Change on Models', !!btn(roles, p, 'Change on Models'));
 
@@ -178,6 +178,7 @@ console.log('\nharness page: the sidebar, three tabs, and the Overview');
 
   await showTab(p, 'experiments');
   ok('Experiments: its link and its tab selected, nothing read again', p.eval('location.hash') === '#harness/experiments' && tabBtn(p, 'experiments').getAttribute('aria-selected') === 'true' && gets(p) === 1);
+  ok('…with Try a change on hand', p.text(p.$('content').querySelector('.hv-head .hv-try')) === 'Try a change');
   const sc = part(p, 'scenarios');
   ok('…no scenarios yet, no comparisons yet, the practice cases and the latest run', /No scenarios yet/.test(p.text(sc)) && /No comparisons yet/.test(p.text(sc)) && /5 cases/.test(p.text(sc)) && /3\/4/.test(p.text(sc)), p.text(sc));
   const manage = sc.querySelector('details[data-part="folders"]');
@@ -282,7 +283,7 @@ console.log('\nharness page: scenarios by short name, the rest on demand');
     contextFiles: ['a.js', 'b.js'], keyLines: { script: 3, judge: 2, expected: 2, checkedHere: 2 }, ready: true, why: null, ...over });
   const long = 'When the reviewer finds a medium issue in a stacked branch the builder should fix it before the close runs again';
   const list = [
-    sc(1, 'covering-close', 'Close the review that covers only part of the branch'), sc(2, 'pr-facts-folds', 'raw 2'), sc(3, 'projectvista-roof', 'raw 3'),
+    sc(1, 'covering-close', 'Close the review that covers only part of the branch', { request: 'Close the review that covers only part of the branch\nThen post a text-only follow-up.' }), sc(2, 'pr-facts-folds', 'raw 2'), sc(3, 'projectvista-roof', 'raw 3'),
     sc(4, 'proportionate-review', 'raw 4'), sc(5, 'revert-tests-stop', 'raw 5'), sc(6, 'tier-early-return', 'raw 6'),
     sc(7, 'other-case', long), sc(8, 'no-title-here', ''), sc(9, 'covering-close', 'Close the review that covers only part of the branch', { folder: '~/snapshot-b', baseSha: 'fed9876aa', ready: false, why: 'Its base commit is not in that project.' }),
   ];
@@ -295,7 +296,7 @@ console.log('\nharness page: scenarios by short name, the rest on demand');
   ok('another case shows its request, cut at a word to about 70 characters', name(7) === 'When the reviewer finds a medium issue in a stacked branch the builder…' && name(7).length <= 71, name(7));
   ok('…and one with no request shows its case id in words', name(8) === 'No title here', name(8));
   ok('each is closed; its request, folder, case, commit, files and answer key open on demand', [1, 7, 8].every((n) => item(n).localName === 'details' && !item(n).open)
-    && /RequestClose the review that covers only part of the branchFolder~\/scenariosCasecovering-closeCommitabc12341efFiles given2Answer key2 expected points · 2 of 3 older checks run here/.test(p.text(item(1))), p.text(item(1)));
+    && /RequestClose the review that covers only part of the branch Then post a text-only follow-up\.Folder~\/scenariosCasecovering-closeCommitabc12341efFiles given2Answer key2 expected points · 2 of 3 older checks run here/.test(p.text(item(1))), p.text(item(1)));
   ok('the same case in two folders is told apart by folder and commit, each with its ready state', /~\/scenarios · covering-close · abc1234/.test(p.text(item(1).querySelector('summary')))
     && /~\/snapshot-b · covering-close · fed9876/.test(p.text(item(9).querySelector('summary'))) && /ready/.test(p.text(item(1).querySelector('summary')))
     && /Its base commit is not in that project/.test(p.text(item(9).querySelector('summary'))), p.text(item(9)));
