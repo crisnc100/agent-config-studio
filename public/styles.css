@@ -1883,6 +1883,18 @@ pre.pk-log { align-self: stretch; max-height: 240px; overflow: auto; white-space
 .hc-add { display: flex; gap: var(--s2); flex-wrap: wrap; }
 .hc-add .hc-path { flex: 1 1 260px; min-width: 0; }
 .hc-sources { margin-bottom: var(--s3); }
+.hc-steps { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); list-style: none; margin: var(--s4) 0 var(--s5); padding: 0; font-size: var(--t-small); color: var(--muted); counter-reset: hc-step; }
+.hc-steps li { counter-increment: hc-step; }
+.hc-steps li::before { content: counter(hc-step) ". "; }
+.hc-steps li[aria-current="step"] { color: var(--text); font-weight: 600; }
+.hc .hv-sec .mem-h3:focus { outline: none; }
+.hc .hv-sec .mem-h3:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.hc-nav { display: flex; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s4); }
+.hc-choices { margin-bottom: var(--s2); }
+.hc-model { font-size: 13px; overflow-wrap: anywhere; }
+.hc-change { margin-bottom: var(--s3); }
+.hc-change > .hc-pair, .hc-change > .scope-note { margin-left: 18px; }
+.hc-scenarios + .hv-more { margin-top: var(--s3); }
 .hc-text { width: 100%; min-height: 220px; font: 12px var(--mono); resize: vertical; }
 .hc-diff { margin-top: var(--s3); max-height: 360px; overflow: auto; }
 .hc-scenarios { display: grid; gap: var(--s2); }

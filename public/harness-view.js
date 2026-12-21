@@ -438,7 +438,7 @@ function hvScenarios(data) {
 /* ── Trying a change: shared parts ───────────────────────────────────── */
 // `rev` counts changes to the choices: a preview answer for older choices is dropped. `drafts` keeps each source's
 // edit (and the text it was made against) while the page is open, so switching sources loses nothing.
-const HC = { gen: 0, rev: 0, timer: null, picked: new Set(), text: null, sourceId: null, current: null, currentSha: null, drafts: {}, family: null, effort: null, plan: null, briefsOpen: new Set() };
+const HC = { gen: 0, rev: 0, timer: null, picked: new Set(), text: null, sourceId: null, current: null, currentSha: null, drafts: {}, family: null, effort: null, plan: null, briefsOpen: new Set(), step: 1 };
 const HC_VERDICT = {
   better: ['Better', 'ok'], worse: ['Worse', 'err'], mixed: ['Mixed', 'warn'], 'no clear difference': ['No clear difference', 'off'], error: ['Could not compare', 'err'],
 };
@@ -566,24 +566,35 @@ async function openHarnessCompare() {
 }
 const hcMoved = (h) => h !== HC.hash;
 
-function hcStep(n, title, sub) {
-  const sec = hvSection(`${n}. ${title}`, sub);
+const HC_STEPS = ['Choose instructions', 'Edit', 'Choose situations', 'Preview and run'];
+function hcStep(n, sub) {
+  const sec = hvSection(`${n}. ${HC_STEPS[n - 1]}`, sub);
   sec.dataset.step = String(n);
+  sec.querySelector('h3').setAttribute('tabindex', '-1');
   return sec;
 }
 
 function hcSetup(sources, scenarios, error, gen) {
   const box = el('div', 'scope hv hc');
   box.appendChild(pageHeading('Try a change'));
-  box.appendChild(introLine(['Change one instruction, replay up to five past situations with the current text and with your edit, and compare what comes back. Nothing is installed and no project is changed.']));
+  box.appendChild(introLine(['Edit one instruction, replay up to five past situations with both versions, and compare. Nothing is installed or changed.']));
   box.appendChild(hvGo('Back to Harness', '#harness/experiments'));
   if (error) { box.appendChild(el('div', 'notice error', `Could not read what can be compared: ${error}`)); return box; }
   const limit = sources.limits?.scenarios || 5;
   const planSlot = el('div', 'hc-plan');
-  const forget = () => { HC.rev++; HC.plan = null; planSlot.innerHTML = ''; reviewBtn.disabled = !ready(); };
+  const forget = () => { HC.rev++; HC.plan = null; planSlot.innerHTML = ''; reviewBtn.disabled = !ready(); nav(); };
 
-  // 1. What to change
-  const one = hcStep(1, 'Choose what to change', 'The current text is loaded into the box. Edit it; the changes show below. The file itself is never changed.');
+  const strip = el('ol', 'hc-steps');
+  strip.setAttribute('aria-label', 'Steps');
+  for (const [i, name] of HC_STEPS.entries()) {
+    const li = el('li', null, name);
+    li.dataset.stepName = String(i + 1);
+    strip.appendChild(li);
+  }
+  box.appendChild(strip);
+
+  // 1. Which instructions
+  const one = hcStep(1, 'The file itself never changes.');
   box.appendChild(one);
   const avail = (sources.sources || []).filter((s) => s.exists);
   const editor = el('div', 'hc-editor');
@@ -602,7 +613,11 @@ function hcSetup(sources, scenarios, error, gen) {
     }
     one.appendChild(pick);
   }
-  one.appendChild(editor);
+
+  // 2. The edit
+  const two = hcStep(2, 'Your changes show under the box.');
+  box.appendChild(two);
+  two.appendChild(editor);
   /** Load a source's current text. An edit made earlier is kept; when the file changed under it, that is said. */
   async function loadSource(id) {
     let src;
@@ -635,13 +650,10 @@ function hcSetup(sources, scenarios, error, gen) {
     editor.appendChild(diff);
     redraw();
   }
-  if (HC.sourceId && avail.some((s) => s.id === HC.sourceId)) loadSource(HC.sourceId);
-  else if (avail.length === 1) loadSource(avail[0].id);
 
-  // 2. Scenarios
-  const two = hcStep(2, 'Choose past situations', `Up to ${limit}. Each is replayed once with each version.`);
-  box.appendChild(two);
-  two.appendChild(hcFolders(scenarios.folders || [], () => openHarnessCompare()));
+  // 3. Scenarios
+  const three = hcStep(3, `Up to ${limit}, each replayed once with each version.`);
+  box.appendChild(three);
   const list = scenarios.scenarios || [];
   const known = new Set(list.filter((s) => s.ready).map((s) => s.id));
   for (const id of [...HC.picked]) if (!known.has(id)) HC.picked.delete(id);
@@ -654,7 +666,7 @@ function hcSetup(sources, scenarios, error, gen) {
       why.textContent = !s.ready ? s.why : full ? `${limit} are chosen, the most one comparison takes.` : '';
     }
   };
-  if (!list.length) rows.appendChild(hvEmpty('No scenarios yet. Add a folder above.'));
+  if (!list.length) rows.appendChild(hvEmpty('No scenarios yet. Add a folder under Manage scenarios.'));
   for (const s of list) {
     const row = el('label', 'hc-scenario');
     const cb = el('input');
@@ -664,7 +676,9 @@ function hcSetup(sources, scenarios, error, gen) {
     cb.onchange = () => { if (cb.checked) HC.picked.add(s.id); else HC.picked.delete(s.id); sync(); forget(); };
     row.appendChild(cb);
     const txt = el('span', 'hc-scenario-text');
-    txt.appendChild(el('span', 'hc-scenario-title', s.title));
+    const name = el('span', 'hc-scenario-title', hcName(s));
+    if (s.title) name.title = s.title;
+    txt.appendChild(name);
     txt.appendChild(el('span', 'scope-sub', ` ${hcWhere(s)} · ${hvPlural(s.contextFiles?.length || 0, 'file')} given · ${hvPlural(s.keyLines?.expected || 0, 'expected point')}`));
     const why = el('span', 'hc-why');
     txt.appendChild(why);
@@ -672,14 +686,22 @@ function hcSetup(sources, scenarios, error, gen) {
     rows.appendChild(row);
     boxes.push({ cb, s, why });
   }
-  two.appendChild(rows);
+  three.appendChild(rows);
+  const folders = scenarios.folders || [];
+  const manage = hvMore('Manage scenarios');
+  manage.dataset.part = 'folders';
+  if (!folders.length) manage.open = true;
+  manage.appendChild(hcFolders(folders, () => openHarnessCompare()));
+  three.appendChild(manage);
   sync();
 
-  // 3. Model and effort
-  const three = hcStep(3, 'Choose the model', 'Both versions are written by the same model at the same effort, so only the instructions differ.');
-  box.appendChild(three);
+  // 4. Model, plan and start
+  const four = hcStep(4, 'See every call before anything runs.');
+  box.appendChild(four);
+  const summary = el('div', 'scope-note hc-choices');
+  four.appendChild(summary);
   const fams = sources.models?.families || [];
-  if (!fams.length) three.appendChild(el('div', 'notice warn', sources.models?.why || 'No model can run a comparison on this machine.'));
+  if (!fams.length) four.appendChild(el('div', 'notice warn', sources.models?.why || 'No model can run a comparison on this machine.'));
   const fam = el('select', 'scope-select hc-family');
   fam.setAttribute('aria-label', 'Model');
   for (const f of fams) { const o = el('option', null, hvName(f)); o.value = f; fam.appendChild(o); }
@@ -687,6 +709,8 @@ function hcSetup(sources, scenarios, error, gen) {
   if (HC.family) fam.value = HC.family;
   const eff = el('select', 'scope-select hc-effort');
   eff.setAttribute('aria-label', 'Effort');
+  const modelLine = el('div', 'hc-model');
+  const drawModel = () => { modelLine.textContent = `Written by ${hvName(HC.family)} · ${hcEffort(HC.effort)} (the same for both versions)`; };
   // Only the efforts the chosen model takes; a model with none runs at its default.
   const fillEfforts = () => {
     eff.innerHTML = '';
@@ -703,19 +727,19 @@ function hcSetup(sources, scenarios, error, gen) {
     if (HC.effort != null) eff.value = HC.effort;
   };
   fillEfforts();
-  fam.onchange = () => { HC.family = fam.value; fillEfforts(); forget(); };
-  eff.onchange = () => { HC.effort = eff.value; forget(); };
+  fam.onchange = () => { HC.family = fam.value; fillEfforts(); drawModel(); forget(); };
+  eff.onchange = () => { HC.effort = eff.value; drawModel(); forget(); };
   if (fams.length) {
+    drawModel();
+    four.appendChild(modelLine);
+    const change = hvMore('Change', 'hv-more hc-change');
     const pair = el('div', 'hc-pair');
     pair.appendChild(fam);
     pair.appendChild(eff);
-    three.appendChild(pair);
-    three.appendChild(el('div', 'scope-note', 'A second model judges both answers without knowing which is which; it is chosen for you and shown before you start.'));
+    change.appendChild(pair);
+    change.appendChild(el('div', 'scope-note', 'A second model judges both answers without knowing which is which; it is chosen for you and shown in the plan.'));
+    four.appendChild(change);
   }
-
-  // 4. Review, then start
-  const four = hcStep(4, 'Review before running', 'See every call before anything runs.');
-  box.appendChild(four);
   const ready = () => !!(HC.sourceId && HC.text != null && HC.text !== HC.current && HC.picked.size && HC.family && HC.effort != null);
   const reviewBtn = el('button', 'btn hc-review', 'Review the plan');
   reviewBtn.type = 'button';
@@ -735,7 +759,12 @@ function hcSetup(sources, scenarios, error, gen) {
       // The file changed after the diff was drawn: show the edit against the file as it is now, then review again.
       await loadSource(asked.sourceId);
       if (gen !== HC.gen) return;
-      planSlot.appendChild(el('div', 'notice warn', 'The file changed since it was loaded, so this plan was not kept. Check the changes above, then review the plan again.'));
+      const warn = el('div', 'notice warn', 'The file changed since it was loaded, so this plan was not kept. Check your edit in step 2, then review the plan again. ');
+      const back = el('button', 'btn ghost hv-go', 'Back to edit');
+      back.type = 'button';
+      back.onclick = () => show(2, true);
+      warn.appendChild(back);
+      planSlot.appendChild(warn);
       return;
     }
     HC.plan = plan;
@@ -747,6 +776,45 @@ function hcSetup(sources, scenarios, error, gen) {
   four.appendChild(planSlot);
   // Edits to the box must also re-check whether Review can run.
   box.addEventListener('input', () => { reviewBtn.disabled = !ready(); });
+
+  // Steps: all four are built once and only shown or hidden, so every choice and guard above stays wired.
+  const steps = [one, two, three, four];
+  const met = (n) => (n === 1 ? !!(HC.sourceId && HC.text != null && avail.some((s) => s.id === HC.sourceId))
+    : n === 2 ? met(1) && HC.text !== HC.current
+      : n === 3 ? HC.picked.size > 0 : true);
+  const bar = el('div', 'hc-nav');
+  const back = el('button', 'btn', 'Back');
+  back.type = 'button';
+  back.onclick = () => show(HC.step - 1, true);
+  const next = el('button', 'btn primary', 'Next');
+  next.type = 'button';
+  next.onclick = () => { if (met(HC.step)) show(HC.step + 1, true); };
+  bar.appendChild(back);
+  bar.appendChild(next);
+  box.appendChild(bar);
+  function nav() {
+    back.hidden = HC.step === 1;
+    next.hidden = HC.step === 4;
+    next.disabled = !met(HC.step);
+  }
+  function show(n, focus) {
+    HC.step = n;
+    steps.forEach((sec, i) => { sec.hidden = i + 1 !== n; });
+    for (const li of strip.querySelectorAll('li')) {
+      if (li.dataset.stepName === String(n)) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+    }
+    const src = avail.find((x) => x.id === HC.sourceId);
+    summary.textContent = `${src ? src.label : 'No instructions chosen'} · ${hvPlural(HC.picked.size, 'situation')}`;
+    nav();
+    if (focus) steps[n - 1].querySelector('h3').focus();
+  }
+  // Reopened: back to the first step whose choice is no longer there (a scenario gone, a source missing).
+  let start = 1;
+  while (start < 4 && start < (HC.step || 1) && met(start)) start++;
+  show(start, false);
+
+  if (HC.sourceId && avail.some((s) => s.id === HC.sourceId)) loadSource(HC.sourceId);
+  else if (avail.length === 1) loadSource(avail[0].id);
   return box;
 }
 
@@ -759,7 +827,7 @@ function hcPlanView(plan) {
     ['In all', `${hvPlural(plan.totals.calls, 'call')} · about ${plan.totals.chars.toLocaleString()} characters sent, roughly ${plan.totals.roughTokens.toLocaleString()} tokens (a rough guess), plus the briefs the judge reads`],
   ]));
   const byId = Object.fromEntries(plan.scenarios.map((s) => [s.id, s]));
-  const named = (s) => (s ? `${s.title} (${hcWhere(s)})` : '');
+  const named = (s) => (s ? `${hcName(s)} (${hcWhere(s)})` : '');
   const t = hvTable(['Call', 'Sent', 'Rough tokens'], 'Calls by situation');
   for (const c of plan.calls) {
     const who = c.kind === 'judge' ? 'judge' : `writer · ${HC_SIDE[c.side].toLowerCase()}`;
@@ -837,7 +905,7 @@ function hcScenarioResult(sc, briefs) {
   const sec = el('section', 'hv-sec hc-result');
   sec.dataset.scenario = sc.id;
   const head = el('div', 'hc-result-head');
-  head.appendChild(el('h3', 'mem-h3', sc.title));
+  head.appendChild(el('h3', 'mem-h3', hcName(sc)));
   const [word, tone] = sc.verdict ? HC_VERDICT[sc.verdict.verdict] : [HC_CALL[sc.status] || sc.status, 'off'];
   head.appendChild(hvBadge(word, tone));
   sec.appendChild(head);
