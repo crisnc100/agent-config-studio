@@ -161,6 +161,8 @@ console.log('\nharness compare: empty states');
   const t = p.text(p.$('content'));
   ok('no folders and no scenarios say so, with the way to add one', /No scenario folders yet/.test(t) && /No scenarios yet/.test(t) && /Add folder/.test(t), t.slice(0, 600));
   ok('no runnable model says why, and Review stays off', /not installed/.test(t) && p.$('content').querySelector('.hc-review').disabled === true);
+  p.$('content').querySelectorAll('button').find((b) => p.text(b) === 'Back to Harness').click();
+  ok('Back to Harness from the setup goes to the Experiments tab', p.eval('location.hash') === '#harness/experiments', p.eval('location.hash'));
   ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
 }
 {
@@ -169,15 +171,21 @@ console.log('\nharness compare: empty states');
     evidence: { window: { days: 14 }, logs: [], builds: {}, reviews: {}, merges: {}, fieldReports: {}, reviewEvals: {}, checkBack: {} } };
   const withHistory = { ...base, scenarios: { folders: SCENARIOS.folders, comparable: SCENARIOS.scenarios, other: [] },
     results: { comparisons: [{ id: ID, createdAt: recent, status: 'done', source: PLAN.source, scenarios: 2, summary: RESULT.summary }] } };
-  const p = await boot({ routes: H.routesFor({ 'GET /api/harness': withHistory, 'GET /api/harness/comparison': RESULT }), hash: '#harness' });
+  const p = await boot({ routes: H.routesFor({ 'GET /api/harness': withHistory, 'GET /api/harness/comparison': RESULT }), hash: '#harness/experiments' });
   const sc = p.$('content').querySelector('[data-part="scenarios"]');
-  ok('the Harness page lists the scenarios, the folder with Remove, and past comparisons', /Add widget 1/.test(p.text(sc)) && /~\/scenarios/.test(p.text(sc)) && sc.querySelectorAll('button').some((b) => p.text(b) === 'Remove')
+  ok('the Experiments tab lists the scenarios, the folder with Remove, and past comparisons', /Add widget 1/.test(p.text(sc)) && /~\/scenarios/.test(p.text(sc)) && sc.querySelectorAll('button').some((b) => p.text(b) === 'Remove')
     && /better 1 · could not compare 1/.test(p.text(sc)), p.text(sc).slice(0, 800));
   sc.querySelectorAll('button').find((b) => p.text(b) === 'Open').click();
   ok('…a past comparison’s Open points at its results', p.eval('location.hash') === `#harness/compare/${ID}`, p.eval('location.hash'));
   p.navigate(`#harness/compare/${ID}`);
   await settle(30);
   ok('…and that link opens the results view', p.eval('S.view') === 'harness-compare' && !!p.$('content').querySelector('[data-part="summary"]'), p.eval('S.view'));
+  p.$('content').querySelectorAll('button').find((b) => p.text(b) === 'Back to Harness').click();
+  ok('Back to Harness from the results points at the Experiments tab', p.eval('location.hash') === '#harness/experiments', p.eval('location.hash'));
+  p.navigate('#harness/experiments');
+  await settle(30);
+  ok('…which opens Harness on Experiments, with its past comparisons', p.eval('S.view') === 'harness' && p.$('content').querySelector('[data-tab="experiments"]').getAttribute('aria-selected') === 'true'
+    && /better 1 · could not compare 1/.test(p.text(p.$('content').querySelector('[data-part="scenarios"]'))), p.eval('S.view'));
   ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
 }
 
