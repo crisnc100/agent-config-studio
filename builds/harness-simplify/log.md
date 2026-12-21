@@ -48,3 +48,20 @@ Commits: 5cd74aa6 (code), 2e238a27 (tests only).
 - `hcName` in the compare flow: the picker, `hcPlanView`'s `named()` (calls table and truncation notes), and `hcScenarioResult` headings. The result page's `hcWhere` line is kept. The past-comparisons table shows the source label and a count, with no scenario names, so it was not needed there.
 - "Above" wording: the changed-file plan warning is fixed. The editor's own "changes below" notice is still correct, because the diff sits under the box in step 2.
 - Results page Back: it still goes to `#harness/experiments` (phase 1). Not changed.
+
+## Fix round 1 — review 2026-12-21-12-57-59-4b8813
+
+Commits: c094d5a9 ab30ef20 (code, then tests only). f6 and f7 (LOW) are filed and were not touched.
+
+### Choices
+- **f1**: the page always opens on step 1 and restores the saved step only after the reopen load resolves. It moves forward until it reaches the first unmet step and never passes the saved one. A file that changed under the draft caps it at step 2. If the user clicks while the load is pending, the restore is skipped (it checks that the page is still on step 1).
+- **f2**: there are two page-local flags, `loading` (the source last chosen) and `loaded`. Step 1 needs `loaded && !loading`. The pressed pill moves when the source is chosen, not when it lands. On a failed load, the pill stays pressed and Next stays off, while the previous source's text and draft stay as they were. An answer for a source that is no longer chosen returns null, so the preview guard only shows its warning; it never ran a stale reload.
+- **f4**: `s.request || s.title` is used in the Experiments disclosure (`.hc-request`, pre-wrap) and in the picker tooltip. Both payloads come from `listScenarios` (lib/harness-scenarios.js:149), which sends `request` up to 4000 characters, so the server needed no change.
+- **f5**: the "Recorded as: <title>" line appears only when the recorded title differs from `hcName(sc)`.
+
+### Sibling check
+- Step 1's rule (`loaded`/`loading`): every caller of `loadSource` goes through it: a pill click, the single-source auto-load, the reopen load, and the preview's changed-file reload. Applied.
+- Ignoring superseded answers: on success and on failure, both return null. The preview guard's `await loadSource` still shows its warning after a null. Applied.
+- The restore on reopen: the only place a saved step is restored. A reopen from `hcFolders` and one from a hash change both go through it. Applied.
+- `request` on demand: the Experiments disclosure and the picker tooltip are applied. The plan view and result page get no `request` from the API: the plan's scenarios carry a title only, and the results keep `title`, which f5 covers. Not handled there, because there is no data to show.
+- The recorded title: shown on result headings only. The plan uses live scenarios, whose full request is in step 3's tooltip. Not needed in the plan.
