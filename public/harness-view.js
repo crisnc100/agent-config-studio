@@ -120,12 +120,28 @@ function hvFacts(rows) {
   return dl;
 }
 
-function hvMore(summary, cls = 'hv-more') {
-  const d = el('details', cls);
-  const s = el('summary');
-  if (summary && typeof summary === 'object' && summary.nodeType) s.appendChild(summary); else s.textContent = summary;
-  d.appendChild(s);
-  return d;
+// A fold opened or closed by hand stays that way across a repaint while the page is open (tabs repaint, so do folder edits).
+const HV_FOLDS = new Map();
+let hvFoldId = 0;
+/**
+ * A head that stays in view and a body shown on demand, toggled by a plain button (no <details>: the app has no
+ * triangles or summary toggles anywhere). `labels` is [closed, open]. Returns { box, body }; add content to `body`.
+ */
+function hvMore(head, labels, { cls = 'hv-more', key = null, open = false } = {}) {
+  const box = el('div', cls);
+  const top = el('div', 'hv-more-head');
+  if (head && typeof head === 'object' && head.nodeType) top.appendChild(head);
+  const btn = el('button', 'btn ghost hv-more-btn');
+  btn.type = 'button';
+  const body = el('div', 'hv-more-body');
+  body.id = `hv-fold-${++hvFoldId}`;
+  btn.setAttribute('aria-controls', body.id);
+  const set = (on) => { body.hidden = !on; btn.textContent = labels[on ? 1 : 0]; btn.setAttribute('aria-expanded', String(on)); };
+  set(key != null && HV_FOLDS.has(key) ? HV_FOLDS.get(key) : open);
+  btn.onclick = () => { const on = body.hidden; set(on); if (key != null) HV_FOLDS.set(key, on); };
+  top.appendChild(btn);
+  box.append(top, body);
+  return { box, body };
 }
 
 function hvPage(data, error) {
@@ -187,9 +203,9 @@ function hvRoles(data) {
       line.appendChild(el('span', 'hv-role-name', r.name));
       line.appendChild(document.createTextNode(' — '));
       line.appendChild(r.unset ? hvBadge('not set', 'off') : el('span', null, hvMembers(r)));
-      const d = hvMore(line, 'hv-more hv-role');
+      const { box: d, body } = hvMore(line, ['Details', 'Hide details'], { cls: 'hv-more hv-role', key: `role:${r.name}` });
       d.dataset.role = r.name;
-      d.appendChild(hvFacts([...(r.unset ? [] : [['How one is chosen', hvSelection(r)]]), ['What it is for', r.note || '']]));
+      body.appendChild(hvFacts([...(r.unset ? [] : [['How one is chosen', hvSelection(r)]]), ['What it is for', r.note || '']]));
       list.appendChild(d);
     }
     sec.appendChild(list);
@@ -366,9 +382,9 @@ function hvRecent(ev) {
   const unread = (ev.logs || []).filter((l) => l.why).map((l) => l.label || l.display);
   if (unread.length) sec.appendChild(el('div', 'notice warn', `Could not be read: ${unread.join(', ')}.`));
 
-  const more = hvMore('Details');
+  const { box: more, body: moreBody } = hvMore(null, ['Details', 'Hide details'], { key: 'recent' });
   more.dataset.part = 'recent-more';
-  more.appendChild(hvFacts([
+  moreBody.appendChild(hvFacts([
     ['Asked twice', ev.reasks ? `${hvPlural(ev.reasks, 'report')} where you had to ask again` : 'None reported'],
     ['Reviewer practice runs', missing('eval-log', 'Review eval log') || (evals.unavailable ? evals.why : evals.records ? `${hvPlural(evals.runs || evals.records, 'run')} · ${(evals.families || []).map((f) => f.caught != null ? `${hvName(f.family)} caught ${f.caught}/${f.bugs}, missed ${f.missed}, false alarms ${f.falseAlarms}` : `${hvName(f.family)} ${hvPlural(f.records, 'run')}`).join(' · ')}` : 'None in this window')],
     ['Rule changes to check', missing('changelog', 'Instruction changelog') || (ev.checkBack?.due ? `${hvPlural(ev.checkBack.due, 'change')} past the 14-day check with no result yet` : 'None waiting')],
@@ -376,9 +392,9 @@ function hvRecent(ev) {
   if (ev.checkBack?.headings?.length) {
     const ul = el('ul', 'hv-list');
     for (const h of ev.checkBack.headings) ul.appendChild(el('li', null, h));
-    more.appendChild(ul);
+    moreBody.appendChild(ul);
   }
-  more.appendChild(el('h4', 'hv-h4', 'Where these numbers come from'));
+  moreBody.appendChild(el('h4', 'hv-h4', 'Where these numbers come from'));
   const ul = el('ul', 'hv-list');
   for (const l of ev.logs || []) {
     const li = el('li');
@@ -388,8 +404,8 @@ function hvRecent(ev) {
     li.appendChild(l.why ? hvBadge('could not be read', 'err') : l.present ? hvBadge(l.records != null ? hvPlural(l.records, l.key === 'field-reports' ? 'report' : 'record') + (l.capped ? `, ${kept}` : '') : 'found', l.capped ? 'warn' : 'ok') : hvBadge('not found', 'off'));
     ul.appendChild(li);
   }
-  more.appendChild(ul);
-  if (ev.transcripts?.why) more.appendChild(el('div', 'scope-note hv-line', ev.transcripts.why + '.'));
+  moreBody.appendChild(ul);
+  if (ev.transcripts?.why) moreBody.appendChild(el('div', 'scope-note hv-line', ev.transcripts.why + '.'));
   sec.appendChild(more);
   return sec;
 }
@@ -426,11 +442,10 @@ function hvScenarios(data) {
   }
 
   const folders = sc.folders || [];
-  const manage = hvMore('Manage scenarios');
-  manage.dataset.part = 'folders';
   // With no folder yet, the way to add one is shown open.
-  if (!folders.length) manage.open = true;
-  manage.appendChild(hcFolders(folders, () => openHarness()));
+  const { box: manage, body: manageBody } = hvMore(null, ['Manage scenarios', 'Hide scenario folders'], { key: 'folders', open: !folders.length });
+  manage.dataset.part = 'folders';
+  manageBody.appendChild(hcFolders(folders, () => openHarness()));
   sec.appendChild(manage);
   return sec;
 }
@@ -519,9 +534,9 @@ function hcScenarioList(list) {
     head.appendChild(el('span', 'hc-scenario-title', hcName(s)));
     head.appendChild(s.ready ? hvBadge('ready', 'ok') : hvBadge(s.why || 'not ready', 'off'));
     head.appendChild(el('span', 'scope-sub hc-where', hcWhere(s)));
-    const d = hvMore(head, 'hv-more hc-item');
+    const { box: d, body } = hvMore(head, ['Details', 'Hide details'], { cls: 'hv-more hc-item', key: `scenario:${s.id}` });
     d.dataset.scenario = s.id;
-    d.appendChild(hvFacts([
+    body.appendChild(hvFacts([
       ['Request', el('span', 'hc-request', s.request || s.title || '')],
       ['Folder', s.folder || ''],
       ['Case', s.caseId || ''],
@@ -703,10 +718,9 @@ function hcSetup(sources, scenarios, error, gen) {
   }
   three.appendChild(rows);
   const folders = scenarios.folders || [];
-  const manage = hvMore('Manage scenarios');
+  const { box: manage, body: manageBody } = hvMore(null, ['Manage scenarios', 'Hide scenario folders'], { key: 'compare-folders', open: !folders.length });
   manage.dataset.part = 'folders';
-  if (!folders.length) manage.open = true;
-  manage.appendChild(hcFolders(folders, () => openHarnessCompare()));
+  manageBody.appendChild(hcFolders(folders, () => openHarnessCompare()));
   three.appendChild(manage);
   sync();
 
@@ -747,12 +761,12 @@ function hcSetup(sources, scenarios, error, gen) {
   if (fams.length) {
     drawModel();
     four.appendChild(modelLine);
-    const change = hvMore('Change', 'hv-more hc-change');
+    const { box: change, body: changeBody } = hvMore(null, ['Change', 'Done'], { cls: 'hv-more hc-change', key: 'change' });
     const pair = el('div', 'hc-pair');
     pair.appendChild(fam);
     pair.appendChild(eff);
-    change.appendChild(pair);
-    change.appendChild(el('div', 'scope-note', 'A second model judges both answers without knowing which is which; it is chosen for you and shown in the plan.'));
+    changeBody.appendChild(pair);
+    changeBody.appendChild(el('div', 'scope-note', 'A second model judges both answers without knowing which is which; it is chosen for you and shown in the plan.'));
     four.appendChild(change);
   }
   const ready = () => !!(HC.sourceId && HC.text != null && HC.text !== HC.current && HC.picked.size && HC.family && HC.effort != null);

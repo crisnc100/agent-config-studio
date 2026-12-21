@@ -1866,9 +1866,9 @@ pre.pk-log { align-self: stretch; max-height: 240px; overflow: auto; white-space
 .hv-links { display: flex; gap: var(--s2); flex-wrap: wrap; }
 .hv-packs { margin-bottom: var(--s2); }
 .hv-roles { display: grid; gap: 2px; margin-bottom: var(--s2); }
-.hv-more summary { cursor: pointer; padding: 6px 0; font-size: 13px; overflow-wrap: anywhere; }
-.hv-more summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-.hv-more > .hv-facts, .hv-more > .hv-list, .hv-more > .hc-folders { margin: var(--s1) 0 var(--s3) 18px; }
+.hv-more-head { display: flex; align-items: center; flex-wrap: wrap; gap: 2px var(--s2); padding: 2px 0; font-size: 13px; overflow-wrap: anywhere; min-width: 0; }
+.hv-more-btn { padding: 4px 8px; }
+.hv-more-body { margin: var(--s1) 0 var(--s3) 18px; }
 .hv-more[data-part="recent-more"], .hv-more[data-part="folders"] { margin-top: var(--s3); }
 .hv-role-name { font-weight: 600; }
 .hv-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--s2) var(--s4); margin-bottom: var(--s3); }
@@ -1895,7 +1895,6 @@ pre.pk-log { align-self: stretch; max-height: 240px; overflow: auto; white-space
 .hc-choices { margin-bottom: var(--s2); }
 .hc-model { font-size: 13px; overflow-wrap: anywhere; }
 .hc-change { margin-bottom: var(--s3); }
-.hc-change > .hc-pair, .hc-change > .scope-note { margin-left: 18px; }
 .hc-scenarios + .hv-more { margin-top: var(--s3); }
 .hc-text { width: 100%; min-height: 220px; font: 12px var(--mono); resize: vertical; }
 .hc-diff { margin-top: var(--s3); max-height: 360px; overflow: auto; }
