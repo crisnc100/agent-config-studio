@@ -25,3 +25,26 @@ Commits: 3ab5eee7 (code), 3fec765f (tests only).
 - Warnings outside disclosure: low counts, damaged eval log, unreadable log (recent); `sc.why` and latest-run incomplete (Experiments, outside Manage); `addedWhy` (Configuration, no disclosure). Applied.
 - Roles error: the roles part draws no `<details>`; the workflow context still gets `rolesError: 'unavailable'`. Applied.
 - Failed read: no tabs and no Try a change, as before (the old page drew no scenarios section either). Not changed.
+
+## Phase 2 — Step-by-step comparison
+
+Commits: 5cd74aa6 (code), 2e238a27 (tests only).
+
+### Choices
+- **Build all four steps once, hide all but the current one**, as the brief suggested. No step re-renders, so `forget()`, the drafts, the stale-plan `rev` check, the changed-file reload and the five-limit `sync()` run unchanged. `forget()` also refreshes Back/Next.
+- **What each step needs**: step 1 needs a loaded source that is still offered; step 2 needs an edit that differs from the current text; step 3 needs at least one pick; step 4 is the end. On reopen, the page goes back to the first step whose need is no longer met, or stays on the saved step if none. This uses HC's saved text and picks, which are pruned to the scenarios that are still ready before the check runs.
+- **Back is hidden on step 1 and Next is hidden on step 4**, not disabled. The step strip only shows where you are; you can't click it.
+- **Step 1 moved the editor into step 2.** Source pills stay in step 1 and `loadSource` still updates their `aria-pressed`. With exactly one source it loads on its own, so Next is enabled as soon as it arrives.
+- **The raw request in the picker is a `title` attribute** on the display name, not a disclosure. A `<details>` inside the checkbox's `<label>` would mix the two click targets. Keyboard and touch users can still read the full request on the Experiments tab's per-scenario disclosure.
+- **The model line is built from `HC.family`/`HC.effort`.** The defaults are unchanged (first runnable family; medium when offered; "its default" for a model with no effort setting). It redraws when either select changes. The selects and the judge note sit under a closed "Change" disclosure. With no runnable model, the warning shows, with no model line and no Change.
+- **The choices summary** on step 4 reads "<instructions label> · N situations" and is filled in each time a step is shown.
+- **Changed-file guard**: the wording is "Check your edit in step 2, then review the plan again." and it has a "Back to edit" button that goes to step 2.
+- **Step headings** have `tabindex="-1"` and get focus after Back/Next/Back to edit. Their focus outline shows only for keyboard focus.
+
+### Sibling check
+- Next's "met" rule against `ready()` (the Review gate): `ready()` is unchanged and still gates Review. Next's rule asks for less per step, and Review still asks for everything, including a model. Applied.
+- Show/hide: every path that changes a choice goes through `forget()`, which calls `nav()`. That covers `loadSource` (pill click, auto-load, reload after a changed file), textarea input, checkbox change, and the family/effort selects. The box-level `input` listener only re-checks Review, and `forget()` covers Next. Applied.
+- Reopen: `hcFolders` add/remove reopens the page through `openHarnessCompare()`, as does hash navigation. Both rebuild and fall back to the first unmet step. Covered by the reopen test. Applied.
+- `hcName` in the compare flow: the picker, `hcPlanView`'s `named()` (calls table and truncation notes), and `hcScenarioResult` headings. The result page's `hcWhere` line is kept. The past-comparisons table shows the source label and a count, with no scenario names, so it was not needed there.
+- "Above" wording: the changed-file plan warning is fixed. The editor's own "changes below" notice is still correct, because the diff sits under the box in step 2.
+- Results page Back: it still goes to `#harness/experiments` (phase 1). Not changed.
