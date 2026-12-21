@@ -164,8 +164,9 @@ const VIEWS = [
     title: 'Memory', sub: 'Claude auto-memory by project — review, and clean up with a preview first', open: openMemory },
   { id: 'packs', label: 'Packs', group: 'main', icon: 'packs', hash: '#packs',
     title: 'Skill packs', sub: 'Nothing is written until you preview a change and confirm it', open: openPacks },
-  { id: 'harness', label: 'Harness', group: 'main', icon: 'harness', hash: '#harness',
-    title: 'Harness', sub: 'Who does each job, what agents are told, and what happened lately', open: openHarness },
+  { id: 'harness', label: 'Harness', group: 'main', icon: 'harness', hash: '#harness', match: (h) => /^#harness(\/(configuration|experiments))?(&|$)/.test(h),
+    title: 'Harness', sub: 'Who does each job, what agents are told, and what happened lately', open: openHarness,
+    moved: (h) => hvTabOf(h) !== HV.tab },
   // No sidebar item: trying an instruction change (#harness/compare) and one comparison's results (#harness/compare/<id>).
   { id: 'harness-compare', label: 'Try a change', group: null, parent: 'harness', icon: 'harness', hash: '#harness/compare',
     match: (h) => /^#harness\/compare(\/c-\d{13}-[0-9a-f]{8})?(&|$)/.test(h),
