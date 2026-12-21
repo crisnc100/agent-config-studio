@@ -65,3 +65,23 @@ Commits: c094d5a9 ab30ef20 (code, then tests only). f6 and f7 (LOW) are filed an
 - The restore on reopen: the only place a saved step is restored. A reopen from `hcFolders` and one from a hash change both go through it. Applied.
 - `request` on demand: the Experiments disclosure and the picker tooltip are applied. The plan view and result page get no `request` from the API: the plan's scenarios carry a title only, and the results keep `title`, which f5 covers. Not handled there, because there is no data to show.
 - The recorded title: shown on result headings only. The plan uses live scenarios, whose full request is in step 3's tooltip. Not needed in the plan.
+
+## Fix round 2 — offline CI: no details/summary folds
+
+Commits: cdc3b01d (code), 9ab0cff7 (tests only).
+
+### Choices
+- **`hvMore(head, [closed, open], { cls, key, open })` returns `{ box, body }`.** The head (role line, scenario name/ready/where) and a `btn ghost hv-more-btn` sit in `.hv-more-head`, always in view; the body is a sibling `.hv-more-body` with the `hidden` attribute. The button carries `aria-controls` (a per-page counter id) and `aria-expanded`. Toggling only flips `hidden`, the label and `aria-expanded`; nothing repaints, so focus stays on the button and the ring is the global `:focus-visible` one.
+- **Labels**: roles, recent activity and each scenario "Details" / "Hide details"; both Manage scenarios "Manage scenarios" / "Hide scenario folders"; the model "Change" / "Done".
+- **Open state is kept while the page is open** (`HV_FOLDS`, keyed role:<name>, recent, scenario:<id>, folders, compare-folders, change). Only a hand toggle is stored; until then the default applies, so Manage scenarios still opens with no folder and closes once one is added.
+- **CSS**: the two `summary` rules and the `.hc-change` child margin are replaced by `.hv-more-head`, `.hv-more-btn`, `.hv-more-body` (wraps, no fixed widths).
+- **Offline suite run in a clean clone.** In this worktree `tests/no-personal-paths.mjs` fails on the gitignored `reviews/` run logs left by the review (every hit is under `reviews/`); a fresh clone of the branch has none and passes all 171 files.
+
+### Sibling check
+- No `<details>`/`<summary>` built anywhere in `public/*.js` after the change (grep); the only "summary" left is the results section's `data-part="summary"`. Applied.
+- All six `hvMore` callers converted: roles, recent Details, Experiments Manage scenarios, each scenario, compare step 3 Manage scenarios, compare step 4 Change. No other caller. Applied.
+- Warnings stay outside the bodies: recent-activity notices, `sc.why`/latest-run notes, the no-model warning (before the Change fold), the model line (outside). Applied, asserted in view.
+- Roles error path draws no fold. Applied, asserted.
+- Repaint paths that rebuild folds: tab switch (`HV.data`), `hcFolders` add/remove via `openHarness()`/`openHarnessCompare()`, hash reopen. All read `HV_FOLDS`. Applied; tab switch asserted.
+- `.hv-more[data-part=…]` and `.hc-scenarios + .hv-more` CSS still match the new wrapper. Applied.
+- The fold ids are unique per page (module counter), so `aria-controls` never collides across repaints. Applied.
