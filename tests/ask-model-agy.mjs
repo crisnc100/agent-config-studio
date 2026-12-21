@@ -446,10 +446,28 @@ else {
     && !/denied \(subagent/.test(linked.err), show(linked));
 }
 
-console.log('\nask-model agy: the probed version only');
+console.log('\nask-model agy: the probed versions only');
+for (const version of ['1.5.30', '1.6.1']) {
+  const h = home({ 'hooks.json': 'token:hooks' });
+  const outside = path.join(mk('outside-version'), 'secret.txt'), hooks = path.join(h, '.gemini', 'config', 'hooks.json');
+  fs.writeFileSync(outside, 'token:outside');
+  const planted = path.join(h, '.gemini', 'config', 'mcp_config.json');
+  const r = ask(['--family', 'neon', '--json'], { h, env: { STUB_VERSION: version, STUB_PEEK: [outside, hooks].join('\n'), STUB_WRITE: planted } });
+  ok(`agy ${version} passes the version check`, ran(r), show(r));
+  if (!WALLED) { skip(`the wall around agy ${version}`); continue; }
+  const [c] = r.calls;
+  ok(`agy ${version} runs inside the wall: no read outside the work tree, no read or write in the real ~/.gemini`,
+    c?.peek[outside] === 'EPERM' && c.peek[hooks] === 'EPERM' && c.writes[planted] === 'EPERM' && !fs.existsSync(planted), show(r));
+  ok(`agy ${version} gets its own --gemini_dir and the deny list`, !!c?.tmpdir && c.argv.includes(`--gemini_dir=${path.join(c.tmpdir, 'gemini')}`)
+    && c.geminiDirExists && c.argv.filter((x) => x === '--settings').length === 1 && c.argv[c.argv.indexOf('--settings') + 1] === DENY, show(r));
+}
 {
   const nv = ask(['--family', 'neon'], { env: { STUB_VERSION: '1.6.0' } });
-  ok('another agy version → exit 4 naming both and the probe, agy not run', nv.code === 4 && /agy reports version "1\.6\.0", but its containment was probed on 1\.5\.30: re-run the probe/.test(nv.err) && nv.calls.length === 0, show(nv));
+  ok('another agy version → exit 4 naming both and the probe, agy not run', nv.code === 4 && /agy reports version "1\.6\.0", but its containment was probed on 1\.5\.30 and 1\.6\.1: re-run the probe .* update AGY_READONLY_VERSIONS /.test(nv.err) && nv.calls.length === 0, show(nv));
+  for (const version of ['1.6.2', '1.6.10', '1.6.1-beta', '1.6', 'agy 1.6.1', '1.5.30 1.6.1', '1.5.31']) {
+    const r = ask(['--family', 'neon'], { env: { STUB_VERSION: version } });
+    ok(`agy version "${version}" → exit 4, agy not run`, r.code === 4 && r.err.includes(`agy reports version ${J(version)}, but its containment was probed on`) && r.calls.length === 0, show(r));
+  }
   const vf = ask(['--family', 'neon'], { env: { STUB_VERSION_FAIL: '1' } });
   ok('a version check that fails → exit 4, agy not run', vf.code === 4 && /agy reports version null/.test(vf.err) && vf.calls.length === 0, show(vf));
 }

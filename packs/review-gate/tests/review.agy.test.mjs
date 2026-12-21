@@ -383,11 +383,29 @@ macTest('a failed agy turn fails the review and logs none: a bad status, an empt
   assert.match(unapproved.stderr, /⚠ agy review: denied read_file: needed an approval print mode cannot give/)
 })
 
-test('agy runs only on the version its containment was probed on', () => {
-  for (const [version, shown] of [['1.6.0', '"1.6.0"'], ['fail', 'null']]) {
+for (const version of ['1.5.30', '1.6.1']) {
+  test(`an agy ${version} review passes the version check and runs in the wall with its own gemini dir and the deny list`, () => {
+    const outside = join(ROOT, 'outside-version', 'secret.txt'), hooks = join(HOME, '.gemini/config/hooks.json')
+    const planted = join(HOME, '.gemini/config/mcp_config.json')
+    put(outside, 'token:outside'); put(hooks, '{}')
+    const r = run([], { REVIEW_REVIEWER: 'neon', STUB_AGY_VERSION: version, STUB_PEEK: [outside, hooks].join('\n'), STUB_WRITE: planted })
+    reached(r, version)
+    if (!WALLED) return
+    const [call] = calls('agy')
+    assert.deepEqual([call.peek[outside], call.peek[hooks], call.writes[planted], existsSync(planted)], ['EPERM', 'EPERM', 'EPERM', false])
+    assert.ok(call.argv.includes(`--gemini_dir=${join(call.tmpdir, 'gemini')}`), call.argv.join(' '))
+    assert.equal(call.geminiDirExists, true)
+    assert.equal(call.argv.filter((x) => x === '--settings').length, 1)
+    assert.equal(call.argv[call.argv.indexOf('--settings') + 1], DENY)
+  })
+}
+
+test('agy runs only on the versions its containment was probed on', () => {
+  const others = ['1.6.0', '1.6.2', '1.6.10', '1.6.1-beta', '1.6', 'agy 1.6.1', '1.5.30 1.6.1', '1.5.31'].map((v) => [v, J(v).replaceAll('.', '\\.')])
+  for (const [version, shown] of [...others, ['fail', 'null']]) {
     const r = run([], { REVIEW_REVIEWER: 'neon', STUB_AGY_VERSION: version })
     assert.notEqual(r.status, 0, r.out)
-    assert.match(r.out, new RegExp(`agy review refused: agy reports version ${shown}, but its containment was probed on 1\\.5\\.30; re-run the probe`))
+    assert.match(r.out, new RegExp(`agy review refused: agy reports version ${shown}, but its containment was probed on 1\\.5\\.30 and 1\\.6\\.1; re-run the probe .* update AGY_READONLY_VERSIONS`))
     assert.equal(calls('agy').length, 0, 'agy never ran a review')
     assert.equal(logLines().filter((e) => e.type === 'review').length, 0)
   }
