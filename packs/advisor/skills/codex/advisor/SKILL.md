@@ -60,20 +60,44 @@ The advisor has zero session context. A thin brief produces generic advice; do n
 5. **READ FIRST** — absolute paths to the few files that ground the decision. Every method can read the repo; point
    it at the right places so it doesn't ask questions the code answers.
 
-## Step 2 — Invoke (the advisor gets a shell to verify things)
+When `model-id <family>` prints a `gemini-…` id, that advisor has no shell and reads only the repository you call from.
+Put the evidence in the brief itself: the output of any command that matters, and excerpts of READ FIRST files outside
+the repository.
+
+## Step 2 — Invoke
 
 ```bash
-METHOD=advisor                                  # advisor | second | the family the user named
-case "$METHOD" in
-  advisor) who=(--role advisor) ;;
-  second)  who=(--role advisor --second) ;;     # its alt at its altEffort; none set: no effort flag
-  *)       who=(--family "$METHOD") ;;
-esac
-BRIEF="$PWD/advisor-brief.md"                                      # absolute path
+METHOD=advisor                                  # advisor | second | both | the family the user named
+DIR=$PWD                                        # absolute path of the folder holding advisor-brief.md
 CONTRACT="${CODEX_HOME:-$HOME/.codex}/skills/advisor/advisor-contract.md"
-PROMPT_FILE="$PWD/advisor-prompt.md"
-{ printf 'Read %s, then the READ FIRST files it names. ' "$BRIEF"; cat "$CONTRACT"; } > "$PROMPT_FILE"
-ask-model "${who[@]}" --investigate --prompt-file "$PROMPT_FILE"
+{ printf 'Read %s/advisor-brief.md, then the READ FIRST files it names. ' "$DIR"; cat "$CONTRACT"; } > "$DIR/advisor-prompt.md"
+{ printf 'You have no shell here and cannot run commands or tests, whatever the contract below allows. Judge from this brief and the files you can read in this repository, and name what you could not verify.\n\n'
+  cat "$DIR/advisor-brief.md"; printf '\n\n'; cat "$CONTRACT"; } > "$DIR/advisor-prompt-no-shell.md"
+ask_advisor() {
+  local who family
+  case "$1" in
+    advisor) who=(--role advisor)
+             family=$(model-id --role advisor 2>/dev/null | sed 's/^family=//; s/ .*//') ;;
+    second)  who=(--role advisor --second)      # its alt at its altEffort; none set: no effort flag
+             family=$(model-id --role advisor 2>/dev/null | sed 's/.* alt=//') ;;
+    *)       who=(--family "$1"); family=$1 ;;
+  esac
+  # The id only picks the mode; when this lookup fails, ask-model says why and exits 64.
+  if [[ "$(model-id "$family" 2>/dev/null)" == gemini-* ]]; then
+ask-model "${who[@]}" --prompt-file "$DIR/advisor-prompt-no-shell.md"
+  else
+ask-model "${who[@]}" --investigate --prompt-file "$DIR/advisor-prompt.md"
+  fi
+}
+if [ "$METHOD" = both ]; then
+  OUT=$(mktemp -d "${TMPDIR:-/tmp}/advisor.XXXXXX")
+  for m in advisor second; do
+    ( ask_advisor "$m" > "$OUT/$m.out" 2> "$OUT/$m.err"; echo $? > "$OUT/$m.exit" ) &
+  done
+  wait; grep . "$OUT"/*.exit                    # each side's exit code, and where its .out and .err are
+else
+  ask_advisor "$METHOD"
+fi
 ```
 `ask-model` picks the CLI from the model id (a fresh session, no seat context), keeps MCP out, and checks the
 answering model where the CLI reports one. **`--investigate` gives the advisor a shell** to verify things. It is told
@@ -83,13 +107,20 @@ temp folder, reach no network host, and never run outside it), grok's `strict` p
 temp folders, and reach no network), or codex's own. Where that sandbox can't run (a platform other than macOS or
 Linux; grok on macOS, where its sandbox can't block a command's network; grok on Linux without Landlock), ask-model
 refuses with exit 4 and runs nothing. The advice is on stdout; one stderr line names the family, id, effort and mode.
+
+**A `gemini-…` advisor gets no shell.** It runs through Antigravity's `agy`, whose commands no sandbox ask-model can
+check would confine, so ask-model refuses `--investigate` for it. The block above calls it without that flag, on a
+prompt that holds the whole brief and says it cannot run commands. The mode is chosen for each advisor separately, so
+`both` can mix the two.
+
 Branch on the exit code:
 
 - **0** — the advice. Take it to Step 3.
 - **2** — another model answered. Abort, tell the user, and never present another model's output as the advisor's.
 - **3** — that family's CLI is not installed: report the advice as **NOT RUN** and offer the other method to the
   architect, which approves it or not.
-- **4** — the call failed; the reason is on stderr (see the sandbox gate below). The advisor did not run.
+- **4** — the call failed; the reason is on stderr (see the sandbox gate below). There is no advice to use, and
+  no fallback to another model or mode.
 - **5** — files changed during the call. ask-model names them on stderr and reverts nothing: tell the user which
   files changed, and never revert them yourself. The advice is still printed.
 - **64** — the role or family does not resolve: stop and tell the user to set the `advisor` role in ACS → Models →
@@ -97,14 +128,8 @@ Branch on the exit code:
 
 When the stderr line names a `gpt-…` id, the advisor shares this seat's vendor: say so in one line with the verdict.
 
-For `both`, run each advisor as its own background job, with its output kept outside the repo (a file the other job
-writes there would show as changed):
-```bash
-OUT=$(mktemp -d "${TMPDIR:-/tmp}/advisor.XXXXXX")
-( ask-model --role advisor --investigate --prompt-file "$PROMPT_FILE" > "$OUT/advisor.out" 2> "$OUT/advisor.err"; echo $? > "$OUT/advisor.exit" ) &
-( ask-model "${who[@]}" --investigate --prompt-file "$PROMPT_FILE" > "$OUT/second.out" 2> "$OUT/second.err"; echo $? > "$OUT/second.exit" ) &   # who as for second
-wait
-```
+For `both`, the block runs each advisor as its own background job, with its output kept outside the repo (a file the
+other job writes there would show as changed), and prints each `.exit` file with its code.
 Each `.err` file's first line names the family that answered: label each answer with it. A file changed during
 `both` shows in both reports; say so rather than guessing which advisor changed it.
 
@@ -121,14 +146,17 @@ ask-model: claude returned an error: API Error: Unable to connect to API (ENOTFO
 **Branch on ask-model's exit code, and never pipe the call** — piping the output (e.g. `| head`) masks the failure
 as exit 0.
 
-When you see ENOTFOUND, the advisor did not run. Do not report its "advice." Either:
+For a `gemini-…` advisor the cause differs: `agy` runs inside a macOS sandbox of its own, which cannot start inside
+Codex's. ask-model exits 4 saying `this process already runs inside a sandbox`.
+
+When you see either, the advisor did not run. Do not report its "advice." Either:
 1. Re-run the command with **escalated permissions** (unsandboxed) — the least-privilege path; Codex asks the user
    to approve that one command; or
 2. Report the advice as **NOT RUN**, say the chosen advisor was unreachable, and offer another method to the
    architect, which approves it or not; run it only once approved.
 
 If `~/.codex/config.toml` sets `[sandbox_workspace_write] network_access = true`, the call just works with no
-escalation.
+escalation, except for a `gemini-…` advisor, which still needs it.
 
 ## The advisor contract (embedded verbatim in the prompt)
 
@@ -176,8 +204,10 @@ The seat is not a courier. Before showing the user anything:
   them or approves the consult. When no architect exists, the orchestrator is the architect. Nothing routes around the seat.
 - **The advisor is told never to edit.** Its shell (`--investigate`) is sandboxed, but the sandbox still lets it write
   in the work tree: ask-model names any file that changed there during the call (exit 5). Report those to the user; never revert them.
+  A `gemini-…` advisor has no shell, and file writes are denied to it.
 - **Prove the model, prove the run.** ask-model checks both: exit 2 is another model, exit 4 a failed call. A silent
-  downgrade or an ENOTFOUND is a failed call, not an answer — report it, don't relabel it.
+  downgrade or an ENOTFOUND is a failed call, not an answer — report it, don't relabel it. `agy` names only the model it was asked
+  for, so report a `gemini-…` advisor's served model as **unverified** with the verdict.
 - **Same-vendor advice is flagged, never silent.** If the advisor shares this seat's vendor, the user hears that with
   the verdict.
 - **Questions pass the lookup test twice** — once by the advisor, once by the seat. Findable answers never reach the
