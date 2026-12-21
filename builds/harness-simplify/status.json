@@ -1,0 +1,11 @@
+{
+  "f1": {"status": "fixed", "response": "real"},
+  "f2": {"status": "fixed", "response": "real"},
+  "f3": {"status": "fixed", "response": "real"},
+  "f4": {"status": "fixed", "response": "real"},
+  "f5": {"status": "fixed", "response": "real"},
+  "x1": {"status": "deferred", "reason": "Needs leaving the page while a preview is in flight and the file changing on disk in that window; the server still binds both instruction hashes to the preview token and refuses a stale start, so no comparison runs against a text the token did not cover. Fix-check findings are deferred under rule 3.", "fix": "Ignore preview and reload responses once the view or HC.gen changed, and keep a changed-file notice pending until step 2 is shown."},
+  "x2": {"status": "deferred", "reason": "Needs selecting the same source twice with the earlier request resolving after a later one fails; the editor then shows the earlier, successfully loaded text of that same source. Fix-check findings are deferred under rule 3.", "fix": "Use a per-load request counter instead of the source id in loadSource's guards."},
+  "x3": {"status": "deferred", "reason": "Needs a preview with a changed file to answer after the user went back and chose another source but before that source loads; Review still previews the source shown before Start. Fix-check findings are deferred under rule 3.", "fix": "Bump HC.rev when a source is chosen so an outstanding preview and its reload are dropped."},
+  "x4": {"status": "deferred", "reason": "Needs a source uninstalled between visits while a draft exists for the other source; the restored draft is the user's own edit and Review still shows the full plan with the instructions name before Start. Fix-check findings are deferred under rule 3.", "fix": "Restore the saved step only when the loaded source is the one previously selected; otherwise start at step 1."}
+}

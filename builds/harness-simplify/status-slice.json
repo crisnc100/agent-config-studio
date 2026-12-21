@@ -1,0 +1,7 @@
+{
+  "f1": {"status": "fixed", "response": "real"},
+  "f4": {"status": "fixed", "response": "real"},
+  "x1": {"status": "deferred", "reason": "Test-precision gap: the Back to edit button still works in the app; only its assertion no longer proves the click itself moves the step, because the reload already shows step 2. Fix-check findings are deferred under rule 3.", "fix": "Assert Back to edit from a state where step 4 is on view, e.g. after Next back to step 4, then click it and check step 2."},
+  "x2": {"status": "deferred", "reason": "Needs the source GET to fail right after the preview found the file changed; the warning stays on view and choosing the source again on step 1 recovers. Fix-check findings are deferred under rule 3.", "fix": "On a failed reload, say in the warning to choose the instructions again on step 1, or offer a Retry."},
+  "x3": {"status": "deferred", "reason": "Same timing window as the earlier deferred x1 on this PR (leaving the page while a preview is in flight and the file changes); the revised diff is shown on step 2 and the server refuses a stale start (lib/harness-compare.js:568). Fix-check findings are deferred under rule 3.", "fix": "Ignore preview and reload responses once the view or HC.gen changed."}
+}
