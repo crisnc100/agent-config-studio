@@ -24,6 +24,8 @@ const fold = (box) => {
     && !!body.id && b.getAttribute('aria-controls') === body.id && b.getAttribute('aria-expanded') === String(!body.hidden);
   return { b, body, wired, open: wired && !body.hidden, closed: wired && body.hidden };
 };
+// In view: no ancestor is hidden.
+const inView = (n) => { for (let x = n; x && x.nodeType === 1; x = x.parentNode) if (x.hidden) return false; return !!n; };
 const noFoldElements = (root) => !root.querySelector('details') && !root.querySelector('summary');
 const go = async (p, label, times = 1) => { for (let i = 0; i < times; i++) { navBtn(p, label).click(); await settle(5); } };
 /** The steps on view: the numbers of the step sections that are not hidden. */
@@ -213,7 +215,6 @@ console.log('\nharness compare: empty states');
   ok('…Hide scenario folders closes it: aria-expanded false, the body hidden', fold(p.$('content').querySelector('[data-step="3"] .hv-more[data-part="folders"]')).closed
     && p.text(manage.b) === 'Manage scenarios');
   ok('…and no <details> or <summary> on the page', noFoldElements(p.$('content')));
-  ok('no runnable model says why, and Review stays off', /not installed/.test(t) && p.$('content').querySelector('.hc-review').disabled === true);
   p.$('content').querySelectorAll('button').find((b) => p.text(b) === 'Back to Harness').click();
   ok('Back to Harness from the setup goes to the Experiments tab', p.eval('location.hash') === '#harness/experiments', p.eval('location.hash'));
   ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
@@ -320,6 +321,70 @@ console.log('\nharness compare: the file changed after it was loaded');
   c.querySelector('.hc-review').click();
   await settle(20);
   ok('…and reviewing again gives a plan to start', !!c.querySelector('.hc-start'));
+  ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
+}
+
+console.log('\nharness compare: the file changed while the plan was asked, and the user went back to step 3');
+{
+  let text = 'Rule one.\n', sha = 'a'.repeat(64), answer;
+  const routes = routesFor({
+    'GET /api/harness/sources': SOURCES, 'GET /api/harness/scenarios': SCENARIOS,
+    'GET /api/harness/source': () => ({ id: 'claude-global', text, sha256: sha }),
+    'POST /api/harness/comparisons/preview': () => new Promise((res) => { answer = res; }),
+  });
+  const p = await boot({ routes, hash: '#harness/compare' });
+  const c = p.$('content');
+  const ta = c.querySelector('textarea');
+  await go(p, 'Next');
+  ta.value = 'Rule one, edited.\n'; ta.dispatchEvent({ type: 'input', bubbles: true });
+  await go(p, 'Next');
+  c.querySelector('[data-scenario="s-000000000001"]').click();
+  await settle(5);
+  await go(p, 'Next');
+  c.querySelector('.hc-review').click();
+  await settle(5);
+  await go(p, 'Back');
+  ok('(on step 3 while the plan is asked)', shown(p) === '3');
+  text = 'Rule zero.\nRule one.\n'; sha = 'c'.repeat(64);
+  answer({ ...PLAN, current: { sha256: sha, bytes: text.length } });
+  await settle(40);
+  const notice = c.querySelector('[data-step="2"] .hc-moved');
+  ok('the reload lands on step 2, the changed-file notice and the new diff in view, no Start', shown(p) === '2' && inView(notice) && /changed since your edit was started/.test(p.text(notice))
+    && inView(c.querySelector('.hc-diff')) && /Rule zero/.test(p.text(c.querySelector('.hc-diff'))) && !c.querySelector('.hc-start'), `${shown(p)} | ${p.text(c.querySelector('[data-step="2"]')).slice(0, 300)}`);
+  ok('…the edit is kept, and focus is on step 2', ta.value === 'Rule one, edited.\n' && p.eval('document.activeElement?.closest?.("[data-step]")?.dataset?.step') === '2');
+  ok('…the scenario picks are not reachable from here without Next', !inView(c.querySelector('[data-scenario="s-000000000002"]')) && !inView(c.querySelector('.hc-review')));
+  await go(p, 'Next');
+  c.querySelector('[data-scenario="s-000000000002"]').click();
+  await settle(5);
+  await go(p, 'Next');
+  ok('changing the picks after passing step 2: step 4 offers no Start until the plan is reviewed again', shown(p) === '4' && !c.querySelector('.hc-start') && c.querySelector('.hc-review').disabled === false);
+  c.querySelector('.hc-review').click();
+  await settle(5);
+  answer({ ...PLAN, current: { sha256: sha, bytes: text.length } });
+  await settle(20);
+  ok('…and the plan reviewed against the new file offers Start', !!c.querySelector('.hc-start'));
+  ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
+}
+
+console.log('\nharness compare: no runnable model, with a ready scenario');
+{
+  const p = await boot({ routes: routesFor({
+    'GET /api/harness/sources': { ...SOURCES, models: { families: [], efforts: {}, why: 'Comparisons run models through the Claude CLI, which is not installed (or not found).' } },
+    'GET /api/harness/scenarios': SCENARIOS,
+    'GET /api/harness/source': () => ({ id: 'claude-global', text: 'x\n', sha256: 'a'.repeat(64) }),
+    'POST /api/harness/comparisons/preview': () => { throw new Error('Review must not be reachable'); },
+  }), hash: '#harness/compare' });
+  const c = p.$('content');
+  await go(p, 'Next');
+  const ta = c.querySelector('textarea');
+  ta.value = 'y\n'; ta.dispatchEvent({ type: 'input', bubbles: true });
+  await go(p, 'Next');
+  c.querySelector('[data-scenario="s-000000000001"]').click();
+  await settle(5);
+  await go(p, 'Next');
+  const warn = c.querySelector('[data-step="4"] .notice.warn');
+  ok('on step 4 the no-model warning is in view and says why, with no model line or Change, and Review stays off', shown(p) === '4' && inView(warn) && /not installed/.test(p.text(warn))
+    && !c.querySelector('.hc-model') && !c.querySelector('.hc-change') && c.querySelector('.hc-review').disabled === true, `${shown(p)} | ${p.text(c.querySelector('[data-step="4"]'))}`);
   ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
 }
 
