@@ -528,11 +528,11 @@ const PK_DOES = {
   ],
   advisor: [
     ['An outside verdict', 'A model from your advisor role reads the brief and says what it thinks of the plan.'],
-    ['Reads, never writes', 'It may read files and run commands to check a point, but it changes nothing.'],
+    ['Checks its points', 'It may read files and run commands to check a point. It is told to change nothing.'],
     ['Checked against the code', 'Your agent checks each point and says where it agrees or not.'],
   ],
   'second-opinion': [
-    ['Asks other models', 'Each model answers read-only and blind to the others.'],
+    ['Asks other models', 'One by default, or the ones you name. Each answers blind to the others.'],
     ['Side by side', 'Every reply is labeled, with a short note on where they agree and differ.'],
     ['Never picks a winner', 'The choice stays yours.'],
   ],

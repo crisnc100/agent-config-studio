@@ -104,6 +104,8 @@ tests/builder-settings.mjs                            ci:offline
 # Both build skills run their saved owner through stub worker CLIs, with no provider calls.
 tests/build-builder-skill.mjs                         ci:offline
 tests/advisor-skill.mjs                               ci:offline
+# /advisor and /second-opinion install whole on their own, and second-opinion's bash blocks run against a stub ask-model.
+tests/consult-skills.mjs                              ci:offline
 tests/build-eval-fields.mjs                           ci:offline
 # Paused accounts: role resolution skips them; model-id, ask-model and the reviewer pool follow.
 tests/roles-pause.mjs                                 ci:offline
