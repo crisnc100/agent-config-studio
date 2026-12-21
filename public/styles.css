@@ -1876,6 +1876,8 @@ pre.pk-log { align-self: stretch; max-height: 240px; overflow: auto; white-space
 .hv-count-k { font-size: var(--t-meta); color: var(--muted); }
 .hv-count-v { font-size: 13px; overflow-wrap: anywhere; }
 .hc-list { display: grid; gap: 2px; }
+.hc-request { white-space: pre-wrap; }
+.hc-recorded { overflow-wrap: anywhere; }
 .hc-list-head { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px var(--s2); }
 .hc-folders { display: grid; gap: var(--s2); margin-bottom: var(--s3); }
 .hc-folder { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); font-size: 13px; overflow-wrap: anywhere; }

@@ -522,7 +522,7 @@ function hcScenarioList(list) {
     const d = hvMore(head, 'hv-more hc-item');
     d.dataset.scenario = s.id;
     d.appendChild(hvFacts([
-      ['Request', s.title || ''],
+      ['Request', el('span', 'hc-request', s.request || s.title || '')],
       ['Folder', s.folder || ''],
       ['Case', s.caseId || ''],
       ['Commit', s.baseSha || ''],
@@ -618,11 +618,26 @@ function hcSetup(sources, scenarios, error, gen) {
   const two = hcStep(2, 'Your changes show under the box.');
   box.appendChild(two);
   two.appendChild(editor);
-  /** Load a source's current text. An edit made earlier is kept; when the file changed under it, that is said. */
+  // Step 1 is met only once the source last chosen on this page has loaded; while one loads, or after it failed, it is not.
+  let loading = null, loaded = false;
+  /**
+   * Load a source's current text. An edit made earlier is kept; when the file changed under it, that is said.
+   * Resolves to { moved } once loaded, or null when it failed or a newer choice replaced it.
+   */
   async function loadSource(id) {
+    loading = id; loaded = false;
+    for (const b of one.querySelectorAll('[data-source]')) b.setAttribute('aria-pressed', String(b.dataset.source === id));
+    nav();
     let src;
-    try { src = await api('GET', `/api/harness/source?id=${encodeURIComponent(id)}`); } catch (e) { notice('error', e.message); return; }
-    if (gen !== HC.gen) return;
+    try { src = await api('GET', `/api/harness/source?id=${encodeURIComponent(id)}`); } catch (e) {
+      if (gen !== HC.gen || loading !== id) return null;
+      loading = null;
+      nav();
+      notice('error', e.message);
+      return null;
+    }
+    if (gen !== HC.gen || loading !== id) return null;
+    loading = null; loaded = true;
     if (HC.sourceId && HC.text != null) HC.drafts[HC.sourceId] = { text: HC.text, sha: HC.currentSha, base: HC.current };
     const kept = HC.drafts[id];
     const edited = kept && kept.text !== kept.base;
@@ -630,9 +645,9 @@ function hcSetup(sources, scenarios, error, gen) {
     HC.text = edited ? kept.text : src.text;
     HC.sourceId = id; HC.current = src.text; HC.currentSha = src.sha256;
     HC.drafts[id] = { text: HC.text, sha: src.sha256, base: src.text };
-    for (const b of one.querySelectorAll('[data-source]')) b.setAttribute('aria-pressed', String(b.dataset.source === id));
     drawEditor(moved ? 'This file changed since your edit was started. Your edit is kept; the changes below are now against the file as it is.' : null);
     forget();
+    return { moved };
   }
   function drawEditor(moved) {
     editor.innerHTML = '';
@@ -677,7 +692,7 @@ function hcSetup(sources, scenarios, error, gen) {
     row.appendChild(cb);
     const txt = el('span', 'hc-scenario-text');
     const name = el('span', 'hc-scenario-title', hcName(s));
-    if (s.title) name.title = s.title;
+    if (s.request || s.title) name.title = s.request || s.title;
     txt.appendChild(name);
     txt.appendChild(el('span', 'scope-sub', ` ${hcWhere(s)} · ${hvPlural(s.contextFiles?.length || 0, 'file')} given · ${hvPlural(s.keyLines?.expected || 0, 'expected point')}`));
     const why = el('span', 'hc-why');
@@ -779,7 +794,7 @@ function hcSetup(sources, scenarios, error, gen) {
 
   // Steps: all four are built once and only shown or hidden, so every choice and guard above stays wired.
   const steps = [one, two, three, four];
-  const met = (n) => (n === 1 ? !!(HC.sourceId && HC.text != null && avail.some((s) => s.id === HC.sourceId))
+  const met = (n) => (n === 1 ? !!(loaded && !loading && HC.sourceId && HC.text != null && avail.some((s) => s.id === HC.sourceId))
     : n === 2 ? met(1) && HC.text !== HC.current
       : n === 3 ? HC.picked.size > 0 : true);
   const bar = el('div', 'hc-nav');
@@ -808,13 +823,20 @@ function hcSetup(sources, scenarios, error, gen) {
     nav();
     if (focus) steps[n - 1].querySelector('h3').focus();
   }
-  // Reopened: back to the first step whose choice is no longer there (a scenario gone, a source missing).
-  let start = 1;
-  while (start < 4 && start < (HC.step || 1) && met(start)) start++;
-  show(start, false);
-
-  if (HC.sourceId && avail.some((s) => s.id === HC.sourceId)) loadSource(HC.sourceId);
-  else if (avail.length === 1) loadSource(avail[0].id);
+  // Reopened: the saved step is restored only once the source has loaded again, and to no later than the first
+  // step whose choice is gone. A file that changed under the edit lands on step 2, where that is said.
+  const resume = HC.step || 1;
+  show(1, false);
+  const first = HC.sourceId && avail.some((s) => s.id === HC.sourceId) ? HC.sourceId : avail.length === 1 ? avail[0].id : null;
+  if (first) {
+    loadSource(first).then((r) => {
+      if (!r || gen !== HC.gen || HC.step !== 1) return;
+      let to = 1;
+      while (to < 4 && to < resume && met(to)) to++;
+      if (r.moved && to > 2) to = 2;
+      if (to !== 1) show(to, false);
+    });
+  }
   return box;
 }
 
@@ -910,6 +932,7 @@ function hcScenarioResult(sc, briefs) {
   head.appendChild(hvBadge(word, tone));
   sec.appendChild(head);
   sec.appendChild(el('div', 'scope-sub hc-where', hcWhere(sc)));
+  if (sc.title && sc.title !== hcName(sc)) sec.appendChild(el('div', 'scope-sub hc-recorded', `Recorded as: ${sc.title}`));
   sec.appendChild(el('div', 'scope-sub', sc.calls.map((c) => `${c.kind === 'judge' ? 'judge' : `writer · ${HC_SIDE[c.side].toLowerCase()}`} ${HC_CALL[c.status] || c.status}`).join(' · ')));
   if (sc.error) sec.appendChild(el('div', 'notice error', sc.error));
   if (sc.verdict?.parts) {
