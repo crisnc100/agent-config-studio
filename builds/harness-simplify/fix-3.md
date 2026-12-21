@@ -1,0 +1,14 @@
+# Fix round 3 — slice review 2026-12-21-13-32-28-a68351 (astra; security pass mythos: 0 findings)
+
+Same checkout, branch, plan, OWNS, MUST NOT TOUCH (D1–D7, frozen review test, never weaken a test, test edits in their own test-only commit naming each changed assertion and the behavior it still guards), CHECKS and STOP as `fix-2.md` and `brief-phase1.md`. Full report: `reviews/2026-12-21-13-32-28-a68351/code-review.md`. Fix these two MEDIUM findings and nothing else. The LOWs f2 and f3 are filed: leave them.
+
+## DONE MEANS
+
+**f1 (MEDIUM 14/100, harness-view.js ~789):** "A changed-file preview can silently replace the baseline without showing the operator the warning. I reproduced returning to step 3 while preview was pending, letting the changed-file reload finish, then selecting another scenario. Both warnings were initially in hidden steps. The selection cleared the step 4 warning through forget(), and the next preview offered Start against the new baseline without the operator seeing the revised diff."
+Goal: when the preview finds the file changed and the reload succeeds, the user is taken to step 2, where the "file changed since your edit was started" notice and the revised diff are visible. Do this whichever step they are on when the reload lands. Before they can reach Review again, they pass through step 2 by Next. Keep it minimal, e.g. `show(2, true)` on a successful reload, keeping or dropping the step-4 warning as you judge best. Do not add a new state machine. Add a regression test: go back to step 3 while the preview is pending, let the changed-file reload land, and assert the page is on step 2 with the notice visible. Then change the scenario selection and assert no Start is offered without passing step 2.
+
+**f4 (MEDIUM 30/100, tests/harness-compare-ui.mjs:216):** "The empty-state test passes even when the no-model warning is unreachable. It reads text from all four steps while step 1 is displayed, and its fixture has no scenarios, so step 4 cannot be reached. Review is already disabled by the missing edit and selection."
+Goal: a separate no-model case with a ready scenario. Enter an edit, select the scenario, advance to step 4, then assert the warning is visible (no hidden ancestor) and Review stays disabled. Keep the existing empty-state assertions for the no-folder and no-scenario messages. This is a test-only change, in its own commit.
+
+## Checks
+`ACS_SUITE=offline node tests/ui-words.mjs`, `node tests/harness-ui.mjs`, `node tests/harness-compare-ui.mjs`, `node tests/harness-compare-fixes.mjs`, `node tests/shell.mjs`, `node tests/suite-coverage.mjs`, and the frozen-file diff check. The full offline group was green at `6ecf18c1`. Rerun it (`ACS_SUITE=offline node tests/run.mjs offline --jobs 4`) only if you touched anything beyond these two findings. Commit code, then tests, then append to the log (`git add -f`). Report as before, with the sibling-check list (word for word as in fix-2.md).
