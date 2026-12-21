@@ -42,13 +42,15 @@ for (const [file, name] of [['packs/review-gate/runtime/review.mjs', 'VENDOR_PRE
 const ask = read('tools/ask-model.mjs');
 
 // agy's containment lives in two runtimes (ask-model and the review gate, installed apart): the same deny list, the
-// same probed version, the same workspace names and the same gemini dir, or one of them refuses less than the other.
+// same probed versions, the same workspace names and the same gemini dir, or one of them refuses less than the other.
 const rev = read('packs/review-gate/runtime/review.mjs');
 const line = (src, name) => (new RegExp(`^const ${name} = (.+?);?$`, 'm').exec(src)?.[1] ?? null);
-for (const name of ['AGY_SETTINGS', 'AGY_VERSION', 'AGY_WORKSPACE', 'AGY_GEMINI_DIR', 'AGY_ENV']) {
+for (const name of ['AGY_SETTINGS', 'AGY_READONLY_VERSIONS', 'AGY_WORKSPACE', 'AGY_GEMINI_DIR', 'AGY_ENV']) {
   const a = line(ask, name), r = line(rev, name);
   ok(`${name} is the same literal in ask-model and the review runtime`, a !== null && a === r, `${a} | ${r}`);
 }
+// Builds run unwalled, so clearing a version for read-only calls must not clear it for builds.
+ok('AGY_BUILD_VERSION is its own literal, 1.5.30, in ask-model only', line(ask, 'AGY_BUILD_VERSION') === "'1.5.30'" && !/AGY_BUILD_VERSION/.test(rev), line(ask, 'AGY_BUILD_VERSION'));
 const ws = Function(`return (${line(ask, 'AGY_WORKSPACE')})`)();
 ok('AGY_WORKSPACE names the approved folders and files', JSON.stringify(ws) === JSON.stringify({
   dirs: ['.agents', '.agent', '_agents', '_agent'], names: ['hooks.json', 'mcp_config.json', 'plugins.json', 'agents.json', 'plugins', 'agents'] }), JSON.stringify(ws));

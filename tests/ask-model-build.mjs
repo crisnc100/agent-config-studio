@@ -101,7 +101,7 @@ const value = (flag) => argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : und
 if (argv[0] === '--version') {
   fs.writeFileSync(${JSON.stringify(versionCalled)}, process.cwd());
   if (kind === 'version-token') writeToken();
-  console.log(kind === 'wrong-version' ? diagnostic : '1.5.30');
+  console.log(kind === 'wrong-version' ? diagnostic : kind.startsWith('version-is-') ? kind.slice('version-is-'.length) : '1.5.30');
   process.exit(0);
 }
 const log = value('--log-file');
@@ -628,6 +628,27 @@ test('build checks the token before probing agy and requires the tested version 
     assert.doesNotMatch(r.stderr + r.stdout, new RegExp(diagnostic));
     assert.deepEqual(fs.readdirSync(f.sessionTmp), []);
   }
+});
+
+test('a build runs on agy 1.5.30 alone: a version cleared for read-only calls, 1.6.1, opens no session', (t) => {
+  const f = fixture(t);
+  for (const version of ['1.6.1', '1.6.0', '1.5.31', '1.5.30-beta']) {
+    f.fakeAgy(`version-is-${version}`);
+    const r = f.ask([]);
+    assert.equal(r.status, 4, `${version}: ${r.stderr}`);
+    const doc = JSON.parse(r.stdout);
+    assert.equal(doc.error, 'the native agy builder requires the tested CLI version 1.5.30, so the build was not started', version);
+    assert.ok(!Object.hasOwn(doc, 'build'), version);
+    assert.ok(fs.existsSync(f.versionCalled), version);
+    assert.ok(!fs.existsSync(f.called), `${version}: agy ran no turn`);
+    assert.deepEqual(fs.readdirSync(f.sessionTmp), [], version);
+    assert.equal(fs.readFileSync(path.join(f.root, 'source.txt'), 'utf8'), 'original', version);
+  }
+  f.fakeAgy('version-is-1.5.30');
+  const r = f.ask([]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).build.completed, true);
+  assert.ok(fs.existsSync(f.called));
 });
 
 test('build needs a readable, owned regular log and refuses fallback evidence after success or failure', (t) => {

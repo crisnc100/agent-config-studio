@@ -17,7 +17,7 @@ effort on every build call. Both phases and fixes use the same choice.
 - `--cwd` is required and must be the canonical Git worktree root. The filesystem root, your home folder and any folder holding it are refused, and so is a path that is not its own `git rev-parse --show-toplevel`. This is checked before agy is run, even to read its version.
 - The family (or `--role builder`) must resolve to an agy or codex model; any other vendor exits 64.
 - `--build` cannot be combined with `--investigate`, `--no-tools`, `--min-tools`, `--x-search` or `--schema`.
-- `agy --version` must equal the tested version (`AGY_VERSION`), or the build does not start.
+- `agy --version` must print exactly the version builds were tested on (`AGY_BUILD_VERSION`, `1.5.30`), or the build does not start. Read-only calls have their own list (`AGY_READONLY_VERSIONS`), which also holds `1.6.1`; a version there does not make it a build version.
 - `~/.gemini/antigravity-cli/antigravity-oauth-token` must not exist. It is checked before the version probe and again after it. Delete the file if it appears; agy signs in from the keychain without it.
 
 ## What runs

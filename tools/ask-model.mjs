@@ -26,9 +26,9 @@
  * the review gate's home config lists servers from grok's own config.toml that may start anyway; MCP tools stay denied.
  *
  * agy (a gemini- id) runs read-only by AGY_SETTINGS, a deny list passed with --settings for the call alone; web search
- * cannot be denied and stays on. It runs only on AGY_VERSION, with a gemini dir of its own inside the call's temp folder
- * (AGY_GEMINI_DIR), so no hook, MCP server or plugin in ~/.gemini/config runs, and only when no workspace customization
- * would run (agyWorkspaceFiles); never with --investigate, --no-tools or --min-tools (exit 4, nothing run), and its answer is
+ * cannot be denied and stays on. It runs only on one of AGY_READONLY_VERSIONS (--build: only on AGY_BUILD_VERSION), with
+ * a gemini dir of its own inside the call's temp folder (AGY_GEMINI_DIR), so no hook, MCP server or plugin in
+ * ~/.gemini/config runs, and only when no workspace customization would run (agyWorkspaceFiles); never with --investigate, --no-tools or --min-tools (exit 4, nothing run), and its answer is
  * labelled unverified: agy names only the model it was asked for. Each call's agy log is kept under
  * ~/.agent-config-studio/logs/agy/; --json carries `served` and `logFile`. agy runs only on macOS, inside the
  * sandbox-exec wall AGY_WALL: it reads only the git work tree holding --cwd (or --cwd itself, never HOME or a folder
@@ -228,11 +228,16 @@ const GROK_HOME = path.resolve(process.env.GROK_HOME || path.join(os.homedir(), 
 // allow were each seen not to undo it), its subagents inherit it, and web search is not a permission, so it stays on.
 // unsandboxed(*) is not on it: agy logs that rule kind as invalid and ignores it (command(*) covers it). builds/gemini-family/containment-probe.md.
 const AGY_SETTINGS = { permissions: { deny: ['command(*)', 'write_file(*)', 'mcp(*)', 'read_url(*)', 'download_url(*)', 'execute_url(*)'] } };
-// The agy the containment was probed on. Reads are the wall's job (AGY_WALL); this pin guards what the wall does not:
+// The agy versions the read-only containment was probed on, matched exactly: a release between or after them is
+// unprobed. Reads are the wall's job (AGY_WALL); this pin guards what the wall does not:
 // that the deny list still refuses what it refused, that the workspace file names agy loads hooks, MCP servers, plugins
 // and agents from are still the ones checked, and that --gemini_dir (absent from agy --help) still moves all of agy's
-// state. Re-run the probe (builds/gemini-family/probe) before moving it.
-const AGY_VERSION = '1.5.30';
+// state. Re-run the probe (builds/gemini-family/probe) before adding one. The review runtime carries the same literal;
+// tests/vendor-prefixes.mjs keeps them identical.
+const AGY_READONLY_VERSIONS = ['1.5.30', '1.6.1'];
+// The one agy --build runs on. The probe covers only walled, read-only calls, so a version it clears says nothing about
+// a build, which edits files unwalled: this stays apart from the list above.
+const AGY_BUILD_VERSION = '1.5.30';
 // A read-only call's gemini dir: this folder of the call's temp folder, passed as --gemini_dir=<path> (the underscore
 // spelling; --gemini-dir exits 2). agy then loads its config (hooks.json, mcp_config.json, plugins, rules, skills) and
 // keeps its conversations, brain and summaries there, so nothing in ~/.gemini/config runs and the call's state goes
@@ -2600,8 +2605,8 @@ async function main(argv) {
     const version = agyVersion(bin);
     left = agyTokenLeft();
     if (left) { result.error = `${left.file} ${left.why}, so the build was not started: ${AGY_TOKEN_FIX}`; return finish(4); }
-    if (version !== AGY_VERSION) {
-      result.error = `the native agy builder requires the tested CLI version ${AGY_VERSION}, so the build was not started`;
+    if (version !== AGY_BUILD_VERSION) {
+      result.error = `the native agy builder requires the tested CLI version ${AGY_BUILD_VERSION}, so the build was not started`;
       return finish(4);
     }
     try { agyTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'acs-agy-build-')); }
@@ -2630,9 +2635,9 @@ async function main(argv) {
     const left = agyTokenLeft();
     if (left) { result.error = `${left.file} ${left.why}, so agy was not run: ${AGY_TOKEN_FIX}`; return finish(4); }
     const version = agyVersion(bin);
-    if (version !== AGY_VERSION) {
-      result.error = `agy reports version ${JSON.stringify(version)}, but its containment was probed on ${AGY_VERSION}: re-run the probe `
-        + '(builds/gemini-family/probe in Agent Config Studio) and update AGY_VERSION before using it, so agy was not run';
+    if (!AGY_READONLY_VERSIONS.includes(version)) {
+      result.error = `agy reports version ${JSON.stringify(version)}, but its containment was probed on ${AGY_READONLY_VERSIONS.join(' and ')}: re-run the probe `
+        + '(builds/gemini-family/probe in Agent Config Studio) and update AGY_READONLY_VERSIONS before using it, so agy was not run';
       return finish(4);
     }
     const unwalled = agyWallProblem();
