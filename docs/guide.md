@@ -944,8 +944,9 @@ skill.
     `_agents` or `_agent` folder holding `hooks.json`, `mcp_config.json`,
     `plugins.json`, `agents.json`, `plugins` or `agents` (custom agents,
     which can name hooks of their own);
-  - `agy --version`, run in an empty temporary folder, is not the version
-    its containment was checked on.
+  - `agy --version`, run in an empty temporary folder, is not exactly one of
+    the versions its read-only containment was checked on (`1.5.30`,
+    `1.6.1`).
   Agy then runs only on macOS, inside a `sandbox-exec` sandbox that lets it
   read the git work tree holding `--cwd` (or `--cwd` itself), its own temp
   folder (its gemini dir included) and log, and your login keychain's file,

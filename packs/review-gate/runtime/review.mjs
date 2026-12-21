@@ -2620,10 +2620,11 @@ function runGrok(m, prompt, schema) {
 // tools/ask-model.mjs's agy wiring, copied to keep the runtime standalone; builds/gemini-family/containment-probe.md.
 // unsandboxed(*) is not on the list: agy logs that rule kind as invalid and ignores it (command(*) covers it).
 const AGY_SETTINGS = { permissions: { deny: ['command(*)', 'write_file(*)', 'mcp(*)', 'read_url(*)', 'download_url(*)', 'execute_url(*)'] } }
-// The agy the containment was probed on. Reads are the wall's job (AGY_WALL); the pin guards the deny list, the
-// workspace file names agy loads hooks, MCP servers, plugins and agents from, and --gemini_dir (absent from agy --help).
-// Re-run the probe (builds/gemini-family/probe in Agent Config Studio) before moving it.
-const AGY_VERSION = '1.5.30'
+// The agy versions the read-only containment was probed on, matched exactly. Reads are the wall's job (AGY_WALL); the
+// pin guards the deny list, the workspace file names agy loads hooks, MCP servers, plugins and agents from, and
+// --gemini_dir (absent from agy --help). Re-run the probe (builds/gemini-family/probe in Agent Config Studio) before
+// adding one. tests/vendor-prefixes.mjs keeps this literal identical to ask-model's.
+const AGY_READONLY_VERSIONS = ['1.5.30', '1.6.1']
 // Each review's gemini dir, this folder of the call's temp folder (--gemini_dir=<path>): agy loads no hook, MCP server
 // or plugin from ~/.gemini/config and keeps the call's state there (ask-model's AGY_GEMINI_DIR). tests/vendor-prefixes.mjs
 // keeps it identical to ask-model's; AGY_WALL names it in its brain/ rule.
@@ -2859,8 +2860,8 @@ function runAgy(m, prompt, schema) {
   const left = agyTokenLeft()
   if (left) throw new Error(`agy review refused: ${left.file} ${left.why}; ${AGY_TOKEN_FIX}`)
   const version = agyVersion()
-  if (version !== AGY_VERSION)
-    throw new Error(`agy review refused: agy reports version ${JSON.stringify(version)}, but its containment was probed on ${AGY_VERSION}; re-run the probe (builds/gemini-family/probe in Agent Config Studio) and update AGY_VERSION`)
+  if (!AGY_READONLY_VERSIONS.includes(version))
+    throw new Error(`agy review refused: agy reports version ${JSON.stringify(version)}, but its containment was probed on ${AGY_READONLY_VERSIONS.join(' and ')}; re-run the probe (builds/gemini-family/probe in Agent Config Studio) and update AGY_READONLY_VERSIONS`)
   const unwalled = agyWallProblem()
   if (unwalled) throw new Error(`agy review refused: ${unwalled}`)
   const read = agyReadRoot(process.cwd())

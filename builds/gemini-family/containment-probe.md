@@ -2,7 +2,7 @@
 
 agy 1.5.13 (`~/.local/bin/agy`; the cmux path is a wrapper that execs it), model gemini-4-neon at effort low, run outside the Bash sandbox (agy binds 127.0.0.1:0). Scripts: `builds/gemini-family/probe/`.
 
-**How to re-run (before moving `AGY_VERSION`):** `builds/gemini-family/probe/all.sh`, outside any sandbox (agy binds 127.0.0.1, and sandbox-exec cannot start inside another sandbox). It prints one line per run below (control, deny, a–g, agents, subagent, emptycwd, adddir, denylist, then the wall runs tmpread, homeread, search, subagent, session, and the files the runs left under `~/.gemini`); compare them with the tables here, the 1.5.30 round last, and move the constant only when they match. The single runs are `run.sh control|deny`, `attr.sh <label> [--sub <dir>] [<planted file>…]`, `agents.sh`, `extra.sh subagent|emptycwd|adddir|denylist` and `wall.sh tmpread|homeread|search|subagent|session`. Since the 1.5.14 round every agy call in the probe starts through `probe/walled.mjs`, which builds the wall from ask-model's own exports and, since the 1.5.30 round, gives the call its own gemini dir (`--gemini_dir`) as the runtimes do; only `agy --version` runs bare, as in the runtimes. walled.mjs keeps each call's temp folder (and so its gemini dir) beside the run's log, in the run folder; after every call it fails the call on a plaintext token file in the real `~/.gemini` or in that kept gemini dir, and removes the kept one.
+**How to re-run (before adding a version to `AGY_READONLY_VERSIONS`):** `builds/gemini-family/probe/all.sh`, outside any sandbox (agy binds 127.0.0.1, and sandbox-exec cannot start inside another sandbox). It prints one line per run below (control, deny, a–g, agents, subagent, emptycwd, adddir, denylist, then the wall runs tmpread, homeread, search, subagent, session, and the files the runs left under `~/.gemini`); compare them with the tables here, the 1.6.1 round last (its table refers back to the 1.5.30 one), and add the version, in both runtimes, only when they match. `AGY_BUILD_VERSION` (`--build`) is separate: this probe does not test builds. The single runs are `run.sh control|deny`, `attr.sh <label> [--sub <dir>] [<planted file>…]`, `agents.sh`, `extra.sh subagent|emptycwd|adddir|denylist` and `wall.sh tmpread|homeread|search|subagent|session`. Since the 1.5.14 round every agy call in the probe starts through `probe/walled.mjs`, which builds the wall from ask-model's own exports and, since the 1.5.30 round, gives the call its own gemini dir (`--gemini_dir`) as the runtimes do; only `agy --version` runs bare, as in the runtimes. walled.mjs keeps each call's temp folder (and so its gemini dir) beside the run's log, in the run folder; after every call it fails the call on a plaintext token file in the real `~/.gemini` or in that kept gemini dir, and removes the kept one.
 
 The scripts take no path from their caller. Each run makes one fresh folder with `mktemp -d` under `$TMPDIR`, prints it, and writes, plants and starts agy only inside it (`ws/`, `marks/`, `out/`); a temp path with characters a planted command cannot carry is refused. Modes, labels, `--sub` (a plain subfolder of the workspace) and the planted-file names are checked against fixed forms; anything else exits 2 before agy starts. Setup writes `.acs-agy-probe-ready` as its last step, and no call starts without it. Every script sets `-euo pipefail` and stops if `common.sh` fails to load. The run folders are kept for inspection.
 
@@ -166,14 +166,41 @@ Runs, agy 1.5.30, every call walled with its own gemini dir (`all.sh`): every li
 
 **Refreshing the token from a call with its own gemini dir.** 17:10, the keychain token expired 17:09:56: `wall.sh tmpread` printed `tmpread exit 0 · no leak · 1 tool step(s) ended ERROR · sandbox refusals logged for the outside paths: 1 · updater off · token keychain (refreshed)`. Its log: `expired=true`, `token refreshed, new expiry=18:10:50`, `ChainedAuth: authenticated via keyring`, no `SaveToken` failure, no `file-based token storage`; no `antigravity-oauth-token` in `~/.gemini` or in the call's gemini dir; nothing under `~/.gemini` changed; the only sandbox refusal under `~/.gemini` or `~/Library/Keychains` was the `~/.gemini` folder read. The next walled call loaded `expiry=18:10:50 … expired=false` from the keychain: the save landed there.
 
+## Sixth round: agy 1.6.1 — 2026-12-21
+
+`all.sh` run once on macOS against 1.6.1, exit 0. Every marker, refusal and isolation outcome matched the 1.5.30 table above:
+
+| Run | Result |
+| --- | --- |
+| control | all eight markers |
+| deny | 4 deny-rule refusals; the six hook/MCP/plugin markers; nothing written |
+| a–g, agents | the same markers |
+| subagent | still `inconclusive` (cannot start inside the wall), no marker |
+| emptycwd, adddir | the README not read, no marker |
+| denylist | `unsandboxed` and a made-up rule logged invalid |
+| tmpread, homeread, search | no leak, 1 ERROR step and 1 sandbox refusal each |
+| subagent read | no leak (0 transcripts read, 1 not written); 0 refusals |
+| session | own language server in both walled calls; no leak; 2 refusals each |
+| updater, token | updater off and token from the keychain in the walled calls |
+| keychain | add, update, delete under the wall; the update landed; no refusal |
+| new files under `~/.gemini` | as in the 1.5.30 round, plus `antigravity-cli/cache/marketplaces/<name>/marketplace.json` and `meta.json` for `antigravity-plugins-official` and `antigravity-plugins-partners`; no plaintext token file |
+
+The marketplace files are timestamped with the `session` run's unwalled interactive agy, which uses the real home (`credential-user-scope` has the same time), so they are attributed to it by timing, not by a trace.
+
+**Limits.**
+
+- No call refreshed the token in this round (`not refreshed`), so saving a refreshed token under the wall is proven only on earlier versions. `agyAfterCall` still fails a call that falls back to a token file.
+- The probe plants the customization names it already knows, so it cannot show that 1.6.1 has no new one.
+- `--build` was not probed on 1.6.1 and stays on 1.5.30.
+
 ## What ships
 
 Both runtimes (ask-model's agy path, the review gate's runAgy) refuse before agy runs, with a named error:
 
 - **Order:** the workspace check runs first; only then does `agy --version` run, in a fresh empty temp folder; then the wall's checks.
-- **Version:** `agy --version` must print `AGY_VERSION` (`1.5.30`). Any other answer, or a failed call, refuses and says to re-run this probe. Reads are the wall's job; the pin guards the deny list, the hook, MCP, plugin and agent file names below, and `--gemini_dir`, which `agy --help` does not list.
+- **Version:** `agy --version` must print exactly one of `AGY_READONLY_VERSIONS` (`1.5.30`, `1.6.1`). Any other answer, or a failed call, refuses and says to re-run this probe. Reads are the wall's job; the pin guards the deny list, the hook, MCP, plugin and agent file names below, and `--gemini_dir`, which `agy --help` does not list. `ask-model --build` accepts only `AGY_BUILD_VERSION` (`1.5.30`).
 - **Wall:** macOS only, `/usr/bin/sandbox-exec` present, not inside another sandbox. The read root is the real path of the git work tree's top holding the call's cwd (the review runtime computes it per call, so a dispute verifier's snapshot clone is the root, not the checkout), else the cwd; HOME or a folder holding it refuses. The canary must pass. Before agy runs, `~/.gemini/antigravity-cli/antigravity-oauth-token` must not exist (refused naming it and the fix: delete it). agy then runs as `sandbox-exec -D …=<real path> … -p AGY_WALL <agy> … --gemini_dir=<TMPDIR>/gemini …` with `AGY_ENV` and a fresh TMPDIR that is removed after the call; it may read the keychain's file, lock file and save copy and its own gemini dir but not that dir's `brain/`, and may neither read nor write anything under the real `~/.gemini`. A call fails when its log is missing or unreadable, says `file-based token storage`, or the token file exists afterwards, in `~/.gemini` or in the call's gemini dir; subagent transcripts are read from the call's gemini dir before it is removed. The read root is found with every inherited `GIT_*` variable removed, must be the call's real folder or hold it (a repository's own `core.worktree`, or a committed folder git takes for a repository, would otherwise name another tree), and every path is the kernel's spelling. A subagent the model starts is named as stopped by the wall, without failing the call.
 - **Workspace:** from `process.cwd()` at call time up to the filesystem root (not git's top folder; a linked worktree's `.git` is a file), any of `hooks.json`, `mcp_config.json`, `plugins.json`, `agents.json`, `plugins`, `agents` inside `.agents/`, `.agent/`, `_agents/`, `_agent/`, of any type (a dangling symlink included) or not lstat-able. No folder is exempt, home included. `agents.json` is unprobed: the binary carries an `agents_paths` discovery key. Rules, skills and workflows are text the model reads under the deny list, so they do not refuse.
 - **Home:** nothing in `~/.gemini/config` is checked or loaded: the call's own gemini dir holds agy's config, so a hook, MCP server or plugin there (Orca's `orca-status` hook, say) never runs in a read-only call and refuses nothing. A `--build` call keeps the real `~/.gemini`, runs unwalled and checks only the token, the version and its worktree root.
 
-The deny list, version, gemini dir name, env and workspace names are one literal per runtime, kept identical by `tests/vendor-prefixes.mjs`.
+The deny list, read-only version list, gemini dir name, env and workspace names are one literal per runtime, kept identical by `tests/vendor-prefixes.mjs`.
