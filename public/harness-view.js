@@ -786,8 +786,10 @@ function hcSetup(sources, scenarios, error, gen) {
     if (error) { HC.plan = null; planSlot.innerHTML = ''; planSlot.appendChild(el('div', 'notice error', error.message)); reviewBtn.disabled = !ready(); return; }
     if (plan.current.sha256 !== asked.sha) {
       // The file changed after the diff was drawn: show the edit against the file as it is now, then review again.
-      await loadSource(asked.sourceId);
+      // Whatever step is on view when the reload lands, go to step 2, so the way back to Review passes the new diff.
+      const reloaded = await loadSource(asked.sourceId);
       if (gen !== HC.gen) return;
+      if (reloaded) show(2, true);
       const warn = el('div', 'notice warn', 'The file changed since it was loaded, so this plan was not kept. Check your edit in step 2, then review the plan again. ');
       const back = el('button', 'btn ghost hv-go', 'Back to edit');
       back.type = 'button';
