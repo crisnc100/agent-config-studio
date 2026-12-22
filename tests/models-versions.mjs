@@ -238,7 +238,8 @@ console.log('\nmodels/versions: refusals write nothing');
       ['a name with digits', { family: 'opus', id: OPUS, name: 'opus55' }, 400, /2–24 lowercase letters/],
       ['no name', { family: 'opus', id: OPUS }, 400, /a name is required/],
       ['an id no list or default offers', { family: 'opus', id: 'claude-opus-9', name: 'opusnine' }, 400, /not a known version of opus/],
-      ['another family\'s id', { family: 'opus', id: DEFAULTS.models.sonnet, name: 'opussonnet' }, 400, /not a known version of opus/],
+      ['another family\'s id, naming that family', { family: 'opus', id: DEFAULTS.models.sonnet, name: 'opussonnet' }, 400, /is a version of sonnet, not opus\. Save it from sonnet's row/],
+      ['a name that would make the entry belong to no family', { family: 'sol', id: 'gpt-5.6-sol', name: 'gpt' }, 400, /would belong to no family, not of sol, so sol's pause would not hold it/],
       ['a family that is itself a version', { family: 'fable-prev', id: DEFAULTS.models.fable, name: 'fableold' }, 400, /itself a saved version of fable/],
       ['a saved version as the family', { family: 'opuspinned', id: NEXT, name: 'opusdeep' }, 400, /itself a saved version of opus/],
       ['an unknown family', { family: 'nope', id: NEXT, name: 'nopepinned' }, 400, /unknown model family/],
@@ -306,13 +307,17 @@ console.log('\nmodels/versions: pauses, usage and vendor hold a saved version li
   ok('...and opus itself', /every model for builder is paused/.test(run(h, '--role', 'builder').err));
   paused(['fable']);
   ok('a pause on fable holds the shipped fable-prev too', role(h, 'judge').family === 'sol');
+  write(studio(h, 'roles.json'), { version: 2, roles: { reviewer: { use: [{ family: 'opuspinned', effort: 'xhigh' }, 'astra'] }, builder: { use: ['opus'] }, judge: { use: ['sol-prev', 'astra'] } } });
+  paused(['sol']);
+  ok('a pause on sol holds the shipped sol-prev', role(h, 'judge').family === 'astra');
+  write(studio(h, 'roles.json'), { version: 2, roles: { reviewer: { use: [{ family: 'opuspinned', effort: 'xhigh' }, 'astra'] }, builder: { use: ['opus'] }, judge: { use: ['fable-prev', 'sol'] } } });
   paused(['opuspinned']);
   rv = role(h, 'reviewer');
   ok('a pause on opuspinned holds only it', rv.family === 'astra' && role(h, 'builder').family === 'opus', J(rv));
   paused(['claude']);
   ok('a Claude subscription pause holds it', role(h, 'reviewer').family === 'astra');
-  ok('pausedBy names the family pause for a member whose id names it', pausedBy('opuspinned', NEXT, [{ name: 'opus', kind: 'family' }]) === 'opus'
-    && pausedBy('opuspinned', NEXT, [{ name: 'sonnet', kind: 'family' }]) === null);
+  ok('pausedBy holds a member by its parent family, and by nothing its id merely contains', pausedBy('opuspinned', NEXT, [{ name: 'opus', kind: 'family' }], 'opus') === 'opus'
+    && pausedBy('opuspinned', NEXT, [{ name: 'opus', kind: 'family' }]) === null && pausedBy('opuspinned', NEXT, [{ name: 'sonnet', kind: 'family' }], 'opus') === null);
   fs.rmSync(studio(h, 'paused.json'));
 
   const NOW = Date.now();
@@ -337,6 +342,74 @@ console.log('\nmodels/versions: pauses, usage and vendor hold a saved version li
   write(studio(h, 'paused.json'), { version: 1, paused: [{ name: 'grok' }] });
   ok('pause effect: builder opus and reviewer opuspinned are one vendor', pauseEffect({ home: h }).sameVendor === 'claude', J(pauseEffect({ home: h })));
   ok('resolveRole agrees with model-id', resolveRole('reviewer', { home: h }).id === NEXT);
+}
+
+console.log('\nmodels/versions: only ids that stay versions of the family (f3), a pause holds only versions (f6)');
+{
+  const h = seedHome({ prefix: 'acs-versions-f3-' });
+  // terra repointed at sol's id, and at an id that names no family.
+  write(studio(h, 'models.json'), { version: 1, models: { terra: DEFAULTS.models.sol } });
+  const catalogs = readCatalogs({ home: h });
+  const reg = loadRegistry({ home: h });
+  const { knownVersions } = await import('../lib/models-catalog.js');
+  const terra = knownVersions({ family: 'terra', registry: reg.registry, defaults: reg.defaults, catalogs });
+  ok('terra on sol\'s id does not offer that id; its own shipped id stays', !terra.some((v) => v.id === DEFAULTS.models.sol) && terra.some((v) => v.id === DEFAULTS.models.terra), J(terra));
+  const refuse = async (body) => { try { await saveVersion({ confirm: true, catalogs, claudeVersion: '2.1.300', home: h, ...body }); return null; } catch (e) { return e; } };
+  const e1 = await refuse({ family: 'terra', id: DEFAULTS.models.sol, name: 'terrakeep' });
+  ok('saving it is refused, naming sol', e1?.status === 400 && /is a version of sol, not terra/.test(e1.message) && !fs.existsSync(familiesPath(h)), e1?.message);
+  write(studio(h, 'models.json'), { version: 1, models: { terra: 'gpt-5.5' } });
+  const e2 = await refuse({ family: 'terra', id: 'gpt-5.5', name: 'terrakeep' });
+  ok('an id that names no family is refused, saying so', e2?.status === 400 && /names no model family/.test(e2.message) && !fs.existsSync(familiesPath(h)), e2?.message);
+  ok('...and is not offered', !knownVersions({ family: 'terra', registry: loadRegistry({ home: h }).registry, defaults: reg.defaults, catalogs }).some((v) => v.id === 'gpt-5.5'));
+}
+{
+  const h = seedHome({ prefix: 'acs-versions-f6-' });
+  // A pinned entry named gpt on an id that names gpt itself: a version of nothing, so no pause on it reaches sol.
+  write(familiesPath(h), { version: 1, families: { gpt: { id: 'gpt-6-astra', track: false } } });
+  write(studio(h, 'roles.json'), { version: 2, roles: { judge: { use: ['sol', 'astra'] }, reviewer: { use: ['terra', 'astra'] } } });
+  write(studio(h, 'paused.json'), { version: 1, paused: [{ name: 'gpt' }] });
+  ok('a pause on an entry named gpt holds neither sol nor terra', role(h, 'judge').family === 'sol' && role(h, 'reviewer').family === 'terra', J([role(h, 'judge'), role(h, 'reviewer')]));
+  ok('...and the pause summary agrees', pauseEffect({ home: h }).roles.every((r) => !r.skipped.length), J(pauseEffect({ home: h }).roles));
+}
+
+console.log('\nmodels/versions: a saved version keeps a known version of its family (f4)');
+{
+  const h = seedHome({ prefix: 'acs-versions-f4-', catalogs: { ...defaultCatalogs(), codex: [...defaultCatalogs().codex, codexModel('gpt-6-nova', 'GPT-6-Nova')] } });
+  const srv = await startStudio(h);
+  try {
+    const famFile = familiesPath(h);
+    await srv.confirmed('/api/models/version', { family: 'opus', id: NEXT, name: 'opuspinned' }, famFile);
+    await srv.confirmed('/api/models/version', { family: 'opus', id: OPUS, name: 'opuskeep' }, famFile);
+    await srv.confirmed('/api/models/version', { family: 'terra', id: DEFAULTS.models.terra, name: 'terrakeep' }, famFile);
+    ok('(three saved versions, and nova synced at start)', families(h).opuspinned && families(h).opuskeep && families(h).terrakeep && families(h).nova?.id === 'gpt-6-nova', J(families(h)));
+    const v = await srv.get('/api/models');
+    ok('the view flags saved versions', rowOf(v, 'opuspinned').savedVersion === true && rowOf(v, 'terrakeep').savedVersion === true && rowOf(v, 'nova').savedVersion === false);
+    const set = async (family, id) => { const before = bytes(famFile); const r = await srv.post('/api/models/set', { family, id, confirm: true }); return { ...r, same: bytes(famFile) === before }; };
+    let r = await set('opuspinned', 'claude-opus-9');
+    ok('a typed id outside the known versions is refused, file unchanged', r.status === 400 && /saved version of opus, so it moves only to a known version of opus/.test(r.body?.error) && r.same, J(r));
+    r = await set('opuspinned', OPUS);
+    ok('an id another saved version holds is refused', r.status === 409 && /already saved as opuskeep/.test(r.body?.error) && r.same, J(r));
+    r = await set('opuspinned', DEFAULTS.models.sonnet);
+    ok('another family\'s id is refused, naming it', r.status === 400 && /is a version of sonnet, not opus/.test(r.body?.error) && r.same, J(r));
+    r = await set('opuspinned', 'claude-opus-5');
+    ok('an unsaved known version is allowed', r.status === 200 && r.body?.saved === true && families(h).opuspinned.id === 'claude-opus-5' && families(h).opuspinned.track === false, J(r));
+    const acc = await srv.post('/api/models/accept', { family: 'terrakeep', key: `retiring:${DEFAULTS.models.sol}` });
+    ok('Accept on a saved version goes through the same check: terra\'s retirement to sol\'s id is refused', acc.status === 400 && /is a version of sol, not terra/.test(acc.body?.error)
+      && families(h).terrakeep.id === DEFAULTS.models.terra, J(acc));
+    const before = bytes(famFile);
+    const un = await srv.post('/api/models/pin', { family: 'opuspinned', pinned: false });
+    ok('unpinning a saved version is refused, file unchanged', un.status === 409 && /pause would no longer hold it/.test(un.body?.error) && bytes(famFile) === before, J(un));
+
+    // The trap: nova, offered by its list, repointed at sol's id. A version of sol by the rule, but not a saved version.
+    r = await set('nova', DEFAULTS.models.sol);
+    ok('a synced family can still be repointed by a typed id (pinned)', r.status === 200 && families(h).nova.id === DEFAULTS.models.sol && families(h).nova.track === false, J(r));
+    const nv = rowOf(await srv.get('/api/models'), 'nova');
+    ok('...it is a version of sol by the rule, but not a saved version', nv.versionOf === 'sol' && nv.savedVersion === false, J(nv));
+    const unpin = await srv.post('/api/models/pin', { family: 'nova', pinned: false });
+    ok('...it can be unpinned', unpin.status === 200 && families(h).nova.track === undefined, J(unpin));
+    r = await set('nova', 'gpt-6-nova');
+    ok('...and pointed back at its own id', r.status === 200 && families(h).nova.id === 'gpt-6-nova', J(r));
+  } finally { await srv.stop(); }
 }
 
 assertRealHomesUnchanged(realBefore, ok);
