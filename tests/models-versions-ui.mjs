@@ -1,7 +1,7 @@
 /**
  * Saved versions in the Models panel, in the fake DOM against stubbed routes: the save form under a family's id row
  * and what it sends, how a saved version's row reads, its label wherever a role shows it, and switching a role's
- * model to a version in place and back, with the payload each Save sends. No server, no HOME.
+ * model to a version in place and back (builder settings included), with the payload each Save sends. No server, no HOME.
  */
 import { bootPage, routesFor, settle } from './fixtures/shell-page.mjs';
 
@@ -172,6 +172,78 @@ console.log('\nroles: labels and switching a model to a version in place');
   const ed = content(p).querySelector('.roles-detail');
   const sel = ed.querySelectorAll('.roles-member').find((x) => x.dataset.family === 'opus').querySelector('.roles-member-version');
   ok('an entry already in the lineup cannot be chosen twice', sel.querySelectorAll('option').find((o) => o.value === 'opuspinned').disabled === true);
+}
+console.log('\nroles: the builder settings follow a model swapped in place');
+{
+  const builder = (use, pick) => {
+    const v = view({ saved: true, use });
+    v.roles = [{ ...v.roles[0], name: 'builder', custom: false, defaults: null, pick }];
+    return v;
+  };
+  const v = builder([{ family: 'opus', own: 'medium' }, { family: 'astra', own: '' }], { mode: 'ordered', design: 'opus', exclude: ['opus', 'fable-prev'] });
+  const p = await boot({ m: models({ saved: true }), v });
+  const open = async () => {
+    if (!content(p).querySelector('.roles-detail')) {
+      button(content(p).querySelectorAll('.roles-row').find((r) => r.dataset.role === 'builder'), 'Edit').click();
+      await settle(10);
+    }
+    return content(p).querySelector('.roles-detail');
+  };
+  let ed = await open();
+  const vsel = () => ed.querySelectorAll('.roles-member .roles-member-version')[0];
+  const design = () => ed.querySelector('.roles-builder-design');
+  const skipped = () => ed.querySelectorAll('.roles-builder-exclude input').filter((c) => c.checked).map((c) => c.value).sort().join();
+  ok('(builder starts with opus as design preference and skipped)', design().value === 'opus' && skipped() === 'fable-prev,opus', J([design().value, skipped()]));
+  await change(vsel(), 'opuspinned');
+  ok('after the swap the design preference names the version, inside the lineup', design().value === 'opuspinned'
+    && !/outside builder lineup/.test(txt(design().querySelectorAll('option').find((o) => o.value === 'opuspinned'))), J([design().value, design().querySelectorAll('option').map(txt)]));
+  ok('...and the skip moves to it, once', skipped() === 'fable-prev,opuspinned', skipped());
+  p.state.v = builder([{ family: 'opuspinned', own: 'medium' }, { family: 'astra', own: '' }], { mode: 'ordered', design: 'opuspinned', exclude: ['opuspinned', 'fable-prev'] });
+  button(ed, 'Save').click();
+  await settle(20);
+  let sent = posts(p, '/api/models/roles/set').at(-1)?.body;
+  ok('Save sends the version in place with the design preference and skip on it', J(sent?.fields?.use) === J([{ family: 'opuspinned', effort: 'medium' }, 'astra'])
+    && sent.fields.pick.design === 'opuspinned' && J(sent.fields.pick.exclude) === J(['opuspinned', 'fable-prev']), J(sent));
+  ed = await open();
+  await change(vsel(), 'opus');
+  button(ed, 'Save').click();
+  await settle(20);
+  sent = posts(p, '/api/models/roles/set').at(-1)?.body;
+  ok('swapping back restores both', J(sent?.fields?.use) === J([{ family: 'opus', effort: 'medium' }, 'astra'])
+    && sent.fields.pick.design === 'opus' && J(sent.fields.pick.exclude) === J(['opus', 'fable-prev']), J(sent));
+}
+{
+  // Already skipped under both names: the swap leaves one entry, never two.
+  const v = view({ saved: true, use: [{ family: 'opus', own: '' }, { family: 'astra', own: '' }] });
+  v.roles = [{ ...v.roles[0], name: 'builder', custom: false, defaults: null, pick: { mode: 'ordered', exclude: ['opus', 'opuspinned'] } }];
+  const p = await boot({ m: models({ saved: true }), v });
+  button(content(p).querySelectorAll('.roles-row').find((r) => r.dataset.role === 'builder'), 'Edit').click();
+  await settle(10);
+  const ed = content(p).querySelector('.roles-detail');
+  // opuspinned is not in the lineup, so it can be chosen.
+  await change(ed.querySelectorAll('.roles-member .roles-member-version')[0], 'opuspinned');
+  button(ed, 'Save').click();
+  await settle(20);
+  const sent = posts(p, '/api/models/roles/set').at(-1)?.body;
+  ok('a swap onto an entry already skipped leaves no duplicate', J(sent?.fields?.pick?.exclude) === J(['opuspinned']) && !sent.fields.pick.design, J(sent));
+}
+{
+  // The pick buttons keep their behavior: taking opus out leaves its saved design preference and skip as they were.
+  const v = view({ saved: true, use: [{ family: 'opus', own: '' }, { family: 'astra', own: '' }] });
+  v.roles = [{ ...v.roles[0], name: 'builder', custom: false, defaults: null, pick: { mode: 'ordered', design: 'opus', exclude: ['opus'] } }];
+  const p = await boot({ m: models({ saved: true }), v });
+  button(content(p).querySelectorAll('.roles-row').find((r) => r.dataset.role === 'builder'), 'Edit').click();
+  await settle(10);
+  const ed = content(p).querySelector('.roles-detail');
+  ed.querySelectorAll('.roles-pick').find((b) => b.dataset.family === 'opus').click();
+  await settle(5);
+  ed.querySelectorAll('.roles-pick').find((b) => b.dataset.family === 'opuspinned').click();
+  await settle(5);
+  button(ed, 'Save').click();
+  await settle(20);
+  const sent = posts(p, '/api/models/roles/set').at(-1)?.body;
+  ok('remove and add by the pick buttons leave the builder settings on opus', J(sent?.fields?.use) === J(['astra', 'opuspinned'])
+    && sent.fields.pick.design === 'opus' && J(sent.fields.pick.exclude) === J(['opus']), J(sent));
 }
 {
   const p = await boot();

@@ -5673,6 +5673,11 @@ function roleEditor(role) {
       d.use = now.map((x) => (x === f ? to : x)).join(', ');
       if (d.own[f]) d.own[to] = d.own[f]; else delete d.own[to];
       delete d.own[f];
+      // The builder settings name the model too: the one that took its place keeps its design preference and skip.
+      if (d.pick) {
+        if (d.pick.design === f) d.pick.design = to;
+        if (d.pick.exclude.includes(f)) d.pick.exclude = [...new Set(d.pick.exclude.map((x) => (x === f ? to : x)))];
+      }
       delete M.writeErrors[key];
       paintPicks();
       paintMembers();
