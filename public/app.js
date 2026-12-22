@@ -4960,7 +4960,7 @@ function idsSection(m) {
     tr.appendChild(fam);
     tr.appendChild(el('td', 'models-id', r.id));
     tr.appendChild(el('td', 'models-name', r.displayName || '—'));
-    tr.appendChild(el('td', `models-source ${r.source}`, r.source === 'synced' ? (r.versionOf ? `saved version of ${r.versionOf}` : `synced from ${listLabel(m, r.vendor)}`)
+    tr.appendChild(el('td', `models-source ${r.source}`, r.source === 'synced' ? (r.savedVersion ? `saved version of ${r.versionOf}` : `synced from ${listLabel(m, r.vendor)}`)
       : r.source === 'override' ? 'your override' : 'default'));
     const al = el('td', 'models-alerts');
     const live = r.alerts.filter((a) => !a.dismissed);
@@ -5046,6 +5046,7 @@ function alertChip(row, a) {
 
 function modelDetail(r, m) {
   const tr = el('tr', 'models-detail');
+  tr.dataset.family = r.family;
   const td = el('td');
   td.colSpan = 5;
 
@@ -5069,10 +5070,12 @@ function modelDetail(r, m) {
   };
   save.onclick = submit;
   input.onkeydown = (e) => { if (e.key === 'Enter') submit(); };
-  edit.appendChild(input);
-  edit.appendChild(save);
-  // A saved version's name is on no list, so there is nothing to follow: no Pin or Unpin, only Remove.
-  if (synced && r.versionOf) {
+  // A saved version keeps the version it was saved at: no typed id, and its name is on no list, so no Pin or Unpin.
+  if (!r.savedVersion) {
+    edit.appendChild(input);
+    edit.appendChild(save);
+  }
+  if (r.savedVersion) {
     if (r.offered === false) {
       const remove = el('button', 'btn', 'Remove');
       remove.title = `Remove this saved version of ${r.versionOf} from families.json, the only file that changes. A role still using it must let go first`;
@@ -5102,6 +5105,7 @@ function modelDetail(r, m) {
   }
   td.appendChild(edit);
   if (refused) td.appendChild(el('div', 'scope-note', 'Edits are refused while the registry file is invalid.'));
+  if (r.savedVersion) td.appendChild(el('div', 'scope-note models-version-hint', `For another version, save it from ${r.versionOf}'s row.`));
   if (r.versions?.length) td.appendChild(versionForm(r));
 
   for (const a of r.alerts.filter((x) => x.message)) td.appendChild(el('div', 'models-message', a.message));
@@ -5222,13 +5226,17 @@ const changedMark = () => {
 const famLabel = (f) => (f ? f[0].toUpperCase() + f.slice(1) : '');
 const modelRow = (f) => M.data?.rows?.find((r) => r.family === f) || null;
 /** A version saved in families.json, whose name alone does not say which version it runs; null for any other model. */
-const savedVersion = (f) => { const r = modelRow(f); return r?.versionOf && r.source === 'synced' ? r : null; };
+const savedVersion = (f) => { const r = modelRow(f); return r?.savedVersion ? r : null; };
 /** "Opuspinned (<its display name>)" for a saved version, so a role shows the version it really runs; the plain name otherwise. */
 const modelLabel = (f) => { const r = savedVersion(f); return r ? `${famLabel(f)} (${r.displayName || r.id})` : famLabel(f); };
 /** The family a model follows and its versions, when there is more than one to choose between; else null. */
+const isVersionChoice = (r) => !!r?.versionOf && (r.source !== 'synced' || r.savedVersion);
+/** The family a model belongs to for switching versions: its parent when it is a version offered as one, else itself. */
+const versionGroup = (f) => { const r = modelRow(f); return isVersionChoice(r) ? r.versionOf : f; };
 function versionChoices(f) {
-  const base = modelRow(f)?.versionOf || f;
-  const versions = (M.data?.rows || []).filter((r) => r.versionOf === base).map((r) => r.family);
+  const base = versionGroup(f);
+  // A shipped -prev entry or a saved version; a synced family repointed at this one's id is not offered as one.
+  const versions = (M.data?.rows || []).filter((r) => r.versionOf === base && isVersionChoice(r)).map((r) => r.family);
   return versions.length ? [base, ...versions] : null;
 }
 const flavorOf = (family) => M.roles?.flavor.find((x) => x.family === family);
@@ -5556,6 +5564,30 @@ function roleEditor(role) {
     }
     : { name: '', use: '', own: {}, effort: '', alt: '', altOwn: {}, note: '' };
   const families = () => d.use.split(',').map((x) => x.trim()).filter(Boolean);
+  // Per model swapped in place: where it came from and the effort the swap gave it, so swapping back restores the original.
+  d.carry ??= {};
+  d.altCarry ??= {};
+  /**
+   * Move `from`'s effort to `to`, which took its place. An effort of its own goes along, offered or not; with none,
+   * `to` gets the effort `from` ran at only when it would otherwise run at another (a saved version has no default
+   * effort). Swapping straight back, untouched, restores what `from` had.
+   */
+  const carryEffort = (own, memo, from, to) => {
+    const back = memo[from];
+    delete memo[from];
+    if (back?.family === to && (own[from] || '') === back.set) {
+      if (back.own) own[to] = back.own; else delete own[to];
+      delete own[from];
+      return;
+    }
+    const origin = back ? { family: back.family, own: back.own } : { family: from, own: own[from] || '' };
+    const was = own[from] || d.effort || flavorOf(from)?.flavor.effort || '';
+    if (own[from]) own[to] = own[from];
+    else if (was && (d.effort || flavorOf(to)?.flavor.effort || '') !== was) own[to] = was;
+    else delete own[to];
+    delete own[from];
+    memo[to] = { ...origin, set: own[to] || '' };
+  };
   const box = el('div', 'models-detail roles-detail');
   const form = el('div', 'roles-form');
   const marked = (k) => role && !role.custom && role.defaults && differs(role.provenance, k, roleValue(role, k), role.defaults[k]);
@@ -5568,7 +5600,9 @@ function roleEditor(role) {
     f.appendChild(l);
     const sel = el('select', 'models-input roles-select roles-member-effort');
     sel.appendChild(el('option', null, 'role default')).value = '';
-    const saved = role ? (k === 'alt' ? (role.alt === family ? altMemberOf(role)?.own : '') : membersOf(role).find((m) => m.family === family)?.own) : '';
+    // An effort a swap carried here is kept like a saved one, shown as not offered where its list lacks it.
+    const carried = (k === 'alt' ? d.altCarry : d.carry)[family] ? value : '';
+    const saved = carried || (role ? (k === 'alt' ? (role.alt === family ? altMemberOf(role)?.own : '') : membersOf(role).find((m) => m.family === family)?.own) : '');
     const shown = effortOptions(sel, [family], value, saved || '');
     sel.value = shown;
     if (shown !== (value || '')) onchange(shown);
@@ -5671,12 +5705,13 @@ function roleEditor(role) {
       const now = families();
       if (to === f || now.includes(to)) { sel.value = f; return; }
       d.use = now.map((x) => (x === f ? to : x)).join(', ');
-      if (d.own[f]) d.own[to] = d.own[f]; else delete d.own[to];
-      delete d.own[f];
-      // The builder settings name the model too: the one that took its place keeps its design preference and skip.
+      carryEffort(d.own, d.carry, f, to);
+      // The builder settings name the model too. The two names trade places, so the one that took the place has the
+      // replaced one's design preference and skip, and swapping back undoes it exactly.
       if (d.pick) {
-        if (d.pick.design === f) d.pick.design = to;
-        if (d.pick.exclude.includes(f)) d.pick.exclude = [...new Set(d.pick.exclude.map((x) => (x === f ? to : x)))];
+        const trade = (x) => (x === f ? to : x === to ? f : x);
+        d.pick.design = trade(d.pick.design);
+        d.pick.exclude = d.pick.exclude.map(trade);
       }
       delete M.writeErrors[key];
       paintPicks();
@@ -5704,7 +5739,14 @@ function roleEditor(role) {
     altOwn.textContent = '';
     if (d.alt) altOwn.appendChild(ownSelect(d.alt, d.altOwn[d.alt], 'alt', (v) => { if (v) d.altOwn[d.alt] = v; else delete d.altOwn[d.alt]; }));
   };
-  alt.onchange = () => { d.alt = alt.value; paintAltOwn(); paintEffort(); };
+  alt.onchange = () => {
+    const prev = d.alt;
+    d.alt = alt.value;
+    // Between entries of one family (opus and a saved version of it) its effort comes along, as in the lineup.
+    if (prev && d.alt && prev !== d.alt && versionGroup(prev) === versionGroup(d.alt)) carryEffort(d.altOwn, d.altCarry, prev, d.alt);
+    paintAltOwn();
+    paintEffort();
+  };
   form.appendChild(altOwn);
   paintAltOwn();
   const note = field('What this role does', el('input', 'models-input roles-note'), 'note');
