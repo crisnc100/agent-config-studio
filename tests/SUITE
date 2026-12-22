@@ -179,6 +179,8 @@ tests/models-refresh.mjs                              ci:offline
 tests/models-agy.mjs                                  ci:offline
 # Families added from a CLI's model list (families.json): registry, model-id, roles, pauses, adoption. Temp HOMEs.
 tests/models-families.mjs                             ci:offline
+# A family's version saved as its own pinned entry for one role: save, switch, refusals, pauses and usage. Temp HOMEs.
+tests/models-versions.mjs                             ci:offline
 tests/memory.mjs                                      ci:offline
 tests/context-map.mjs                                 ci:offline
 # The ~/.gemini allow list, by every spelling of the folder.
@@ -217,6 +219,7 @@ tests/assist-files-ui.mjs                             ci:offline
 tests/skill-wizard-ui.mjs                             ci:offline
 tests/skill-wizard-multi-ui.mjs                       ci:offline
 tests/models-layout-ui.mjs                            ci:offline
+tests/models-versions-ui.mjs                          ci:offline
 # One name per thing in every view, no text under 11px, focus you can see; Packs' CLI status from the shared detector (temp HOMEs, stub CLIs).
 tests/ui-words.mjs                                    ci:offline
 # What the registry tells the Files page (temp HOME).

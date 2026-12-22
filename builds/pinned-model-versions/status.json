@@ -1,0 +1,13 @@
+{
+  "f1": { "status": "fixed", "response": "real" },
+  "f2": { "status": "fixed", "response": "real" },
+  "f3": { "status": "fixed", "response": "real" },
+  "f4": { "status": "fixed", "response": "real" },
+  "f5": { "status": "fixed", "response": "real" },
+  "f6": { "status": "fixed", "response": "real" },
+  "f7": { "status": "fixed", "response": "real" },
+  "x1": { "status": "deferred", "reason": "Raised by the fix check, after the one fix round. Needs an unsaved change of the role's own effort plus a version that does not list it; the select shows the effort that will be saved.", "fix": "Keep and mark the draft role effort during a version swap, as member efforts are." },
+  "x2": { "status": "deferred", "reason": "Raised by the fix check, after the one fix round. Needs two saved versions of one family and an effort edit between two swaps in one unsaved edit; the select shows the effort that will be saved.", "fix": "Start a new origin when the effort was edited since the last swap." },
+  "x3": { "status": "deferred", "reason": "Raised by the fix check, after the one fix round. Only a synced, unshipped family that its list has dropped can be removed, so shipped families such as opus are unaffected.", "fix": "Refuse to remove a family that a saved version belongs to, naming the version." },
+  "x4": { "status": "deferred", "reason": "Raised by the fix check, after the one fix round. Needs a saved version hand-named after an id prefix (gpt) plus a -prev family overridden to an id that names no family; the suggested name never does this.", "fix": "Never let a saved version be the parent of another entry." }
+}

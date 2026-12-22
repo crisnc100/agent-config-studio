@@ -484,6 +484,9 @@ from one vendor (so that vendor checks its own work).
   (*claude paused: reviewer → sol (skipped fable)*), and its `--json` carries
   `paused`, `skipped` and `altSkipped`. `ask-model --role` and the review
   gate's reviewer pool follow the same answer.
+- A pause on a family also holds its saved and shipped versions (a pause on
+  opus holds `opuspinned`), and a Claude weekly limit for one model counts for
+  its versions too. A pause on a saved version holds only that version.
 - A family you name yourself is never paused: `model-id opus`,
   `ask-model --family fable`, `REVIEW_REVIEWER=fable` and `/build opus` run as
   asked.
@@ -565,6 +568,26 @@ has copied the newer resolver.
 - Effort pickers offer only the efforts the family's list gives (a role picks
   from the efforts all its models accept).
 - Every write to `families.json` is recorded in history.
+
+**Saved versions.** To run one exact version of a family in one role while the
+family and every other role stay where they are, open the family's row under
+Model ids, pick a version (its list's models, the shipped default and the
+current id), keep or change the suggested name (`opuspinned`) and press **Save
+as separate version**. It becomes a pinned `families.json` entry of its own:
+`model-id opuspinned` prints that id, and the family keeps its id, its update
+alerts and **Accept**. A reset, an override, an accepted update or a sync of
+the family leaves the saved version alone. Its row says *saved version of
+opus* and takes no typed id: to run another version, save that one from the
+family's row. It has no Pin or Unpin, since its name is on no list to follow,
+and the server refuses to unpin it or move it to anything but an unsaved known
+version of its family. **Remove** takes it out of `families.json`, and is
+refused while a role still uses it. A version already saved, an id that would
+belong to another family (or to none), and a name that is taken, reserved,
+offered by a list or would make the entry belong to another family, are
+refused with the reason. An entry counts as a version of a family when it is
+pinned and its id names that family but not itself (`claude-opus-…` → opus),
+so the shipped `-prev` families are versions too. A synced family you pointed
+at another family's id stays a synced family, with its id, Pin and Unpin.
 
 **`acs install-model-id`** puts `model-id`, `ask-model` and `acs-agent` on your PATH:
 
@@ -667,6 +690,19 @@ In the Models panel, the **Roles** table edits and resets each role (your own
 roles can be added and deleted), and each family's row edits its flavor. Every
 save is versioned in history and refused if `roles.json` changed since the
 panel read it. A field the form does not know is refused, never dropped.
+
+A saved version shows with the version it runs, as in *Opuspinned (Opus 5.6)*.
+In a role's editor, a model that has saved versions gets a version select
+beside its effort: **follow opus** or one of its versions. Changing it swaps
+the model in place, in the same position and at the same effort: an effort of
+its own goes along (shown as not offered when the version's list lacks it),
+and a model running at its default effort gets that effort set, since a saved
+version has no default of its own. The builder's design preference and
+automatic-pick skips trade names with it, and choosing **follow opus** again
+switches all of it back. Changing the second opinion between opus and a saved
+version carries its effort the same way. A version already in the lineup
+cannot be chosen twice. Until a version is saved, the editor says where to
+save one.
 
 In **Models → Roles → builder → Edit**, choose **First available** (the
 default), **Random per task**, or **Jev task fit**. Random gives each eligible

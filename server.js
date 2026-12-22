@@ -42,7 +42,7 @@ import { codexProcessesUsingHome, stopProcesses } from './lib/usage/processes.js
 import { loadSeats } from './lib/usage/seats.js';
 import { readCursorUsage } from './lib/usage/cursor.js';
 import {
-  createModelsState, setModel, resetModel, dismiss, applySidecar, whereUsed, pinFamily, removeFamily,
+  createModelsState, setModel, resetModel, dismiss, applySidecar, whereUsed, pinFamily, removeFamily, saveVersion,
 } from './lib/models-panel.js';
 import { loadRegistry } from './lib/models.js';
 import { rolesView, setRole, resetRole, deleteRole, setFlavor, resetFlavor } from './lib/roles-panel.js';
@@ -1405,7 +1405,14 @@ export function createApp(opts = {}) {
   'POST /api/models/pin': async (req) => {
     requireStrict(req);
     const { family, pinned } = await objectBody(req);
-    return pinFamily({ family, pinned });
+    return pinFamily({ family, pinned, codexHomes: codexHomes() });
+  },
+  /** One known id of a family saved as its own pinned families.json entry, for a role to use; the family stays as it is. */
+  'POST /api/models/version': async (req) => {
+    requireStrict(req);
+    const { family, id, name, confirm } = await objectBody(req);
+    const s = await models.current();
+    return saveVersion({ family, id, name, confirm: confirm === true, catalogs: s.catalogs, claudeVersion: s.claudeVersion });
   },
   'POST /api/models/remove': async (req) => {
     requireStrict(req);
