@@ -577,12 +577,17 @@ as separate version**. It becomes a pinned `families.json` entry of its own:
 `model-id opuspinned` prints that id, and the family keeps its id, its update
 alerts and **Accept**. A reset, an override, an accepted update or a sync of
 the family leaves the saved version alone. Its row says *saved version of
-opus*; it has no Pin or Unpin, since its name is on no list to follow.
-**Remove** takes it out of `families.json`, and is refused while a role still
-uses it. A version already saved, or a name that is taken, reserved or offered
-by a list, is refused with the reason. An entry counts as a version of a
-family when it is pinned and its id names that family (`claude-opus-…` →
-opus), so the shipped `-prev` families are versions too.
+opus* and takes no typed id: to run another version, save that one from the
+family's row. It has no Pin or Unpin, since its name is on no list to follow,
+and the server refuses to unpin it or move it to anything but an unsaved known
+version of its family. **Remove** takes it out of `families.json`, and is
+refused while a role still uses it. A version already saved, an id that would
+belong to another family (or to none), and a name that is taken, reserved,
+offered by a list or would make the entry belong to another family, are
+refused with the reason. An entry counts as a version of a family when it is
+pinned and its id names that family but not itself (`claude-opus-…` → opus),
+so the shipped `-prev` families are versions too. A synced family you pointed
+at another family's id stays a synced family, with its id, Pin and Unpin.
 
 **`acs install-model-id`** puts `model-id`, `ask-model` and `acs-agent` on your PATH:
 
@@ -689,8 +694,13 @@ panel read it. A field the form does not know is refused, never dropped.
 A saved version shows with the version it runs, as in *Opuspinned (Opus 5.6)*.
 In a role's editor, a model that has saved versions gets a version select
 beside its effort: **follow opus** or one of its versions. Changing it swaps
-the model in place, in the same position and with its own effort, and
-choosing **follow opus** again switches back. A version already in the lineup
+the model in place, in the same position and at the same effort: an effort of
+its own goes along (shown as not offered when the version's list lacks it),
+and a model running at its default effort gets that effort set, since a saved
+version has no default of its own. The builder's design preference and
+automatic-pick skips trade names with it, and choosing **follow opus** again
+switches all of it back. Changing the second opinion between opus and a saved
+version carries its effort the same way. A version already in the lineup
 cannot be chosen twice. Until a version is saved, the editor says where to
 save one.
 
