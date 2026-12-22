@@ -26,3 +26,10 @@
 - A6: a saved version in use cannot be removed and the refusal names the role; unused, it can.
 - A7: a family pause, a subscription pause, an exhausted model-scoped weekly window and the reserve hold back a saved version; same-vendor detection sees its vendor.
 - A8: existing tests pass unchanged; nothing migrates or writes user files without a press.
+
+## Result
+
+- A1–A8 PASS. A1, A4 (order, efforts) and A6 also checked by the orchestrator through the real server on a throwaway copy of the live config, with both this branch's `model-id` and the installed one: only the reviewer changed (`opuspinned`, 5.6, xhigh, same position), builder, explorer, judge and sub-orchestrator stayed on 5.5, in-use removal was refused, and switching back restored every role.
+- A7 as built after review: a family pause holds that family and its pinned versions only; a model-scoped weekly limit counts for every entry whose id names the model.
+- Evidence: `tests/models-versions.mjs`, `tests/models-versions-ui.mjs`. No existing test changed. No browser check was run.
+- Review 2026-12-22-14-03-32-d6adc2: seven MEDIUM fixed, one LOW filed; the fix check's findings are deferred in `status.json`.
