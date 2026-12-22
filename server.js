@@ -1405,7 +1405,7 @@ export function createApp(opts = {}) {
   'POST /api/models/pin': async (req) => {
     requireStrict(req);
     const { family, pinned } = await objectBody(req);
-    return pinFamily({ family, pinned });
+    return pinFamily({ family, pinned, codexHomes: codexHomes() });
   },
   /** One known id of a family saved as its own pinned families.json entry, for a role to use; the family stays as it is. */
   'POST /api/models/version': async (req) => {
