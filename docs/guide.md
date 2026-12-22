@@ -906,9 +906,9 @@ are ignored unless test mode is explicitly enabled.
 
 ### Asking another model (`ask-model`)
 
-`ask-model` is what a skill runs to ask another model something. The flags
-that keep that call read-only and on the right model live in it, not in each
-skill.
+`ask-model` is what a skill runs to ask another model something from the
+terminal. The flags that keep that call read-only and on the right model live
+in it, not in each skill.
 
 - `ask-model --role advisor --prompt-file brief.md` asks the role's first
   family; `--family sol` asks one family by name. The effort is the role's (or

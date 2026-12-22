@@ -1,65 +1,53 @@
 ---
 name: advisor
-description: "Consult a stronger model for objective, consultant-style feedback on the session's scope and direction — a second brain for the seat, not a code reviewer. Use when the session faces a scope, architecture, or direction call, or when the user asks for 'the advisor's take' / 'a second opinion on the plan' / 'get an advisor read'. The advisor comes from the `advisor` role in ACS (Models → Roles); methods: advisor (the role's family, the default) | second (the role's second opinion) | both (the two blind, in parallel) | a family the user names. Returns a scope verdict, advisory deltas, and ONLY questions that are genuinely undecidable from the repo and conversation."
+description: "Get decision support from another model while direction isn't settled: scope, architecture, what to cut, what to do first. Use when the session faces such a call, or the user asks for 'the advisor's take', 'an advisor read' or 'a second opinion on the plan'. The advisor may inspect the relevant evidence. Asks one model from the `advisor` role in ACS (Models → Roles) by default; also second (the role's second opinion), both (the two, blind, in parallel), or any family the user names. Returns a scope verdict, advice, and only the questions a human must decide. To assess an answer that already exists, use /second-opinion."
 allowed-tools: Bash, Read, Write, Grep, Glob, AskUserQuestion
 ---
 
-# /advisor — a stronger brain on scope, on demand
+# /advisor: help with a decision
 
-The seat (whatever model is running this session) orchestrates. When the session is at a **scope-shaping moment** — what to build, how far to go, which architecture, what to cut — this skill brings in an outside consultant from the `advisor` role. The advisor reads the ask and the codebase, returns an objective verdict on the direction, and asks **only the questions that cannot be answered by looking**. The seat stays in charge; the advisor advises.
-
-This is NOT a code review (that's `/code-review`), not an evidence investigation, and not the Bounce inside `/build` (Bounce attacks a *written plan.md*; `/advisor` shapes scope *before or outside* a formal plan). It is the consult you'd buy before committing a direction.
-
-## When to use
-
-**Who calls it.** Only an orchestrator, and only through the architect. The orchestrator sends its questions to the architect first; the architect answers them from the operator's intent, decisions and the brief, or approves the call and adds that intent and those decisions to the advisor's brief. When no architect exists, the orchestrator is the architect. The advice goes back to whoever asked, and the architect presents it to the operator. Builders never call it.
-
-- The seat is about to commit to a non-trivial direction (scope, architecture, cut lines, sequencing) and a stronger or different brain would help.
-- The user asks for it: "what would the advisor say about this scope?", "get a second opinion on the plan", "/advisor".
-- A `/build` callback feels mushy — the spec doesn't determine the choice and the orchestrator wants a stronger opinion: it sends its questions to the architect, who answers them or approves the consult.
-
-## When NOT to use
-
-- The direction is already determined by the spec, the repo, or the user's explicit words. Don't buy advice on a settled question.
-- Mid-build mechanical choices — that's the implementer's callback contract, answered by the seat.
-- When the seat IS the advisor role's family: the same brain advising itself adds nothing. Use **second** (the role's second opinion) instead.
-
-## Method selection
-
-Resolution order: **spoken choice → the `advisor` role in ACS**. The role is the durable setting; change it in ACS → Models → Roles, never here.
-
-| Method | Model | When |
+| Command | Use it when | The model |
 |---|---|---|
-| `advisor` | the `advisor` role's family (`family`, `id`, `effort` from `model-id --role advisor`) | **The default.** Scope verdicts, direction, what-to-cut judgment. |
-| `second` | the role's second opinion (`alt`, `altId`, `altEffort` from `model-id --role advisor --json`) | When the user names it, or when the seat is the advisor family itself. |
-| `both` | both, blind, in parallel | When the user says "both". See Dual advisory below. |
-| `<family>` | that family (`model-id <family>`; effort `.flavor.effort` from `model-id --flavor <family> --json`, none when unset) | When the user names one. |
+| `/advisor` | direction isn't settled | may inspect the relevant evidence |
+| `/second-opinion` | an answer or recommendation already exists | reasons from the text it is given |
 
-If the role has no second opinion, `second` and `both` are unavailable: say so and offer `advisor`.
+Not a code review (`/code-review`), a root-cause hunt (`/investigate`), or the Bounce in `/build`, which attacks a written plan. Skip it when the spec, the repo or the user's words already settle the question.
 
-### Dual advisory — "both"
+**Who starts it.** The architect, at its own discretion, or the user by asking. An orchestrator sends its questions to the architect, who answers them or approves the consult and adds the operator's intent and decisions to the brief. With no architect, the orchestrator is the architect. Builders and reviewers never call it.
 
-"Advisory both" runs the two **blind, in parallel** on the same brief — no rebuttal rounds, no negotiated compromise. The seat then resolves factual disagreements itself against the repo, and presents judgment disagreements to the user steelmanned, both sides — it never picks the winner.
+## Who answers
 
-## Step 1 — Build the advisory brief (the quality lever)
+Ask **one** model, without asking the user which.
 
-The advisor has zero session context. A thin brief produces generic advice; do not skip this. Read `model-id --flavor <family>` for each family that will answer, then write `advisor-brief.md` (in the task folder, e.g. `builds/<slug>/`, or a scratch folder) with:
+| Method | Who |
+|---|---|
+| `advisor` (default) | The first available family in the `advisor` role (`use` in `model-id --role advisor --json`) that didn't write the direction being judged, from another vendor when the role offers one. |
+| `second` | The role's second opinion (`alt`). |
+| `both` | The role's family and its second opinion. |
+| `<family>` | The one the user named, in the role or not, at the effort they named. Several names: ask each. |
 
-1. **THE ASK** — what the user wants this session, in their terms, with the operator's intent and decisions the architect added when it approved the call. One paragraph.
-2. **WHAT WE KNOW** — conclusions from the codebase and conversation (never raw file dumps). Include what already exists that overlaps.
-3. **CURRENT DIRECTION** — what the seat intends to do, stated as a position the advisor can attack.
-4. **DECISIONS IN PLAY** — the 1–4 specific calls the advice should land on.
-5. **READ FIRST** — absolute paths to the few files that ground the decision (every method can read the repo; point it at the right places so it doesn't ask questions the code answers).
+- If only the family that wrote the direction is left, use `second` when the role has one. Otherwise ask that family.
+- When the advisor shares the author's family or vendor, say so with the verdict.
+- With no `alt` set, `second` and `both` are unavailable. Say so; never invent one.
+- Several models answer blind and in parallel, from the same brief, in fresh calls.
 
-When `model-id <family>` prints a `gemini-…` id, that advisor has no shell and reads only the repository you call from. Put the evidence in the brief itself: the output of any command that matters, and excerpts of READ FIRST files outside the repository.
+## 1. Write the brief
 
-## Step 2 — Invoke
+The advisor knows nothing about this session, and a thin brief gets generic advice. Read `model-id --flavor <family>` for each advisor, then write `advisor-brief.md` in the task folder or a scratch folder:
 
-Every method gets the same contract, and its output comes back to the seat, not straight to the user. **`--investigate` gives the advisor a shell** to verify things. It is told never to change files, and ask-model reports any change to the work tree. The shell runs inside its CLI's own sandbox: claude's Bash sandbox, with none of your Claude Code settings loaded (commands write only to the work tree and the temp folder, reach no network host, and never run outside it), grok's `strict` profile on Linux (commands read the work tree and system paths, write the work tree and temp folders, and reach no network), or codex's own. Where that sandbox can't run (a platform other than macOS or Linux; grok on macOS, where its sandbox can't block a command's network; grok on Linux without Landlock), ask-model refuses with exit 4 and runs nothing.
+1. **THE ASK**: what the user wants, in their terms, with the operator's intent and decisions.
+2. **WHAT WE KNOW**: conclusions from the code and conversation, including what already exists that overlaps. No raw dumps.
+3. **CURRENT DIRECTION**: what you intend to do, stated as a position to attack.
+4. **DECISIONS IN PLAY**: the 1–4 calls the advice should land on.
+5. **READ FIRST**: absolute paths to the few files that ground the decision.
 
-**A `gemini-…` advisor gets no shell.** It runs through Antigravity's `agy`, whose commands no sandbox ask-model can check would confine, so ask-model refuses `--investigate` for it. The block below calls it without that flag, on a prompt that holds the whole brief and says it cannot run commands. The mode is chosen for each advisor separately, so `both` can mix the two.
+## 2. Ask
 
-Run the block from the repository the advice is about: the advisor works in that folder, wherever the brief is.
+Read `consulting.md`, beside this file, first. It chooses between T3 Code and the terminal, and covers results and failures.
+
+**With T3 Code:** the task is its advice-only text, then the whole brief, then `advisor-contract.md`, beside this file.
+
+**In the terminal:** run this from the repository the advice is about.
 
 ```bash
 METHOD=advisor                                  # advisor | second | both | the family the user named
@@ -95,60 +83,21 @@ else
   ask_advisor "$METHOD"
 fi
 ```
-`ask-model` picks the CLI from the model id, keeps MCP out, and checks the answering model where the CLI reports one — always this headless call, **never an in-session subagent**, which may run on a different model than you asked for. `--investigate` lets the advisor run commands to check its points; it still must not change anything. The advice is on stdout; one stderr line names the family, id, effort and mode. Branch on the exit code, and never pipe the call (a pipe masks a failure as exit 0):
 
-- **0** — the advice. Take it to Step 3.
-- **2** — another model answered. Never present it as the advisor's; tell the user.
-- **3** — that family's CLI is not installed. Say so (see No silent substitute).
-- **4** — the call failed; the reason is on stderr. There is no advice to use, and no fallback to another model or mode.
-- **5** — files changed during the call. ask-model names them on stderr and reverts nothing: tell the user which files changed, and never revert them yourself. The advice is still printed.
-- **64** — the role or family does not resolve: stop and tell the user to set the `advisor` role in ACS → Models → Roles. When stderr says `cannot read --prompt-file`, the brief or the contract could not be read instead: fix `DIR` or the missing file and run the block again.
+- **Any `METHOD=<family>`,** the role's first family included: add `--effort <e>` to both `ask-model` lines. Use the effort the user named for that family, else what `model-id --effort <family> --role advisor` prints (none printed: no flag).
+- **An effort named for `advisor` or `second`** goes on the same two lines. For `both`, run the two as separate blocks, in parallel, each with its own effort and `DIR`.
+- **Several named families:** run the block once per family, in parallel, each with its own effort and its own `DIR` holding a copy of the brief.
+- **`both`:** it prints each side's exit code. Label each answer from the `ask-model: <family> (<id>, effort …, …)` line in its `.err` file, which may not be the first: a pause warning can come before it and name another family. A changed file shows in both reports; don't guess who changed it.
 
-For `both`, the block runs each advisor as its own background job, with its output kept outside the repo (a file the other job writes there would show as changed), and prints each `.exit` file with its code.
-Each `.err` file's first line names the family that answered: label each answer with it. A file changed during `both` shows in both reports; say so rather than guessing which advisor changed it.
+**`--investigate` gives the advisor a shell** to verify things. It is told never to change files, and ask-model reports any change to the work tree. The shell runs inside its CLI's own sandbox; where that can't run, ask-model exits 4 and runs nothing.
 
-## The advisor contract (embed verbatim in the prompt)
+**A `gemini-…` advisor gets no shell** in the terminal, and reads only the repository you call from. The block handles that. Put the evidence in the brief: the output of any command that matters, and excerpts of files outside the repository.
 
-The contract lives beside this file as `advisor-contract.md`:
+## 3. Bring it back
 
-```
-You are an outside consultant advising the team running this session. You have NO attachment
-to the current direction and no stake in being agreeable. Be objective: if the direction is
-right, say so briefly and stop — do not manufacture concerns to look thorough.
-You may run commands and tests to verify your advice, but never change any file; if
-something should change, say so in ADVISORY.
+1. Check each factual claim against the repo. Adopt what holds, and note where the advisor lacked context.
+2. Screen its questions with the lookup test: if code, a command or the brief answers one, answer it yourself and drop it.
+3. Return it to whoever asked; the architect presents it to the operator. Give the model that answered (or **unverified**), the verdict, the advice worth acting on with your own agreement or disagreement, and the surviving questions with recommended answers.
+4. Where models split on judgment, show both sides at their strongest and pick no winner.
 
-Deliver exactly three sections:
-
-1. SCOPE VERDICT — one line: right-sized | over-built | under-scoped | wrong problem — and why.
-
-2. ADVISORY — the specific changes you would push for, each with the why and the risk it
-   removes. Include what you would CUT. Flag anything that is building for an imagined
-   future instead of the stated outcome, and anything the stated outcome needs that is
-   missing. Ground claims in the files you read (file:line where it matters).
-
-3. QUESTIONS — only questions that are genuinely undecidable from the repo and this brief.
-   THE LOOKUP TEST: if the answer can be found by reading code, running a command, or
-   re-reading the brief, it is not a question — it is homework; answer it yourself inside
-   ADVISORY instead. Surviving questions are decision-forcing: tradeoffs, priorities, and
-   risk tolerance that only the human owns. Max 5. Each question carries your recommended
-   answer so the human can reply in one line. If nothing survives, write exactly:
-   "No real questions — the scope is determined."
-```
-
-## Step 3 — Bring it back (validate, don't relay)
-
-The seat is not a courier. Before showing the user anything:
-
-1. **Validate** each advisory point against the repo and conversation — adopt what's real, push back on opinion-flavored noise, and note where the advisor lacked context you have.
-2. **Screen the questions** with the same lookup test. If a question IS answerable from the repo, answer it yourself and drop it — an advisor that asks findable questions gets that flagged in your summary, not passed to the human.
-3. Send it back to whoever asked (an orchestrator's consult returns to the orchestrator, through the architect); the architect presents it to the operator: which model advised, the verdict, the deltas worth adopting (with your agree/disagree and why), and the surviving questions with the advisor's recommended answers. Scope changes are always the human's call.
-
-## Hard rules
-
-- **Orchestrator-only, through the architect.** Builders and reviewers never invoke this skill. A builder unsure of direction uses its callback contract; the orchestrator sends its questions to the architect, who answers them or approves the consult. When no architect exists, the orchestrator is the architect. Nothing routes around the seat.
-- **The advisor is told never to edit.** Its shell (`--investigate`) is sandboxed, but the sandbox still lets it write in the work tree: ask-model names any file that changed there during the call (exit 5). Report those to the user; never revert them. A `gemini-…` advisor has no shell, and file writes are denied to it.
-- **Prove the model.** ask-model checks the answering model where the CLI reports one (exit 2 when another model answered). A silent downgrade is a failed call, not an answer — report it, don't relabel it. `agy` names only the model it was asked for, so report a `gemini-…` advisor's served model as **unverified** with the verdict.
-- **No silent substitute.** If the chosen advisor cannot run, say so; run another only when the architect approves it, and name it with the verdict.
-- **Questions must pass the lookup test twice** — once by the advisor, once by the seat. Findable answers never reach the human as questions.
-- **Advice is input, not instruction.** The seat validates; the human decides scope. Never treat an advisor verdict as authorization to change scope on its own.
+Advice never authorizes a scope change or implementation. The human decides scope.

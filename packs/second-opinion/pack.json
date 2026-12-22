@@ -4,10 +4,10 @@
   "version": "1.0.0",
   "summary": "Asks one or more other models what they think of an answer, and shows each reply side by side.",
   "explain": {
-    "what": "The second-opinion skill sends the latest answer or recommendation, with the conversation around it, to another model and brings back its view. The models it offers come from your advisor and reviewer roles in ACS; you can also name any family.",
-    "does": "Day to day you say 'what does <family> think?' or 'ask all of them'. Each model answers read-only and blind to the others, through ask-model, which checks that the model asked for is the one that answered (where its CLI reports one). You get every answer labeled plus a short note on where they agree and disagree. It never picks a winner for you. ask-model comes with model-id (acs install-model-id); the pack will not install until both are on your PATH.",
+    "what": "The second-opinion skill sends the latest answer or recommendation, with the conversation around it, to another model and brings back its view. It asks one model by default, from your second-opinion role in ACS or, without one, your advisor and reviewer roles; you can also name any family, or ask them all.",
+    "does": "Day to day you say 'get a second opinion', 'what does <family> think?' or 'ask all of them', or your main agent decides to ask. Each model answers blind to the others, through ask-model, which keeps the call read-only and checks that the model asked for is the one that answered (where its CLI reports one). You get every answer labeled, plus your agent's check of the facts and a short note on where they agree and disagree. It never picks a winner for you. T3 Code is optional: in a session that has its delegation tool, the models run there instead, where you can watch them, and no edits, no tools is an instruction rather than an enforced limit. ask-model comes with model-id (acs install-model-id); the pack will not install until both are on your PATH.",
     "changes": [
-      "~/.claude/skills/second-opinion/, ~/.codex/skills/second-opinion/ and ~/.gemini/config/skills/second-opinion/ (the skill, for the CLIs you have)",
+      "~/.claude/skills/second-opinion/, ~/.codex/skills/second-opinion/ and ~/.gemini/config/skills/second-opinion/ (the skill and the guide to asking another model, for the CLIs you have)",
       "~/.agent-config-studio/roles.json, only for the advisor and reviewer roles you choose at install if not set yet (no model is set for you; kept after uninstall)"
     ],
     "undo": "Uninstalling removes the skill folders. A file you edited after installing is kept and reported."
@@ -18,23 +18,23 @@
       {
         "id": "pick",
         "label": "Pick a model",
-        "what": "Name one, or say \"all\".",
+        "what": "Name one or \"all\", or let the role choose.",
         "who": "you"
       },
       {
         "id": "send",
         "label": "Send it",
-        "what": "Only the situation, not your conclusion.",
+        "what": "The answer, its context and your question.",
         "who": "agent"
       },
       {
         "id": "ask",
         "label": "Its take",
-        "what": "One family, or every offered one.",
+        "what": "One family, or each one you ask for.",
         "who": "role",
         "role": "advisor",
         "also": "reviewer",
-        "note": "the one you name, or all of them",
+        "note": "one by default, the ones you name, or all of them",
         "use": "both"
       },
       {
@@ -75,11 +75,14 @@
         "packs/second-opinion/skills/claude/second-opinion/SKILL.md",
         "packs/second-opinion/skills/codex/second-opinion/SKILL.md"
       ],
+      "skillReferences": {
+        "second-opinion": ["packs/shared/consulting.md"]
+      },
       "explain": {
         "changes": [
-          "~/.claude/skills/second-opinion/SKILL.md (Claude Code; Grok reads this folder too)",
-          "~/.codex/skills/second-opinion/SKILL.md (Codex)",
-          "~/.gemini/config/skills/second-opinion/SKILL.md (Antigravity)"
+          "~/.claude/skills/second-opinion/SKILL.md and consulting.md (Claude Code; Grok reads this folder too)",
+          "~/.codex/skills/second-opinion/SKILL.md and consulting.md (Codex)",
+          "~/.gemini/config/skills/second-opinion/SKILL.md and consulting.md (Antigravity)"
         ]
       }
     }

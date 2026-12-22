@@ -144,7 +144,8 @@ Each part is `{ id, title, default, kind, harnesses, files, explain }`:
   `bin/install-worktree.mjs` and `tools/worktree/`, which ACS already ships, rather than copying them.
 - `skillReferences` — optional for skill parts. Maps a skill folder name to package-relative source files
   copied by filename beside each installed `SKILL.md`. For example, `pr` and `pr-review` each install
-  their own copy of `packs/shared/github-communication.md`.
+  their own copy of `packs/shared/github-communication.md`, and `advisor` and `second-opinion` each
+  install `packs/shared/consulting.md`.
 - `explain` — inherits the pack's `explain` and overrides only the fields that differ. Its `changes` is always its
   own and never empty.
 
