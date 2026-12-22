@@ -1009,6 +1009,9 @@ a { color: var(--accent); }
 }
 .models-input:focus { border-color: var(--accent-dim); }
 .models-edit .btn { padding: 4px 12px; font-size: 12px; }
+.models-version { flex-wrap: wrap; margin: 8px 0 2px; }
+.models-version .models-version-id { max-width: 320px; }
+.models-version .models-version-name { max-width: 180px; }
 .models-message { font-size: 12px; color: var(--amber); margin: 6px 0; white-space: pre-wrap; }
 .models-where { margin-top: 10px; }
 .models-where-hit { display: flex; gap: 12px; font-size: 12px; padding: 2px 0; min-width: 0; }
@@ -1317,6 +1320,7 @@ a { color: var(--accent); }
 .btn.roles-pick.on { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 12%, var(--panel-2)); }
 .roles-pick-n { display: inline-grid; place-items: center; min-width: 16px; height: 16px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--accent); color: var(--bg); }
 .roles-member { display: flex; flex-direction: column; gap: 4px; min-width: 120px; }
+.roles-member-version { font-size: 12px; }
 .roles-alt-own:empty { display: none; }
 .roles-field .models-input { max-width: none; width: 100%; box-sizing: border-box; color: var(--text); }
 .roles-field textarea.models-input { font-family: var(--sans); font-size: 12px; resize: vertical; }
