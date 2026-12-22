@@ -29,7 +29,7 @@
 
 ## Result
 
-- A1–A8 PASS. A1, A4 (order, efforts) and A6 also checked by the orchestrator through the real server on a throwaway copy of the live config, with both this branch's `model-id` and the installed one: only the reviewer changed (`opuspinned`, 5.6, xhigh, same position), builder, explorer, judge and sub-orchestrator stayed on 5.5, in-use removal was refused, and switching back restored every role.
+- A1 and A3–A8 PASS. A2 passes except when the family is overridden to another vendor's model: its shipped default is then not offered (filed LOW f8). A1, A4 (order, efforts) and A6 also checked by the orchestrator through the real server on a throwaway copy of the live config, with both this branch's `model-id` and the installed one: only the reviewer changed (`opuspinned`, 5.6, xhigh, same position), builder, explorer, judge and sub-orchestrator stayed on 5.5, in-use removal was refused, and switching back restored every role.
 - A7 as built after review: a family pause holds that family and its pinned versions only; a model-scoped weekly limit counts for every entry whose id names the model.
 - Evidence: `tests/models-versions.mjs`, `tests/models-versions-ui.mjs`. No existing test changed. No browser check was run.
 - Review 2026-12-22-14-03-32-d6adc2: seven MEDIUM fixed, one LOW filed; the fix check's findings are deferred in `status.json`.
