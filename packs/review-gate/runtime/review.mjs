@@ -1763,7 +1763,9 @@ function warnMissingPlan(branch) {
   if (plan) console.warn(`Warning: review without --plan found ${plan}`)
 }
 
-function reviewContext(branch) {
+// `open` holds the (record, finding) pairs this review is handed as open findings: the review is told to check those
+// again, so they are left out of "Already decided" rather than given both instructions.
+function reviewContext(branch, open = []) {
   warnMissingPlan(branch)
   let context = ''
   if (PLAN_PATH) {
@@ -1786,7 +1788,7 @@ function reviewContext(branch) {
     }) : []
   })
   for (const review of entries.filter((e) => e.type === 'review' && e.branch === branch && e.repoId === repoId))
-    for (const finding of (review.findingDetails || []).filter((f) => isFiled(f) || isPreExisting(f)))
+    for (const finding of (review.findingDetails || []).filter((f) => (isFiled(f) || isPreExisting(f)) && !open.some((o) => o.record === review.id && o.id === f.id)))
       decided.push({ ...finding, review: review.id, finding: finding.id, decision: isPreExisting(finding) ? 'pre-existing' : 'filed' })
   if (decided.length) context += `Already decided; don't re-raise without new evidence:\n${JSON.stringify(decided)}\n`
   return context
@@ -5834,12 +5836,11 @@ function startWatch(kind) {
   startWatch('review')
   const diff = diffBlock(sections)
   refuseLinkedReviews()
-  CONTEXT = reviewContext(branch)
   // The branch's open findings reach both reviewers as checks to make; the phase ones are recorded, so a Grade's close
   // can mark them carried to this review. Not on a --code-only run: phase reviews are never closed, so every later
   // phase review would be handed the same findings again.
   const open = EVAL_MODE || hasFlag('--code-only') ? { text: '', ids: [] } : openFindingsNow(branch, SLICE && { paths: SLICE, files: sliceFileList || [] })
-  CONTEXT += open.text
+  CONTEXT = reviewContext(branch, open.ids) + open.text
   if (!sections.files.length) {
     console.log(`Nothing to review — no diff against ${BASE}.`)
     process.exit(0)
