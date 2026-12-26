@@ -24,10 +24,10 @@ const ROOT = path.dirname(fileURLToPath(new URL('.', import.meta.url)));
 const TURN_MS = 300_000;
 const WRITE_TOOLS_GROK = ['write', 'search_replace', 'run_terminal_command'];
 
-// Offline mode runs only checks that need no harness binary and no network.
-// Default (unset) is the full local gate. Do not treat a green offline run as
-// a containment pass — tests/phase1.mjs fails closed when no harness is
-// detected, and that behavior is the point of the live suite.
+// The offline group defaults ACS_SUITE to offline to avoid harness and network
+// checks in a decoy HOME. A green offline run cannot prove containment.
+// With ACS_SUITE unset, verify.sh and direct runs exercise live containment
+// and must fail closed when no harness is detected.
 const OFFLINE = process.env.ACS_SUITE === 'offline';
 
 const OFFLINE_SKIPPED = [

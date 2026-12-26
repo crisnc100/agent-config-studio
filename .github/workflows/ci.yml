@@ -66,8 +66,6 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq dash zsh
       - name: offline suite
-        env:
-          ACS_SUITE: offline
         # --jobs 4: one file per core of the Linux runner. The files mostly
         # wait on servers and children, but some assert wall-clock deadlines,
         # so more files than cores risks a false red on the required check.

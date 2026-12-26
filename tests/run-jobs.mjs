@@ -354,6 +354,28 @@ console.log('\nrun.mjs decoy HOME: negative control and isolation');
   ok('node tests/run.mjs --local leaves HOME unchanged', r.status === 0, `${r.status}\n${r.out}`);
 }
 {
+  const root = tree({
+    'tests/SUITE': 'tests/suite-env.mjs ci:offline ci:g\n',
+    'tests/suite-env.mjs': "console.log('suite=' + JSON.stringify(process.env.ACS_SUITE));",
+  });
+  for (const [pick, input, expected] of [
+    ['offline', undefined, 'offline'],
+    ['offline', '', 'offline'],
+    ['offline', 'live', 'live'],
+    ['--local', undefined, undefined],
+    ['g', undefined, undefined],
+  ]) {
+    const env = { ...process.env };
+    delete env.ACS_SUITE;
+    if (input !== undefined) env.ACS_SUITE = input;
+    for (const args of [[pick], [pick, '--jobs', '2']]) {
+      const r = spawnSync(process.execPath, [RUNNER, '--root', root, ...args], { encoding: 'utf8', env });
+      ok(`${args.join(' ')}: ACS_SUITE ${JSON.stringify(input)} → ${JSON.stringify(expected)}`,
+        r.status === 0 && r.stdout.split('\n').includes('suite=' + JSON.stringify(expected)), r.stdout + r.stderr);
+    }
+  }
+}
+{
   const checkBuilder = `if (process.env.ACS_BUILDER !== undefined) { console.error('ACS_BUILDER reached the test:', process.env.ACS_BUILDER); process.exit(15); }`;
   for (const [suite, args] of [['tests/b.mjs ci:g\n', ['g']], ['tests/b.mjs ci:g\n', ['g', '--jobs', '2']], ['tests/b.mjs local # needs home\n', ['--local']]]) {
     const r = run(suite, { 'tests/b.mjs': FILE('b', { extra: checkBuilder }) }, args, { ACS_BUILDER: '1' });

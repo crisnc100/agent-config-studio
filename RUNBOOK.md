@@ -149,9 +149,10 @@ The file's header spells out the format.
   the real home itself and fails on a difference. Guard `j` in
   `tests/guards.mjs` fails code that finds the home through the passwd
   database (`userInfo().homedir`, `getpwuid`), which would bypass the
-  per-file `HOME`. To run the offline group as CI does:
-  `ACS_SUITE=offline node tests/run.mjs offline --jobs 4`; without
-  `ACS_SUITE`, `tests/phase1.mjs` runs live.
+  per-file `HOME`. Run `node tests/run.mjs offline --jobs 4` as CI does.
+  The offline group sets `ACS_SUITE=offline` for its children when the variable
+  is unset or empty. With `ACS_SUITE` unset, `./verify.sh` and a direct
+  `node tests/phase1.mjs` run the live containment checks.
 - CI (`.github/workflows/ci.yml`) shows eight checks. `syntax` checks JavaScript
   syntax and `guards` runs the static checks. `offline` runs the offline group
   with `--jobs 4` and `ACS_SUITE=offline` on Node 20.0.0, the declared minimum.
