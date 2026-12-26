@@ -324,6 +324,7 @@ packs/review-gate/tests/review.slices.test.mjs        ci:packs ci-only
 packs/review-gate/tests/review.stackbase.test.mjs     ci:packs ci-only
 packs/review-gate/tests/review.test.mjs               ci:packs ci-only
 packs/review-gate/tests/review.lanes.test.mjs         ci:packs ci-only
+packs/review-gate/tests/review.lookup.test.mjs        ci:packs ci-only
 packs/review-gate/tests/review.tier.test.mjs          ci:packs ci-only
 packs/review-gate/tests/review.usage.test.mjs         ci:packs ci-only
 packs/review-gate/tests/review.watch.test.mjs         ci:packs ci-only
