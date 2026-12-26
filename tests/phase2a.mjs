@@ -254,10 +254,55 @@ async function withHiddenGrok(fn) {
   }
 }
 
+// Fake CLIs that append each invocation's argv to one log, so a check can
+// count exactly which runs a code path started.
+async function withRecordingClis(fn) {
+  const origHome = process.env.HOME;
+  const origPath = process.env.PATH;
+  const home = makeTemp('acs-rec-home-');
+  const pathDir = makeTemp('acs-rec-path-');
+  const log = path.join(home, 'invocations.log');
+  const homeBin = path.join(home, '.local', 'bin');
+  fs.mkdirSync(homeBin, { recursive: true });
+  const script = (name) => `#!/bin/sh\nprintf '%s %s\\n' "${name}" "$*" >> '${log}'\necho "${name} 9.9.9-rec"\n`;
+  for (const name of ['claude', 'grok']) fs.writeFileSync(path.join(homeBin, name), script(name), { mode: 0o755 });
+  for (const name of ['grok', 'codex']) fs.writeFileSync(path.join(pathDir, name), script(name), { mode: 0o755 });
+  let stripped = origPath;
+  for (const name of ['claude', 'grok', 'codex']) stripped = pathWithoutBinary(stripped, name);
+  process.env.HOME = home;
+  process.env.PATH = [pathDir, stripped].join(path.delimiter);
+  const runs = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : []);
+  try {
+    return await fn({ home, runs });
+  } finally {
+    process.env.HOME = origHome;
+    process.env.PATH = origPath;
+    rmTemp(home);
+    rmTemp(pathDir);
+  }
+}
+
+async function withNoClis(fn) {
+  const origHome = process.env.HOME;
+  const origPath = process.env.PATH;
+  const home = makeTemp('acs-no-cli-home-');
+  let stripped = origPath;
+  for (const name of ['claude', 'grok', 'codex']) stripped = pathWithoutBinary(stripped, name);
+  process.env.HOME = home;
+  process.env.PATH = stripped;
+  try {
+    return await fn({ home });
+  } finally {
+    process.env.HOME = origHome;
+    process.env.PATH = origPath;
+    rmTemp(home);
+  }
+}
+
 async function main() {
   console.log('phase2a — server harness routing, validation, session binding\n');
   if (process.env.ACS_SUITE === 'offline') {
-    console.log('ACS_SUITE=offline — all 9 phase2a checks use mocked streamTurn + createApp; none spawn a harness.\n');
+    console.log('ACS_SUITE=offline — the routing checks use mocked streamTurn + createApp; the probe checks spawn only fake CLIs in a temp HOME. None spawn a real harness.\n');
   }
 
   await check('payload lists only currently detected harnesses', async () => {
@@ -508,6 +553,59 @@ async function main() {
     } finally {
       await srv.close();
     }
+  });
+
+  await check('chat, assist and the grok/codex usage reads start no --version run', async () => {
+    const { streamTurn: realStreamTurn } = await import('../lib/chat.js');
+    const { runAssist } = await import('../lib/assist.js');
+    const { readGrokBilling } = await import('../lib/usage/grok-billing.js');
+    const { readCodexLimits } = await import('../lib/usage/codex-limits.js');
+    await withRecordingClis(async ({ home, runs }) => {
+      const handle = realStreamTurn({ message: 'hi', cwd: home, harness: 'claude', initDeadlineMs: 3000 }, () => {});
+      await Promise.resolve(handle.done).catch(() => {});
+      await runAssist({ action: 'critique', filePath: path.join(home, 'x.md'), content: 'x', harness: 'grok' }).catch(() => {});
+      const billing = await readGrokBilling({ grokHome: home, timeoutMs: 3000 });
+      const limits = await readCodexLimits({ codexHome: home, timeoutMs: 3000 });
+      const all = runs();
+      assert(all.some((r) => r.startsWith('claude ')), `chat did not reach the fake claude: ${JSON.stringify(all)}`);
+      assert(all.some((r) => r.startsWith('grok ')), `assist/billing did not reach the fake grok: ${JSON.stringify(all)}`);
+      assert(all.some((r) => r.startsWith('codex ')), `codex limits did not reach the fake codex: ${JSON.stringify(all)}`);
+      assert(!/not installed/.test(billing.reason || '') && !/not installed/.test(limits.reason || ''),
+        `usage reads did not find the fakes: ${JSON.stringify({ billing, limits })}`);
+      const probes = all.filter((r) => /(^|\s)--version(\s|$)/.test(r));
+      eq(probes.length, 0, `--version runs: ${JSON.stringify(probes)}`);
+    });
+  });
+
+  await check('detectHarnesses still runs --version and returns what the CLI printed', async () => {
+    await withRecordingClis(async ({ runs }) => {
+      const live = await detectHarnesses();
+      for (const id of ['claude', 'grok']) {
+        eq(live.find((h) => h.id === id)?.version, `${id} 9.9.9-rec`, `${id} version`);
+        assert(runs().includes(`${id} --version`), `${id} was not probed: ${JSON.stringify(runs())}`);
+      }
+    });
+  });
+
+  await check('a missing CLI is still not installed on the paths that skip the probe', async () => {
+    const { streamTurn: realStreamTurn } = await import('../lib/chat.js');
+    const { runAssist } = await import('../lib/assist.js');
+    const { readGrokBilling } = await import('../lib/usage/grok-billing.js');
+    const { readCodexLimits } = await import('../lib/usage/codex-limits.js');
+    await withNoClis(async ({ home }) => {
+      let chatErr = null;
+      try { realStreamTurn({ message: 'hi', cwd: home, harness: 'claude' }, () => {}); } catch (e) { chatErr = e; }
+      eq(chatErr?.status, 400, 'chat status');
+      eq(chatErr?.message, 'Claude is not installed', 'chat error');
+      const assistErr = await runAssist({ action: 'critique', filePath: path.join(home, 'x.md'), content: 'x', harness: 'grok' })
+        .then(() => null, (e) => e);
+      eq(assistErr?.status, 400, 'assist status');
+      eq(assistErr?.message, 'Grok is not installed', 'assist error');
+      eq(JSON.stringify(await readGrokBilling({ grokHome: home })),
+        JSON.stringify({ ok: false, reason: 'the grok CLI is not installed' }), 'grok billing');
+      eq(JSON.stringify(await readCodexLimits({ codexHome: home })),
+        JSON.stringify({ ok: false, reason: 'the codex CLI is not installed' }), 'codex limits');
+    });
   });
 
   console.log(`\n${passed} passed, ${failed} failed`);
