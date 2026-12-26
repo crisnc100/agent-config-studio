@@ -37,8 +37,10 @@
  * writers in the real home cannot break the run while any test that writes to
  * its home still fails by name. The runner snapshots the real home before and
  * after a group run and prints any differences as notes without failing.
- * `--local` leaves HOME alone so verify.sh and tests that need the real home
- * behave as before. Every run unsets ACS_BUILDER in each child.
+ * Only the offline group defaults an unset or empty ACS_SUITE to offline
+ * so live containment checks stay out of the decoy HOME. Nonempty values
+ * pass through. `--local` keeps HOME and ACS_SUITE for verify.sh's live checks.
+ * Every run unsets ACS_BUILDER in each child.
  *
  * Node 20.0.0 runs this in CI: no API newer than that.
  */
@@ -165,8 +167,9 @@ function createDecoyHome() {
   return dir;
 }
 
-function childEnv(decoy) {
+function childEnv(decoy, group) {
   const env = { ...process.env, HOME: decoy };
+  if (group === 'offline' && !env.ACS_SUITE) env.ACS_SUITE = 'offline';
   for (const k of HOME_OVERRIDE_VARS) delete env[k];
   return env;
 }
@@ -359,7 +362,7 @@ async function main(argv) {
     const t0 = performance.now();
     let r, leaks;
     try {
-      r = await runFile(root, e.file, { stdout: 'inherit', stderr: 'inherit', env: decoy ? childEnv(decoy) : null, limitSecs });
+      r = await runFile(root, e.file, { stdout: 'inherit', stderr: 'inherit', env: decoy ? childEnv(decoy, label) : null, limitSecs });
       leaks = decoy && !r.error ? listDecoyLeaks(decoy) : { found: [], total: 0 };
     } finally {
       removeDecoy(decoy);
@@ -416,7 +419,7 @@ async function runSideBySide(chosen, jobs, root, label, { isolated = false, real
     const fd = fs.openSync(log, 'w');
     const decoy = isolated ? createDecoyHome() : null;
     const t0 = performance.now();
-    const running = runFile(root, e.file, { stdout: fd, stderr: fd, env: decoy ? childEnv(decoy) : null, limitSecs });
+    const running = runFile(root, e.file, { stdout: fd, stderr: fd, env: decoy ? childEnv(decoy, label) : null, limitSecs });
     fs.closeSync(fd);
     return running.then((r) => {
       let leaks = { found: [], total: 0 };
