@@ -71,7 +71,14 @@ const commitOf = (spec) => gitRun(['rev-parse', '--verify', '--quiet', '--end-of
 // A path's text at a commit, or null when the commit has no such path. ls-tree tells that apart from a failure (exit 0
 // with no entry); git show cannot (exit 128 for both).
 const literal = (path) => `:(top,literal)${path}`
-const entryAt = (commit, path) => git('ls-tree', commit, '--', literal(path))
+const entries = new Map()
+function entryAt(commit, path) {
+  const read = () => git('ls-tree', commit, '--', literal(path))
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit)) return read()
+  const key = commit + ':' + path
+  if (!entries.has(key)) entries.set(key, read())
+  return entries.get(key)
+}
 const textAt = (commit, path) => (entryAt(commit, path) ? git('show', `${commit}:${path}`) : null)
 const empty = (v) => v === undefined || v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length) ||
   (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length)
@@ -157,16 +164,43 @@ export function checkCommitRange(base, tip, paths) {
   return checkChanges(base, tip, paths, null, true)
 }
 
+// A follow-up can read hundreds of tests at the same tip. Keep per-file reads for
+// non-round-tripping names and batches too large for one buffer.
+function testContents(sha, files, followup) {
+  const individual = () => files.map(({ path }) => git('show', `${sha}:${path}`)).join('\n')
+  const oid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
+  if (!followup || !files.length || !oid.test(sha) || files.some(({ id, path }) => !oid.test(id) || path.includes('\ufffd'))) return individual()
+  const r = spawnSync('git', ['cat-file', '--batch'], { cwd: top, maxBuffer: 256 * 1024 * 1024,
+    input: files.map(({ id }) => id + '\n').join('') })
+  if (r.error?.code === 'ENOBUFS') return individual()
+  if (r.error || r.status !== 0) refuse(`git cat-file --batch failed (${r.error?.message || r.stderr})`)
+  // Sizes count bytes, and neither newlines nor NULs delimit blob contents.
+  let offset = 0
+  const text = files.map(({ id }) => {
+    const end = r.stdout.indexOf(10, offset)
+    const header = r.stdout.toString('utf8', offset, end)
+    const size = Number(header.split(' ')[2])
+    if (end < 0 || !Number.isSafeInteger(size) || size < 0 || header !== `${id} blob ${size}`)
+      refuse('git cat-file --batch failed (invalid blob header)')
+    offset = end + 1 + size
+    if (r.stdout[offset] !== 10) refuse('git cat-file --batch failed (incomplete blob)')
+    return r.stdout.toString('utf8', end + 1, offset++)
+  })
+  if (offset !== r.stdout.length) refuse('git cat-file --batch failed (unexpected output)')
+  return text.join('\n')
+}
+
 function checkChanges(parent, sha, files, brief, followup) {
   const listed = (brief?.untouchable || []).map((g) => [g, globRe(g)])
   // Blobs only: a submodule under tests/ has no text to read.
   const testFiles = git('ls-tree', '-r', '-z', sha).split('\0').filter(Boolean).flatMap((entry) => {
     const tab = entry.indexOf('\t'), path = entry.slice(tab + 1)
-    return entry.slice(0, tab).split(' ')[1] === 'blob' && TESTS.test(path) ? [path] : []
+    const [, type, id] = entry.slice(0, tab).split(' ')
+    return type === 'blob' && TESTS.test(path) ? [{ path, id }] : []
   })
   let testText = null
   const pinned = (line) => {
-    testText ??= testFiles.map((p) => git('show', `${sha}:${p}`)).join('\n')
+    testText ??= testContents(sha, testFiles, followup)
     return testText.includes(line)
   }
   const problems = [], code = []

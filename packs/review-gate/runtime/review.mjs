@@ -3290,7 +3290,67 @@ function fullSuiteSetting() {
   const value = all && typeof all === 'object' && !Array.isArray(all) ? all[repoIdentity()] : undefined
   return FULL_SUITE_MODES.includes(value) ? value : 'not configured'
 }
-const isAncestor = (a, b) => spawnSync('git', ['merge-base', '--is-ancestor', a, b]).status === 0
+// The global log includes other repositories. Peel tags just as cat-file -e <id>^{commit} does.
+const commitIds = new Map()
+function resolveCommits(ids) {
+  const pending = [...new Set(ids.filter((id) => fullObjectId(id) && !commitIds.has(id)))]
+  if (!pending.length) return
+  const specs = pending.map((id) => id + '^{commit}')
+  const r = spawnSync('git', ['cat-file', '--batch-check=%(objectname) %(objecttype)'],
+    { input: specs.join('\n') + '\n', encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  if (r.error || r.status !== 0) throw new Error(`git cat-file --batch-check failed: ${r.error?.message || r.stderr}`)
+  const lines = r.stdout.split('\n')
+  if (lines.pop() !== '' || lines.length !== pending.length) throw new Error('Incomplete git cat-file response')
+  for (const [i, line] of lines.entries()) {
+    const [id, type] = line.split(' ')
+    if (line === specs[i] + ' missing') commitIds.set(pending[i], null)
+    else if (fullObjectId(id) && type === 'commit' && line === id + ' commit') commitIds.set(pending[i], id)
+    else throw new Error('Invalid git cat-file response')
+  }
+}
+
+// --parents respects the same shallow boundary as merge-base. Requiring every listed parent
+// also rejects a walk cut off on a line boundary, even if the child reported success.
+const histories = new Map()
+function loadHistory(tip) {
+  if (!fullObjectId(tip) || histories.has(tip)) return
+  const r = spawnSync('git', ['rev-list', '--parents', tip], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  if (r.error?.code === 'ENOBUFS') {
+    histories.set(tip, null)
+    return
+  }
+  if (r.error || r.status !== 0) throw new Error(`git rev-list failed: ${r.error?.message || r.stderr}`)
+  const seen = new Set(), pending = new Set([commitIds.get(tip) || tip])
+  for (const line of r.stdout.split('\n')) {
+    if (!line) continue
+    const [id, ...parents] = line.split(' ')
+    if (!fullObjectId(id) || !parents.every(fullObjectId)) throw new Error('Invalid git rev-list response')
+    seen.add(id)
+    pending.delete(id)
+    for (const parent of parents) if (!seen.has(parent)) pending.add(parent)
+  }
+  if (pending.size || !r.stdout.endsWith('\n')) throw new Error('Incomplete git rev-list response')
+  histories.set(tip, seen)
+}
+
+const ancestry = new Map()
+function isAncestor(a, b, strict = false) {
+  const history = histories.get(b)
+  if (history && commitIds.get(a)) return history.has(commitIds.get(a))
+  const key = fullObjectId(a) && fullObjectId(b) ? a + ':' + b : null
+  if (key && ancestry.has(key)) return ancestry.get(key)
+  const r = spawnSync('git', ['merge-base', '--is-ancestor', a, b], { encoding: 'utf8' })
+  if (r.error || ![0, 1].includes(r.status)) {
+    // A logged review head can be absent here even when its close is present.
+    if (!strict && !r.error && r.status === 128 && key) {
+      resolveCommits([a, b])
+      if (!commitIds.get(a) || !commitIds.get(b)) return false
+    }
+    throw new Error(r.error?.message || r.stderr || 'git merge-base failed')
+  }
+  if (key) ancestry.set(key, r.status === 0)
+  return r.status === 0
+}
 // A commit's tree id, or '' when the commit is not in this repository.
 const treeOf = (rev) => sh('git', ['rev-parse', '--verify', '--quiet', `${rev}^{tree}`], { allowFailure: true })
 // Tree ids for many full commit ids in one git call; a commit missing here maps to nothing.
@@ -4674,9 +4734,10 @@ function statusClose(entries, review, cover) {
   if (!cover) return entries.filter(links).at(-1)
   const own = cover.closes.filter(links).at(-1)
   if (own) return own
-  const outside = (sha) => fullObjectId(sha) && spawnSync('git', ['cat-file', '-e', `${sha}^{commit}`]).status === 0 &&
-    !cover.bases.some((base) => isAncestor(sha, base))
-  return entries.filter((e) => links(e) && !outside(e.closeHead)).at(-1)
+  const linked = entries.filter(links)
+  resolveCommits(linked.map((e) => e.closeHead))
+  const outside = (sha) => commitIds.get(sha) && !cover.bases.some((base) => isAncestor(sha, base))
+  return linked.filter((e) => !outside(e.closeHead)).at(-1)
 }
 // One review record's deferred items under its close: findings and criteria the close deferred, and filed findings
 // it did not fix.
@@ -4772,30 +4833,55 @@ function calibrate() {
 const fullObjectId = (sha) => typeof sha === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)
 const zeroObjectId = (sha) => fullObjectId(sha) && /^0+$/.test(sha)
 const commitsIn = (range) => sh('git', ['rev-list', '--reverse', '--topo-order', ...range]).split('\n').filter(Boolean)
-function commitPaths(commit, paths = null) {
-  const result = spawnSync('git', ['-C', TOP, 'diff-tree', '--root', '-r', '-m', '--no-commit-id', '--name-only',
-    '--no-renames', '--no-relative', '--ignore-submodules=none', '-z', commit, ...pathspec(paths)], { maxBuffer: 64 * 1024 * 1024 })
-  if (result.error || result.status !== 0) throw new Error(result.error?.message || String(result.stderr))
-  return nulNames(result.stdout, `git diff-tree ${commit}`)
+function commitPaths(commits) {
+  if (!commits.length) return []
+  const args = ['-C', TOP, 'diff-tree', '--root', '-r', '-m', '--name-only', '--no-renames', '--no-relative',
+    '--ignore-submodules=none', '-z']
+  const maxBuffer = 64 * 1024 * 1024
+  const individual = () => commits.flatMap((commit) => {
+    const r = spawnSync('git', [...args, '--no-commit-id', commit], { maxBuffer })
+    if (r.error || r.status !== 0) throw new Error(r.error?.message || String(r.stderr))
+    return nulNames(r.stdout, `git diff-tree ${commit}`)
+  })
+  if (commits.length === 1 || !commits.every(fullObjectId)) return individual()
+  // --stdin can silently skip a missing object. --always gives even empty commits a header,
+  // marked by an empty -z field (never a path). A merge can have one header per parent.
+  const r = spawnSync('git', [...args, '--stdin', '--always', '--pretty=tformat:%x00%H'],
+    { maxBuffer, input: commits.join('\n') + '\n' })
+  if (r.error?.code === 'ENOBUFS') return individual()
+  if (r.error || r.status !== 0) throw new Error(r.error?.message || String(r.stderr))
+  const text = r.stdout.toString('utf8')
+  if (!Buffer.from(text).equals(r.stdout) || !text.startsWith('\0') || !text.endsWith('\0')) return individual()
+  const fields = text.split('\0'), paths = [], expected = new Set(commits), seen = new Set()
+  let first = false
+  for (let i = 0; i < fields.length - 1; i++) {
+    if (fields[i] === '') {
+      const id = fields[++i]
+      if (!expected.has(id)) return individual()
+      seen.add(id)
+      first = true
+    } else {
+      // Git inserts one LF before the first path, whose own leading LF must survive.
+      if (first && !fields[i].startsWith('\n')) return individual()
+      paths.push(first ? fields[i].slice(1) : fields[i])
+      first = false
+    }
+  }
+  return seen.size === expected.size ? paths : individual()
 }
 // The closes at the tip or an ancestor, those at the tip first, then the latest first. Complete ones only, unless anyStatus.
 function completeCloses(entries, tip, anyStatus = false) {
-  return entries.filter((e) => {
-    if (e.type !== 'close' || !anyStatus && e.status !== 'complete' || !fullObjectId(e.closeHead)) return false
-    // The log is global: commits from other repositories need not exist here.
-    const object = spawnSync('git', ['cat-file', '-e', `${e.closeHead}^{commit}`], { encoding: 'utf8' })
-    if (object.error) throw object.error
-    if (object.status !== 0) return false
-    const ancestry = spawnSync('git', ['merge-base', '--is-ancestor', e.closeHead, tip], { encoding: 'utf8' })
-    if (ancestry.error || ![0, 1].includes(ancestry.status))
-      throw new Error(ancestry.error?.message || ancestry.stderr || 'git merge-base failed')
-    return ancestry.status === 0
-  }).reverse().sort((a, b) => Number(b.closeHead === tip) - Number(a.closeHead === tip))
+  const candidates = entries.filter((e) => e.type === 'close' && (anyStatus || e.status === 'complete') && fullObjectId(e.closeHead))
+  resolveCommits([...candidates.map((e) => e.closeHead), tip])
+  const present = candidates.filter((e) => commitIds.get(e.closeHead))
+  if (present.length && commitIds.get(tip)) loadHistory(tip)
+  return present.filter((e) => isAncestor(e.closeHead, tip, true))
+    .reverse().sort((a, b) => Number(b.closeHead === tip) - Number(a.closeHead === tip))
 }
 // Every file's state in a commit's tree, "mode blob" by path, read once per commit.
 const TREES = new Map()
 function treeStates(commit) {
-  if (TREES.has(commit)) return TREES.get(commit)
+  if (fullObjectId(commit) && TREES.has(commit)) return TREES.get(commit)
   const r = spawnSync('git', ['ls-tree', '-r', '-z', '--full-tree', commit], { maxBuffer: 1024 * 1024 * 1024 })
   if (r.error || r.status !== 0) throw new Error(`git ls-tree ${commit} failed: ${r.error?.message || r.stderr}`)
   const states = new Map()
@@ -4809,7 +4895,7 @@ function treeStates(commit) {
     // A name that is not valid UTF-8 never equals a compared path: nulNames refuses those.
     if (Buffer.from(name, 'utf8').equals(bytes)) states.set(name, `${mode} ${object}`)
   }
-  TREES.set(commit, states)
+  if (fullObjectId(commit)) TREES.set(commit, states)
   return states
 }
 // The default branch's commit, whose content counts as reviewed: only a symbolic refs/remotes/origin/HEAD naming an
@@ -4851,7 +4937,7 @@ const recordBase = (record, tip) => fullObjectId(record.baseSha) ? coverBase(rec
 // A reverted path still matters to the history check even though it has no net diff to classify.
 function followupPaths(closeHead, tip) {
   if (closeHead === tip) return []
-  return [...new Set(commitsIn([`${closeHead}..${tip}`]).flatMap((commit) => commitPaths(commit))
+  return [...new Set(commitPaths(commitsIn([`${closeHead}..${tip}`]))
     .filter((path) => !path.startsWith('builds/')))].sort()
 }
 // ── coverage: only what reviewers were shown ────────────────────────────────
