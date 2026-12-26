@@ -593,10 +593,24 @@ async function main() {
     const { readGrokBilling } = await import('../lib/usage/grok-billing.js');
     const { readCodexLimits } = await import('../lib/usage/codex-limits.js');
     await withNoClis(async ({ home }) => {
-      let chatErr = null;
-      try { realStreamTurn({ message: 'hi', cwd: home, harness: 'claude' }, () => {}); } catch (e) { chatErr = e; }
-      eq(chatErr?.status, 400, 'chat status');
-      eq(chatErr?.message, 'Claude is not installed', 'chat error');
+      // Grok's candidates are only under HOME and on PATH, so this can never
+      // reach a real install. Claude's include fixed system paths, so the chat
+      // turn runs for Claude only when locate() confirms none is there.
+      const chatError = (harness) => {
+        try { realStreamTurn({ message: 'hi', cwd: home, harness }, () => {}); } catch (e) { return e; }
+        return null;
+      };
+      const grokChat = chatError('grok');
+      eq(grokChat?.status, 400, 'grok chat status');
+      eq(grokChat?.message, 'Grok is not installed', 'grok chat error');
+      const realClaude = HARNESSES.claude.locate();
+      if (realClaude.installed) {
+        console.log(`  note: Claude chat not-installed case skipped: a real install at ${realClaude.binary} is outside HOME and PATH`);
+      } else {
+        const claudeChat = chatError('claude');
+        eq(claudeChat?.status, 400, 'claude chat status');
+        eq(claudeChat?.message, 'Claude is not installed', 'claude chat error');
+      }
       const assistErr = await runAssist({ action: 'critique', filePath: path.join(home, 'x.md'), content: 'x', harness: 'grok' })
         .then(() => null, (e) => e);
       eq(assistErr?.status, 400, 'assist status');
