@@ -18,6 +18,10 @@
  *     the process alive, and a roots.json change lets the next walk start at once;
  *     the trailing walk's file list, deletions and indexing flag match an
  *     immediate walk's
+ *   - a finished walk remakes the watches only where edit folders are watched
+ *     flat (a pending change carried over); with native recursive watches it
+ *     closes and opens nothing unless a folder to watch appeared or went, and
+ *     a roots.json change re-aims both kinds
  */
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -74,7 +78,7 @@ const made = [];
 const realWatch = fs.watch;
 fs.watch = (dir, opts, listener) => {
   const handle = realWatch(dir, opts, () => {});
-  made.push({ dir, handle, listener, closed: false });
+  made.push({ dir, opts, handle, listener, closed: false });
   const close = handle.close.bind(handle);
   handle.close = () => { made.find((m) => m.handle === handle).closed = true; close(); };
   return handle;
@@ -300,6 +304,96 @@ const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
 `], { env: { ...process.env, HOME: home }, encoding: 'utf8', timeout: 20_000 });
 ok('4 a pending trailing walk does not keep the process alive', child.status === 0 && child.stdout.includes('deferred') && !child.error,
    `${child.status} ${child.error?.code || ''} ${child.stderr.slice(-300)}`);
+
+// 8. Across re-aims (liveWatcher): a finished walk remakes the watches only
+// where edit folders are watched flat; a roots.json change always does.
+{
+  const { liveWatcher } = await import('../lib/watch.js');
+  const start = (nativeRecursive) => {
+    const from = made.length;
+    const state = { fired: 0, rebuilt: 0 };
+    state.lw = liveWatcher(() => { state.fired++; }, { debounceMs: DEBOUNCE, nativeRecursive });
+    state.first = made.slice(from);
+    // What startStudio does when a walk finishes: afterWalk, then the rebuild.
+    state.off = reg.onWalkDone((root) => { if (root === big) { state.lw.afterWalk(); state.rebuilt++; } });
+    return state;
+  };
+  const walkBig = async (state) => {
+    reg.resetWalkCooldown();
+    const n = state.rebuilt;
+    change();
+    return until(() => state.rebuilt === n + 1, COOLDOWN * 3);
+  };
+
+  const nat = start(true);
+  ok('8 native: each edit folder is one recursive watch', nat.first.some((m) => m.dir === big && m.opts?.recursive)
+     && !nat.first.some((m) => m.dir.startsWith(big + path.sep)), nat.first.map((m) => m.dir).join(', '));
+  const madeBefore = made.length;
+  nat.first.find((m) => m.dir === big).listener('change', rel('r00', 'CLAUDE.md'));
+  ok('8 native: a walk finishes and the rebuild runs', await walkBig(nat), String(nat.rebuilt));
+  ok('8 native: …without closing or making any watch', made.length === madeBefore && nat.first.every((m) => !m.closed)
+     && nat.lw.count === nat.first.length, `${made.length - madeBefore} made, ${nat.first.filter((m) => m.closed).length} closed`);
+  await wait(SETTLE);
+  ok('8 native: …and a change already in the debounce still fires, once', nat.fired === 1, String(nat.fired));
+  ok('8 native: afterWalk says it remade nothing', nat.lw.afterWalk() === false && made.length === madeBefore);
+  // A folder the watcher would watch appears mid-session: the next walk re-aims, once.
+  const agents = path.join(home, '.claude', 'agents');
+  const newMemory = path.join(home, '.claude', 'projects', '-code-late', 'memory');
+  fs.mkdirSync(agents, { recursive: true });
+  fs.mkdirSync(newMemory, { recursive: true });
+  const appearBefore = made.length;
+  const beforeAppear = made.filter((m) => !m.closed);
+  beforeAppear.find((m) => m.dir === big).listener('change', rel('r01', 'CLAUDE.md'));
+  ok('8 native: a walk after a watched folder appears re-aims', await walkBig(nat), String(nat.rebuilt));
+  const appeared = made.slice(appearBefore);
+  ok('8 native: …the new folders are watched and the old watches closed', [agents, newMemory].every((d) => appeared.some((m) => m.dir === d && !m.closed))
+     && beforeAppear.every((m) => m.closed) && appeared.length === nat.lw.count, appeared.map((m) => m.dir).join(', '));
+  await wait(SETTLE);
+  ok('8 native: …carrying the pending change, which fires once', nat.fired === 2, String(nat.fired));
+  ok('8 native: …and the walk after that remakes nothing', nat.lw.afterWalk() === false && made.length === appearBefore + appeared.length);
+  nat.off();
+  nat.lw.close();
+
+  const flat = start(false);
+  ok('8 flat: walked folders under a large root are watched flat', flat.first.some((m) => m.dir === path.join(big, 'r00') && !m.opts?.recursive)
+     && !flat.first.some((m) => m.opts?.recursive && m.dir === big), flat.first.map((m) => m.dir).join(', '));
+  flat.first.find((m) => m.dir === proj).listener('change', rel('app', 'CLAUDE.md'));
+  const flatBefore = made.length;
+  ok('8 flat: a walk finishes and the rebuild runs', await walkBig(flat), String(flat.rebuilt));
+  const remade = made.slice(flatBefore);
+  ok('8 flat: …every old watch is closed and new ones made', flat.first.every((m) => m.closed) && remade.length === flat.lw.count
+     && remade.length > 0 && remade.every((m) => !m.closed), `${remade.length} made, count ${flat.lw.count}`);
+  await wait(SETTLE);
+  ok('8 flat: …and the change pending at the re-aim fires once, from the new watcher', flat.fired === 1, String(flat.fired));
+  flat.off();
+
+  // roots.json drops the large root: both kinds of watcher re-aim at the new list.
+  for (const kind of ['flat', 'native']) {
+    const state = kind === 'flat' ? flat : start(true);
+    state.off();
+    // The only watcher open now is this one.
+    const old = made.filter((m) => !m.closed);
+    writeRoots([proj]);
+    const from = made.length;
+    let walkedMidRebuild = null;
+    await state.lw.reaim(async () => {
+      walkedMidRebuild = state.lw.afterWalk();
+      ok(`8 ${kind}: nothing is watched while the rebuild runs`, state.lw.count === 0 && old.every((m) => m.closed), String(state.lw.count));
+      reg.resetWalkCooldown();
+      reg.buildRegistry();
+    });
+    const now = made.slice(from);
+    ok(`8 ${kind}: a roots.json change closes the old watches and makes new ones`, now.length === state.lw.count && now.length > 0
+       && now.every((m) => !m.closed), `${now.length} made, count ${state.lw.count}`);
+    ok(`8 ${kind}: …aimed at the new folder list`, now.some((m) => m.dir === proj) && !now.some((m) => m.dir === big || m.dir.startsWith(big + path.sep)),
+       now.map((m) => m.dir).join(', '));
+    ok(`8 ${kind}: …and a walk landing mid-rebuild opened nothing of its own`, walkedMidRebuild === false);
+    state.lw.close();
+    ok(`8 ${kind}: after close(), a walk or a re-aim opens nothing`, state.lw.afterWalk() === false
+       && (await state.lw.reaim(async () => {}), state.lw.count === 0) && made.length === from + now.length);
+    writeRoots([proj, big]);
+  }
+}
 
 fs.watch = realWatch;
 for (const m of made) { try { m.handle.close(); } catch {} }
