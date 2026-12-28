@@ -115,9 +115,9 @@ console.log('\nharness page: the sidebar, three tabs, and the Overview');
   const c = p.$('content');
   const bar = c.querySelector('[role="tablist"]');
   const tabs = bar ? bar.querySelectorAll('[role="tab"]') : [];
-  ok('the page has its heading, then three tabs in a tablist, as buttons, Overview selected', p.text(c.querySelector('h2')) === 'Harness'
-    && JSON.stringify(tabs.map((b) => p.text(b))) === '["Overview","Configuration","Experiments"]' && tabs.every((b) => b.localName === 'button')
-    && JSON.stringify(tabs.map((b) => b.getAttribute('aria-selected'))) === '["true","false","false"]', p.errors.join(' | ') || tabs.map((b) => p.text(b)).join(','));
+  ok('the page has its heading, then four tabs in a tablist, Map first, as buttons, Overview selected', p.text(c.querySelector('h2')) === 'Harness'
+    && JSON.stringify(tabs.map((b) => p.text(b))) === '["Map","Overview","Configuration","Experiments"]' && tabs.every((b) => b.localName === 'button')
+    && JSON.stringify(tabs.map((b) => b.getAttribute('aria-selected'))) === '["false","true","false","false"]', p.errors.join(' | ') || tabs.map((b) => p.text(b)).join(','));
   ok('…and a Try a change button beside the tabs, before any section', !!c.querySelector('.hv-head .hv-try') && p.text(c.querySelector('.hv-head .hv-try')) === 'Try a change');
   ok('Overview holds the roles, the steps and recent activity, in that order', JSON.stringify(c.querySelectorAll('section').map((s) => s.getAttribute('data-part'))) === '["roles","workflow","recent"]',
     c.querySelectorAll('section').map((s) => s.getAttribute('data-part')).join(','));
