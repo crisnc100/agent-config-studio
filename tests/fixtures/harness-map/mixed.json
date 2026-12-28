@@ -394,6 +394,71 @@
       "unresolved": []
     },
     {
+      "id": "role:security",
+      "kind": "role",
+      "label": "security",
+      "sublabel": "Default role",
+      "environment": null,
+      "scope": "shared",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": null,
+        "path": null,
+        "line": null
+      },
+      "open": {
+        "view": "role",
+        "name": "security"
+      },
+      "facts": {
+        "members": [
+          {
+            "family": "astra",
+            "model": "gpt-6.3-astra",
+            "effort": "high"
+          }
+        ]
+      },
+      "unresolved": []
+    },
+    {
+      "id": "role:writer",
+      "kind": "role",
+      "label": "writer",
+      "sublabel": "Default role",
+      "environment": null,
+      "scope": "shared",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": null,
+        "path": null,
+        "line": null
+      },
+      "open": {
+        "view": "role",
+        "name": "writer"
+      },
+      "facts": {
+        "members": [
+          {
+            "family": "opus",
+            "model": "claude-opus-5-5",
+            "effort": "medium"
+          },
+          {
+            "family": "sonnet",
+            "model": "claude-sonnet-4-6",
+            "effort": "medium"
+          }
+        ]
+      },
+      "unresolved": []
+    },
+    {
       "id": "settings:2f82d0e24b09e154",
       "kind": "settings",
       "label": "mcp_config.json",
@@ -409,6 +474,28 @@
         "line": null
       },
       "open": null,
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "settings:484fdf665767e771",
+      "kind": "settings",
+      "label": "settings.json",
+      "sublabel": "Settings",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/settings.json",
+        "path": "/home/dev/.claude/settings.json",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/settings.json"
+      },
       "facts": {},
       "unresolved": []
     },
@@ -610,6 +697,18 @@
       }
     },
     {
+      "id": "configures:env:claude>settings:484fdf665767e771",
+      "from": "env:claude",
+      "to": "settings:484fdf665767e771",
+      "kind": "configures",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.claude/settings.json",
+        "line": null,
+        "note": "Claude Code reads its settings"
+      }
+    },
+    {
       "id": "delegates:env:claude>subagent:c273e5446b5e366e",
       "from": "env:claude",
       "to": "subagent:c273e5446b5e366e",
@@ -762,7 +861,7 @@
       "evidence": {
         "display": "~/.claude/plugins/cache/acme/tools/skills/pdf/SKILL.md",
         "line": null,
-        "note": "From the enabled acme plugin"
+        "note": "From the enabled tools plugin (acme)"
       }
     },
     {
@@ -814,6 +913,18 @@
       }
     },
     {
+      "id": "uses-role:pack:review-gate>role:builder",
+      "from": "pack:review-gate",
+      "to": "role:builder",
+      "kind": "uses-role",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "packs/review-gate/pack.json",
+        "line": null,
+        "note": "Workflow step \"Fix round\" uses the builder role"
+      }
+    },
+    {
       "id": "uses-role:pack:review-gate>role:reviewer",
       "from": "pack:review-gate",
       "to": "role:reviewer",
@@ -823,6 +934,30 @@
         "display": "packs/review-gate/pack.json",
         "line": null,
         "note": "Workflow step \"Review\" uses the reviewer role"
+      }
+    },
+    {
+      "id": "uses-role:pack:review-gate>role:security",
+      "from": "pack:review-gate",
+      "to": "role:security",
+      "kind": "uses-role",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "packs/review-gate/pack.json",
+        "line": null,
+        "note": "Workflow step \"Security check\" uses the security role"
+      }
+    },
+    {
+      "id": "uses-role:pack:review-gate>role:writer",
+      "from": "pack:review-gate",
+      "to": "role:writer",
+      "kind": "uses-role",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "packs/review-gate/pack.json",
+        "line": null,
+        "note": "Workflow step \"Context pass\" uses the writer role"
       }
     },
     {
