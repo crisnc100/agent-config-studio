@@ -791,6 +791,87 @@ const noOverlap = (p) => overlaps(p.eval('HM.at'));
   ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
 }
 
+console.log('\nharness map: #193 fix round (c654cf f1, f2; 0966ad f1)');
+// Where a card is drawn, from what the page applied: the board's CSS transform, the card's left and top, the 196 × 60
+// card and the 960 × 520 default viewport (the fake DOM has no layout).
+const drawnAt = (p, id) => {
+  const t = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(map(p).querySelector('.hm-board').style.transform || '');
+  const b = card(p, id);
+  if (!t || !b) return null;
+  const z = Number(t[3]);
+  return { x: Number(t[1]) + parseFloat(b.style.left) * z, y: Number(t[2]) + parseFloat(b.style.top) * z, w: 196 * z, h: 60 * z };
+};
+const fullyIn = (r) => !!r && r.x >= 0 && r.y >= 0 && r.x + r.w <= 960 && r.y + r.h <= 520;
+{
+  // c654cf f1: positions saved with a group open survive the group crossing its 12/13 collapse threshold, both ways.
+  const L = fixture('large');
+  const skills = L.nodes.filter((n) => n.kind === 'skill').sort((a, b) => (a.label < b.label ? -1 : 1));
+  const cut = (n) => {
+    const keep = new Set([...L.nodes.filter((x) => x.kind !== 'skill').map((x) => x.id), ...skills.slice(0, n).map((x) => x.id)]);
+    return { ...L, nodes: L.nodes.filter((x) => keep.has(x.id)), edges: L.edges.filter((e) => keep.has(e.from) && keep.has(e.to)) };
+  };
+  const g13 = cut(13), g12 = cut(12);
+  const [a, b] = [skills[2].id, skills[5].id];
+  const nudge = (p, id) => { card(p, id).focus(); p.key('ArrowRight', { shift: true }); return { ...p.eval(`HM.at['${id}']`) }; };
+  const groupOpen = (p) => { const gc = map(p).querySelector('.hm-group'); if (gc) { gc.click(); } };
+
+  const p = await boot({ graph: g13 });
+  ok('c654cf f1: 13 skills start as one group card', !card(p, a) && !!map(p).querySelector('.hm-group'));
+  groupOpen(p);
+  const pa = nudge(p, a), pb = nudge(p, b);
+  const q = await boot({ graph: g12, carry: [...p.store] });
+  ok('c654cf f1: down to 12 skills (no group), the two cards moved with the 13-skill group open keep their places',
+    J(q.eval(`HM.at['${a}']`)) === J(pa) && J(q.eval(`HM.at['${b}']`)) === J(pb), J([pa, pb, q.eval(`HM.at['${a}']`), q.eval(`HM.at['${b}']`)]));
+  const r = await boot({ graph: g13, carry: [...q.store] });
+  groupOpen(r);
+  ok('c654cf f1: …and back at 13, opening the group shows them there again', J(r.eval(`HM.at['${a}']`)) === J(pa) && J(r.eval(`HM.at['${b}']`)) === J(pb),
+    J([r.eval(`HM.at['${a}']`), r.eval(`HM.at['${b}']`), r.store.get('acs.harnessMap.layouts')]));
+
+  const s1 = await boot({ graph: g12 });
+  const sa = nudge(s1, a), sb = nudge(s1, b);
+  const s2 = await boot({ graph: g13, carry: [...s1.store] });
+  groupOpen(s2);
+  ok('c654cf f1: the other way, cards moved at 12 skills keep their places once 13 are shown and the group is opened',
+    J(s2.eval(`HM.at['${a}']`)) === J(sa) && J(s2.eval(`HM.at['${b}']`)) === J(sb), J([sa, sb, s2.eval(`HM.at['${a}']`), s2.eval(`HM.at['${b}']`)]));
+  const s3 = await boot({ graph: g12, carry: [...s2.store] });
+  ok('c654cf f1: …and back at 12, they are still there', J(s3.eval(`HM.at['${a}']`)) === J(sa) && J(s3.eval(`HM.at['${b}']`)) === J(sb));
+  ok('no page errors', [p, q, r, s1, s2, s3].every((x) => x.errors.length === 0), [p, q, r, s1, s2, s3].flatMap((x) => x.errors).join(' | '));
+}
+{
+  // c654cf f2 / 0966ad f1: focus moved by the keyboard lands on a card the board has panned into view.
+  const L = fixture('large');
+  const far = L.nodes.find((n) => n.label === 'skill-30');
+  const p = await boot({ graph: L });
+  card(p, 'env:claude').click();
+  map(p).querySelector('.hm-inspector').querySelectorAll('.hm-related').find((x) => p.text(x) === 'skill-30').click();
+  ok('c654cf f2: following Claude Code’s link to skill-30 focuses it, drawn fully in view', p.eval('document.activeElement?.dataset?.id') === far.id && fullyIn(drawnAt(p, far.id)),
+    J(drawnAt(p, far.id)));
+  const seen = [];
+  for (let i = 0; i < 3; i++) {
+    p.key('ArrowLeft');
+    const id = p.eval('document.activeElement?.dataset?.id');
+    seen.push([id, drawnAt(p, id)]);
+  }
+  ok('c654cf f2: …each of three ArrowLefts focuses another card, each drawn fully in view', new Set(seen.map(([id]) => id)).size === 3 && seen.every(([id, r]) => id !== far.id && fullyIn(r)), J(seen));
+  const zoom = p.eval('HM.view.zoom');
+  p.key('+');
+  ok('0966ad f1: …and the zoom that follows applies to the board as drawn', p.eval('HM.view.zoom') > zoom && new RegExp(`scale\\(${Math.round(p.eval('HM.view.zoom') * 1000) / 1000}\\)`).test(map(p).querySelector('.hm-board').style.transform));
+
+  const q = await boot({ graph: BIG });
+  const groups = map(q).querySelectorAll('.hm-group').filter((x) => x.dataset.id.startsWith('group:project:'));
+  const last = groups.at(-1);
+  const at = q.eval(`HM.at['${last.dataset.id}']`);
+  q.eval(`HM.view = { zoom: 2, x: 480 - (${at.x} + 98) * 2, y: 260 - (${at.y} + 30) * 2 }; hmApplyView()`);
+  ok('c654cf f2: the rightmost project group is drawn in view at 200%', fullyIn(drawnAt(q, last.dataset.id)), J(drawnAt(q, last.dataset.id)));
+  last.focus();
+  q.key('Enter');
+  const first = q.eval('document.activeElement?.dataset?.id');
+  ok('c654cf f2: opening it focuses its first member, drawn fully in view', !!first && first !== last.dataset.id && fullyIn(drawnAt(q, first)), `${first} ${J(drawnAt(q, first))}`);
+  const css = fs.readFileSync(path.join(PUB, 'styles.css'), 'utf8');
+  ok('0966ad f1: the viewport clips its overflow, so focus cannot scroll it outside HM.view', /\.hm-viewport \{[^}]*overflow: clip;/.test(css) && !/\.hm-viewport \{[^}]*overflow: hidden/.test(css));
+  ok('no page errors', [p, q].every((x) => x.errors.length === 0), [p, q].flatMap((x) => x.errors).join(' | '));
+}
+
 console.log('\nharness map: theme tokens only, no shipped examples (C14, C16)');
 {
   const css = fs.readFileSync(path.join(PUB, 'styles.css'), 'utf8');

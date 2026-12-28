@@ -1954,7 +1954,8 @@ pre.pk-log { align-self: stretch; max-height: 240px; overflow: auto; white-space
 .hm-fit { border-left: 1px solid var(--border); }
 .hm-pct { font: var(--t-meta) var(--mono); color: var(--text-dim); min-width: 40px; text-align: center; }
 .hm-reset { font-size: var(--t-meta); padding: 5px 10px; }
-.hm-viewport { position: relative; height: 520px; overflow: hidden; touch-action: none; cursor: grab; }
+/* clip, not hidden: focus inside must not scroll the viewport, since only HM.view moves the board. */
+.hm-viewport { position: relative; height: 520px; overflow: clip; touch-action: none; cursor: grab; }
 .hm-viewport:active { cursor: grabbing; }
 .hm-board { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .hm-edges-wrap { position: absolute; left: 0; top: 0; pointer-events: none; }

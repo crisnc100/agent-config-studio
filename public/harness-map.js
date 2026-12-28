@@ -22,7 +22,9 @@ const HM_MAX_SAVED = 2000;
 const HM_ZOOM = { min: 0.25, max: 2.5, step: 1.2, fitMax: 1.25, fitMin: 0.05 };
 // Layouts other than the unfiltered default keep their own dragged positions; only the newest few are kept.
 const HM_MAX_LAYOUTS = 20;
-const HM_KEYS = { positions: 'acs.harnessMap.positions', layouts: 'acs.harnessMap.layouts', view: 'acs.harnessMap.view' };
+// `base` names the layout the `positions` entry belongs to, so a graph whose default layout changes (a group crossing
+// its collapse threshold) can file those positions under their own layout instead of losing them.
+const HM_KEYS = { positions: 'acs.harnessMap.positions', layouts: 'acs.harnessMap.layouts', base: 'acs.harnessMap.base', view: 'acs.harnessMap.view' };
 const HM_KINDS = ['environment', 'instructions', 'skill', 'subagent', 'command', 'hook', 'mcp-server', 'rule', 'settings', 'role', 'pack'];
 const HM_WORDS = {
   environment: ['environment', 'environments'], instructions: ['instruction file', 'instruction files'], skill: ['skill', 'skills'],
@@ -401,21 +403,33 @@ function hmRestore() {
   const ids = HM.graph.partial ? { has: () => true } : hmIds(HM.graph);
   HM.baseKey = hmLayoutKey(hmModel(HM.graph, {}));
   const raw = store.get(HM_KEYS.positions);
-  HM.layouts = { [HM.baseKey]: hmLoadPositions(raw, ids) };
+  // Positions saved before the base key was stored belong to whatever the default layout is now.
+  const savedBase = store.get(HM_KEYS.base) || HM.baseKey;
+  const moved = savedBase !== HM.baseKey;
+  HM.layouts = {};
   let others = null;
   try { others = JSON.parse(store.get(HM_KEYS.layouts) || 'null'); } catch { others = null; }
   if (others && typeof others === 'object' && !Array.isArray(others)) {
     for (const [key, list] of Object.entries(others)) {
-      if (key === HM.baseKey || !list || typeof list !== 'object') continue;
+      if (key === savedBase || !list || typeof list !== 'object') continue;
       const pos = hmLoadPositions(JSON.stringify(list), ids);
       if (Object.keys(pos).length) HM.layouts[key] = pos;
     }
   }
+  const defaults = hmLoadPositions(raw, ids);
+  if (moved) {
+    // The old default layout becomes one of the others; the new default takes what was saved under its key, if anything.
+    if (Object.keys(defaults).length) HM.layouts[savedBase] = defaults;
+    const mine = HM.layouts[HM.baseKey] || {};
+    delete HM.layouts[HM.baseKey];
+    HM.layouts = { [HM.baseKey]: mine, ...HM.layouts };
+  } else HM.layouts = { [HM.baseKey]: defaults, ...HM.layouts };
   HM.pos = HM.layouts[HM.baseKey];
   if (!HM.graph.partial) {
     const kept = hmSavePositions(HM.pos);
-    if (raw && raw !== kept) store.set(HM_KEYS.positions, kept);
-    if (store.get(HM_KEYS.layouts)) hmSaveLayouts();
+    if ((raw && raw !== kept) || moved) store.set(HM_KEYS.positions, kept);
+    store.set(HM_KEYS.base, HM.baseKey);
+    if (store.get(HM_KEYS.layouts) || moved) hmSaveLayouts();
   }
   HM.view = hmLoadView(store.get(HM_KEYS.view));
 }
@@ -429,6 +443,7 @@ function hmSaveLayouts() {
 }
 /** Saves the current layout's positions: the default layout under its own key, as before; any other with the rest. */
 function hmSavePos() {
+  store.set(HM_KEYS.base, HM.baseKey);
   if (HM.key === HM.baseKey || HM.key == null) store.set(HM_KEYS.positions, hmSavePositions(HM.layouts[HM.baseKey] || HM.pos));
   else {
     // Kept newest last, so the cap drops the layout used longest ago.
@@ -580,18 +595,30 @@ function hmRelated(id) {
     HM.expanded.add(hmKindGroupId(HM.graph.nodes.find((n) => n.id === id)));
     hmDraw();
   }
-  hmShow(HM.model.cardOf.get(id));
   hmActivate(id);
 }
 
 /** Pans a card that is out of view to the middle of the viewport, at the current zoom. The view is not saved. */
 function hmShow(id) {
   const a = id && HM.at[id];
-  if (!a || hmOnScreen([id]).length) return;
+  if (!a) return;
   const { w, h } = hmViewSize();
   const v = HM.view || { zoom: 1, x: 0, y: 0 };
+  const s = hmToScreen(v, a.x, a.y);
+  if (s.x >= 0 && s.y >= 0 && s.x + HM_CARD.w * v.zoom <= w && s.y + HM_CARD.h * v.zoom <= h) return;
   HM.view = { zoom: v.zoom, x: w / 2 - (a.x + HM_CARD.w / 2) * v.zoom, y: h / 2 - (a.y + HM_CARD.h / 2) * v.zoom };
   hmApplyView();
+}
+
+/**
+ * Moves keyboard focus to a card: the board pans to show it first, so focus never lands out of view, and the browser
+ * is told not to scroll the viewport itself, which would move the board outside HM.view.
+ */
+function hmFocus(id) {
+  if (!id) return;
+  hmShow(id);
+  hmRove(id);
+  hmCardEl(id)?.focus({ preventScroll: true });
 }
 
 // A group's inspector lists at most this many connections; the rest are counted.
@@ -667,10 +694,17 @@ function hmInspect(node) {
     const needs = members.filter(hmAttention).length;
     if (needs) info.appendChild(el('div', 'hm-problem', `${needs} of ${members.length} need a look: missing, unreadable, invalid, or a reference that points at nothing.`));
     details.appendChild(el('strong', null, 'Members (' + members.length + ')'));
+    const labels = new Map();
+    for (const m of members) labels.set(m.label, (labels.get(m.label) || 0) + 1);
     for (const member of members) {
       const row = el('div', 'hm-member');
-      row.appendChild(link(member.id));
+      // Checkouts of one repository hold files of the same name: the path (or the project) tells them apart.
+      const where = member.source?.display || HM.graph.projects?.find((x) => x.id === member.projectId)?.display || '';
+      const b = link(member.id);
+      if (where && labels.get(member.label) > 1) b.setAttribute('aria-label', `${b.textContent}, ${where}`);
+      row.appendChild(b);
       row.appendChild(el('div', null, [envName(member), HM_STATUS[member.status] || member.status].join(' · ')));
+      row.appendChild(el('div', 'hm-source', [HM_SCOPES[member.scope] || member.scope, where].filter(Boolean).join(' · ')));
       if (member.status !== 'ok' && member.reason) row.appendChild(el('div', member.status === 'not-read' ? null : 'hm-problem', member.reason));
       if (member.unresolved?.length) {
         const refs = el('div', 'hm-problem', 'Unresolved references:');
@@ -840,7 +874,7 @@ function hmDraw() {
   hmEdges();
   hmApplyView();
   hmStatus();
-  if (focusId && HM.current) hmCardEl(HM.current)?.focus();
+  if (focusId && HM.current) hmCardEl(HM.current)?.focus({ preventScroll: true });
 }
 
 function hmCardButton(card) {
@@ -956,14 +990,14 @@ function hmGroupNow(group, model) {
 function hmActivate(id) {
   const card = HM.model?.cards.get(id);
   if (!card) return;
-  if (card.type === 'node') { hmSelectCard(id); hmCardEl(id)?.focus(); return; }
+  if (card.type === 'node') { hmSelectCard(id); hmFocus(id); return; }
   HM.group = card;
   HM.selected = id;
   HM.expanded.add(id);
   HM.current = null;
   hmDraw();
   const first = card.members.map((m) => HM.model.cardOf.get(m)).find((c) => c && HM.model.cards.has(c));
-  if (first) { hmRove(first); hmCardEl(first)?.focus(); }
+  if (first) hmFocus(first);
 }
 
 function hmSelectCard(id) {
@@ -1036,6 +1070,7 @@ function hmResetLayout() {
   HM.view = null;
   store.set(HM_KEYS.positions, '{}');
   store.set(HM_KEYS.layouts, '');
+  store.set(HM_KEYS.base, '');
   store.set(HM_KEYS.view, '');
   hmDraw();
   hmFitNow(false);
@@ -1113,7 +1148,7 @@ function hmCardKey(e) {
     const others = { ...HM.at };
     delete others[id];
     const next = hmNearest(HM.at[id], others, e.key);
-    if (next) { hmRove(next); hmCardEl(next)?.focus(); }
+    if (next) hmFocus(next);
   } else if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault();
     HM.keyed = true;

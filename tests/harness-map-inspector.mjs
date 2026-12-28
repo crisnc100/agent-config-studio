@@ -309,6 +309,33 @@ for (const view of ['role', 'pack', 'file', 'tools']) {
 }
 
 {
+  // #193 c654cf f3: a repository group's members tell its checkouts apart, in the row and in the link's name.
+  const g = fixture('mixed');
+  const tpl = g.nodes.find((x) => x.id === 'instructions:43181c242ad4d1bc');
+  // Six more projects make seven project groups, past the six that stay open.
+  for (let i = 0; i < 6; i++) {
+    const pid = 'project:' + String(i).padStart(16, 'e');
+    g.projects.push({ id: pid, label: 'extra-' + i, display: '~/code/extra-' + i, repo: null });
+    g.nodes.push({ ...tpl, id: 'instructions:' + String(i).padStart(16, 'e'), projectId: pid,
+      source: { display: `~/code/extra-${i}/CLAUDE.md`, path: null, line: null }, open: null, unresolved: [] });
+  }
+  g.nodes.sort((a, b) => (a.id < b.id ? -1 : 1));
+  const { p, stage, box, hasRow } = await inspect(g);
+  const repo = stage.querySelectorAll('.hm-group').find((b) => p.text(b).includes('2 checkouts'));
+  assert.ok(repo, 'the api repository is one collapsed group');
+  repo.click();
+  const members = box.querySelectorAll('.hm-member').filter((r) => p.text(r.querySelector('.hm-related')) === 'CLAUDE.md');
+  assert.equal(members.length, 2);
+  hasRow('this project only · ~/code/api/CLAUDE.md', members[0]);
+  hasRow('this project only · ~/code/api-wt/fix-login/CLAUDE.md', members[1]);
+  assert.deepEqual(members.map((r) => r.querySelector('.hm-related').getAttribute('aria-label')),
+    ['CLAUDE.md, ~/code/api/CLAUDE.md', 'CLAUDE.md, ~/code/api-wt/fix-login/CLAUDE.md']);
+  const migrate = box.querySelectorAll('.hm-member').find((r) => p.text(r.querySelector('.hm-related')) === 'migrate');
+  assert.equal(migrate.querySelector('.hm-related').getAttribute('aria-label'), null, 'a name only one member has needs no extra name');
+  p.done();
+}
+
+{
   // f5: shared scope says where it comes from, not who uses it.
   const g = fixture('mixed');
   const { p, box, select, shows } = await inspect(g);
