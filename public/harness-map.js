@@ -580,7 +580,18 @@ function hmRelated(id) {
     HM.expanded.add(hmKindGroupId(HM.graph.nodes.find((n) => n.id === id)));
     hmDraw();
   }
+  hmShow(HM.model.cardOf.get(id));
   hmActivate(id);
+}
+
+/** Pans a card that is out of view to the middle of the viewport, at the current zoom. The view is not saved. */
+function hmShow(id) {
+  const a = id && HM.at[id];
+  if (!a || hmOnScreen([id]).length) return;
+  const { w, h } = hmViewSize();
+  const v = HM.view || { zoom: 1, x: 0, y: 0 };
+  HM.view = { zoom: v.zoom, x: w / 2 - (a.x + HM_CARD.w / 2) * v.zoom, y: h / 2 - (a.y + HM_CARD.h / 2) * v.zoom };
+  hmApplyView();
 }
 
 // A group's inspector lists at most this many connections; the rest are counted.
