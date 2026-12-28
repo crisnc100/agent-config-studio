@@ -29,18 +29,36 @@ async function inspect(graph) {
     assert.equal(p.eval('location.hash'), hash);
   };
   const related = (label) => box.querySelectorAll('.hm-related').find((b) => p.text(b) === label);
-  return { p, stage, box, card, select, shows, open, related };
+  // One line of the inspector whose whole text is `text`, so a value cannot pass under the wrong label or in another row.
+  const row = (text, scope = box) => scope.querySelectorAll('div').some((d) => p.text(d) === text);
+  const hasRow = (text, scope) => assert.ok(row(text, scope), `no row "${text}" in ${p.text(scope || box)}`);
+  // Where a card is drawn, worked out from what the page applied: the board's CSS transform, the card's left and top,
+  // and the card and viewport sizes. The fake DOM has no layout, so the viewport is the page's default 960 × 520.
+  const board = stage.querySelector('.hm-board');
+  const drawn = (id) => {
+    const b = card(id);
+    const t = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(board.style.transform || '');
+    assert.ok(b && t, `card ${id} or the board transform (${board.style.transform}) is missing`);
+    const z = Number(t[3]);
+    return { x: Number(t[1]) + parseFloat(b.style.left) * z, y: Number(t[2]) + parseFloat(b.style.top) * z, w: 196 * z, h: 60 * z };
+  };
+  const inView = (id) => { const r = drawn(id); return r.x < 960 && r.y < 520 && r.x + r.w > 0 && r.y + r.h > 0; };
+  return { p, stage, box, card, select, shows, open, related, row, hasRow, drawn, inView };
 }
 
 {
   const g = fixture('mixed');
-  const { p, stage, box, card, select, shows, related } = await inspect(g);
+  const { p, stage, box, card, select, shows, related, hasRow } = await inspect(g);
   shows('Select a card');
   const file = g.nodes.find((n) => n.unresolved.length);
   card(file.id).focus();
   p.key('Enter');
   shows('instruction file', file.label, file.sublabel, 'Claude Code', 'global, from the tool’s home folder', file.source.display, 'Unresolved references');
-  for (const r of file.unresolved) shows(r.label, r.kind === 'instructions' ? 'instruction file' : r.kind, r.evidence.display + ':' + r.evidence.line);
+  assert.equal(p.text(box.querySelector('.hm-intro .hm-source')), file.source.display + (file.source.line == null ? '' : ':' + file.source.line));
+  const words = { instructions: 'instruction file', skill: 'skill', role: 'role', script: 'script' };
+  // Two references on different lines, so evidence swapped between them is caught.
+  assert.ok(file.unresolved.length >= 2 && new Set(file.unresolved.map((r) => r.evidence.line)).size === file.unresolved.length);
+  for (const r of file.unresolved) hasRow([r.label, words[r.kind], r.evidence.display + ':' + r.evidence.line].join(' · '), box.querySelector('.hm-details'));
   const edges = g.edges.filter((e) => e.from === file.id || e.to === file.id);
   const rows = box.querySelectorAll('.hm-connection');
   assert.equal(rows.length, edges.length);
@@ -103,20 +121,29 @@ for (const view of ['role', 'pack', 'file', 'tools']) {
   if (view === 'file') n.open.path += ' #1';
   if (view === 'role') n.open.name += ' &1';
   if (view === 'pack') n.open.id += '/1';
-  const { p, box, select, shows, open } = await inspect(g);
+  const { p, box, select, shows, open, hasRow } = await inspect(g);
   select(n);
   if (view === 'role') {
     shows('Shared');
     for (const m of n.facts.members) shows([m.family, m.model, m.effort].join(' · '));
     open('#models&role=' + encodeURIComponent(n.open.name));
   } else if (view === 'pack') {
-    shows(n.facts.description, n.facts.version, n.facts.installedVersion, 'differs');
+    assert.notEqual(n.facts.version, n.facts.installedVersion);
+    assert.equal(p.text(box.querySelector('.hm-intro p')), n.facts.description);
+    hasRow('Checkout version: ' + n.facts.version);
+    hasRow('Installed version: ' + n.facts.installedVersion);
+    hasRow('The installed version differs from the checkout.');
     open('#packs/' + encodeURIComponent(n.open.id));
   } else if (view === 'tools') {
-    shows('MCP server', n.facts.transport);
+    shows('MCP server');
+    hasRow('Transport: ' + n.facts.transport);
     open('#tools/' + n.open.tab);
   } else {
-    shows(n.source.display + ':' + n.source.line, n.facts.event, n.facts.matcher, n.facts.script);
+    assert.ok(n.source.line != null && n.facts.event && n.facts.matcher && n.facts.script);
+    assert.equal(p.text(box.querySelector('.hm-intro .hm-source')), n.source.display + ':' + n.source.line);
+    hasRow('Event: ' + n.facts.event);
+    hasRow('Matcher: ' + n.facts.matcher);
+    hasRow('Script: ' + n.facts.script);
     assert.equal(box.querySelector('.hv-go'), null);
     p.ctx.__path = n.open.path;
     p.eval('S.registry = { groups: [{ entries: [{ files: [{ path: __path }] }] }] }');
@@ -130,11 +157,14 @@ for (const view of ['role', 'pack', 'file', 'tools']) {
   const g = fixture('large');
   const n = g.nodes.find((x) => x.kind === 'skill');
   Object.assign(n, { status: 'invalid', reason: 'Bad description' });
-  const { p, stage, box, card, shows, related } = await inspect(g);
+  const { p, stage, box, card, shows, related, inView } = await inspect(g);
   const search = stage.querySelector('.hm-search');
   p.eval('HM.view = { zoom: 1, x: -100000, y: -100000 }; hmApplyView()');
+  const closed = stage.querySelector('.hm-group').dataset.id;
+  assert.ok(!card(n.id) && !inView(closed), 'the skill starts in a collapsed group out of view');
   p.input(search, n.label);
   assert.notEqual(p.eval('HM.view.x'), -100000, 'the search reframes onto the match');
+  assert.ok(inView(n.id), 'the match is drawn inside the viewport after the reframe');
   card(n.id).click();
   shows(n.label, 'Bad description');
   p.input(search, n.label.slice(0, -1));
@@ -160,18 +190,21 @@ for (const view of ['role', 'pack', 'file', 'tools']) {
   // f1: a reframe that moves the selection out of view clears it; one that keeps it in view keeps it.
   const g = fixture('large');
   const far = g.nodes.find((x) => x.label === 'skill-30');
-  const { p, stage, box, card, shows } = await inspect(g);
+  const { p, stage, box, card, shows, inView } = await inspect(g);
   const search = stage.querySelector('.hm-search');
   card('env:claude').click();
   shows('Claude Code');
   p.input(search, 'skill-30');
+  assert.ok(inView(far.id) && !inView('env:claude'), 'the reframe draws skill-30 in view and Claude Code out of it');
   assert.equal(p.eval('HM.selected'), null, 'the reframe onto skill-30 left Claude Code out of view');
   shows('Select a card');
   card(far.id).click();
   shows('skill-30');
   p.eval('HM.view = { zoom: 1, x: -100000, y: -100000 }; hmApplyView()');
+  assert.ok(!inView(far.id), 'skill-30 starts out of view');
   p.input(search, 'skill-30 ');
   assert.notEqual(p.eval('HM.view.x'), -100000, 'the search reframed');
+  assert.ok(inView(far.id), 'skill-30 is drawn inside the viewport after the reframe');
   assert.equal(p.eval('HM.selected'), far.id, 'a reframe that shows the selected card keeps it');
   shows('skill-30');
   p.done();
@@ -182,21 +215,25 @@ for (const view of ['role', 'pack', 'file', 'tools']) {
   const g = fixture('large');
   const far = g.nodes.find((x) => x.label === 'skill-30');
   const near = g.nodes.find((x) => x.label === 'skill-02');
-  const { p, stage, card, related } = await inspect(g);
+  const { p, stage, card, related, inView, drawn } = await inspect(g);
   const onScreen = () => p.eval('hmOnScreen([HM.model.cardOf.get(HM.selected)]).length') > 0;
   p.input(stage.querySelector('.hm-search'), 'skill-30');
   card(far.id).click();
+  assert.ok(!inView('env:claude'), 'Claude Code starts out of view: ' + JSON.stringify(drawn('env:claude')));
   related('Claude Code').click();
   assert.equal(p.eval('HM.selected'), 'env:claude');
   assert.ok(onScreen(), 'Claude Code is in view after following the link: ' + JSON.stringify(p.eval('HM.view')));
+  assert.ok(inView('env:claude'), 'Claude Code is drawn inside the viewport: ' + JSON.stringify(drawn('env:claude')));
   assert.equal(p.eval('document.activeElement?.dataset?.id'), 'env:claude');
   p.input(stage.querySelector('.hm-search'), '');
   stage.querySelector('.hm-reset').click();
   card('env:claude').click();
   p.eval('HM.view = { zoom: 1, x: -100000, y: -100000 }; hmApplyView()');
+  assert.ok(!card(near.id) && !inView(stage.querySelector('.hm-group').dataset.id), 'the member starts in a collapsed group out of view');
   related(near.label).click();
   assert.equal(p.eval('HM.selected'), near.id);
   assert.ok(onScreen(), 'a member of a collapsed group is in view after following the link');
+  assert.ok(inView(near.id), 'the member is drawn inside the viewport: ' + JSON.stringify(drawn(near.id)));
   p.done();
 }
 
@@ -214,15 +251,23 @@ for (const view of ['role', 'pack', 'file', 'tools']) {
   const inGroup = new Set(skills.map((x) => x.id));
   const total = g.edges.filter((e) => inGroup.has(e.from) || inGroup.has(e.to)).length;
   assert.equal(total, 45);
-  const { p, stage, box, shows } = await inspect(g);
+  const { p, stage, box, shows, row } = await inspect(g);
   stage.querySelector('.hm-group').click();
   shows('30 skills', 'Connections (45)', '5 more not shown', '1 of 30 need a look');
   const rows = box.querySelectorAll('.hm-connection');
   assert.equal(rows.length, 40);
-  const offers = rows.find((r) => p.text(r).startsWith('Claude Code offers skill-'));
-  assert.ok(offers && offers.querySelector('.hm-key-conditional') && /~\/\.claude\/skills\/skill-\d+\/SKILL\.md/.test(p.text(offers)), offers && p.text(offers));
+  const label = new Map(g.nodes.map((x) => [x.id, x.label]));
+  const verbs = p.eval('HM_LINKS');
+  const shown = g.edges.filter((e) => inGroup.has(e.from) || inGroup.has(e.to)).slice(0, 40);
+  assert.deepEqual(rows.map((r) => p.text(r)), shown.map((e) => `${label.get(e.from)} ${verbs[e.kind]} ${label.get(e.to)} · ${e.certainty}`
+    + (e.evidence.note || '') + (e.evidence.display ? e.evidence.display + (e.evidence.line == null ? '' : ':' + e.evidence.line) : '')));
+  for (const [i, e] of shown.entries()) assert.ok(rows[i].querySelector('.hm-key-' + e.certainty), `row ${i} has its ${e.certainty} marker`);
+  assert.equal(new Set(rows.map((r) => p.text(r))).size, 40, 'the 40 rows are distinct');
+  assert.equal(shown.filter((e) => e.kind === 'offers').length, 30);
+  assert.equal(shown.filter((e) => e.kind === 'references' && inGroup.has(e.from) && inGroup.has(e.to)).length, 10);
   const member = box.querySelectorAll('.hm-member').find((r) => p.text(r).startsWith(odd.label));
-  for (const v of ['Claude Code · ok', 'Unresolved references', '/deploy-preview · skill · ' + odd.source.display + ':7']) assert.ok(p.text(member).includes(v), v + ' in ' + p.text(member));
+  for (const v of ['Claude Code · ok', 'Unresolved references:']) assert.ok(row(v, member), v + ' in ' + p.text(member));
+  assert.ok(row('/deploy-preview · skill · ' + odd.source.display + ':7', member), p.text(member));
   p.done();
 }
 
@@ -278,11 +323,13 @@ for (const view of ['role', 'pack', 'file', 'tools']) {
   const bad = '<img src=x onerror=alert(1)>';
   const edge = g.edges[0];
   const n = g.nodes.find((x) => x.id === edge.to);
-  Object.assign(n, { label: bad, reason: bad, status: 'invalid', facts: { description: bad, count: 0 } });
+  Object.assign(n, { label: bad, reason: bad, status: 'invalid', facts: { description: bad, count: 0, secretNote: 'SENTINEL-c0ffee' } });
   n.source.display = edge.evidence.note = edge.evidence.display = bad;
-  const { p, box, select, shows } = await inspect(g);
+  const { p, box, select, shows, hasRow } = await inspect(g);
   select(n);
-  shows('Items: 0');
+  hasRow('Items: 0');
+  assert.equal(p.text(box.querySelector('.hm-intro p')), bad);
+  assert.ok(!p.text(box).includes('SENTINEL-c0ffee') && !box.innerHTML.includes('SENTINEL-c0ffee') && !/secretNote/i.test(box.innerHTML), 'a facts key off the allowlist is never shown');
   assert.equal(p.text(box).split(bad).length - 1, 6);
   assert.equal(box.querySelector('img'), null);
   assert.doesNotMatch(box.innerHTML, /<img/);
