@@ -32,7 +32,7 @@ import { createChatProposals } from './lib/chat-proposals.js';
 import { runChatTurn } from './lib/assist-turn.js';
 import { matchLines } from './lib/search.js';
 import { detectHarnesses, HARNESSES, modelsFor, registryError } from './lib/harness.js';
-import { createWatcher, snapshotOf, diffSnapshots, splitIndexed, expectWrite, tagOrigin } from './lib/watch.js';
+import { liveWatcher, snapshotOf, diffSnapshots, splitIndexed, expectWrite, tagOrigin } from './lib/watch.js';
 import { renderSnapshot, createSeat, removeSeat, moveSeatToPrivateHome, suggestSeats, addSuggestedSeat } from './lib/usage/seats.js';
 import { refreshSnapshot } from './lib/usage/refresh.js';
 import { refreshCodexCatalogs } from './lib/usage/codex-limits.js';
@@ -2031,25 +2031,23 @@ export async function startStudio({ port = PORT, app = {} } = {}) {
   // history repo is an honest record rather than only of studio-made edits.
   await history.snapshotAll('external changes since last run').catch(() => {});
 
-  let watcher = createWatcher(onFilesChanged, { known: publishedPaths });
+  const watcher = liveWatcher(onFilesChanged, { known: publishedPaths });
   // roots.json changed: the derived lists already follow it, so re-aim the
   // file watchers at the new folders, diff the registry (revoked files go out
   // as such), then tell every tab to reload what it shows.
-  // A large root's off-path walk finished: re-aim the watchers at what it
-  // found and tell the tabs. A change still in the old watcher's debounce
-  // goes to the new one; this rebuild is fromWalk and would not stale the walks.
+  // A large root's off-path walk finished: where edit folders are watched
+  // flat, re-aim at what it found (a change still in the old watcher's
+  // debounce goes to the new one), and tell the tabs. This rebuild is
+  // fromWalk and would not stale the walks.
   onWalkDone(async (rootReal, { indexing } = {}) => {
-    const pending = watcher.close();
-    watcher = createWatcher(onFilesChanged, { pending, known: publishedPaths });
+    watcher.afterWalk();
     await onFilesChanged({ fromWalk: true, indexing: indexing ? rootReal : null }).catch(() => {});
   });
   const rootsWatch = watchRoots(async () => {
-    watcher.close();
     resetWalkCooldown();
     // The rebuild first: it walks the new folders, and on Linux the watcher
     // is aimed at what that walk found (lib/watch.js).
-    await onFilesChanged().catch(() => {});
-    watcher = createWatcher(onFilesChanged, { known: publishedPaths });
+    await watcher.reaim(() => onFilesChanged().catch(() => {}));
     broadcast({ type: 'roots', ...rootsView() });
   });
   const { server, models } = createApp(app);
