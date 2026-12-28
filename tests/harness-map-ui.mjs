@@ -102,6 +102,33 @@ const showTab = async (p, id) => { tabBtn(p, id).click(); await settle(10); };
 const gets = (p, route) => p.requests.filter((r) => r.method === 'GET' && r.path === route).length;
 const btnByLabel = (p, label) => map(p).querySelectorAll('button').find((b) => b.getAttribute('aria-label') === label || p.text(b) === label);
 const J = (v) => JSON.stringify(v);
+// Where a card is drawn, from what the page applied: the board's CSS transform, the card's left and top, the 196 × 60
+// card and the 960 × 520 default viewport (the fake DOM has no layout).
+const drawnAt = (p, id) => {
+  const t = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(map(p).querySelector('.hm-board').style.transform || '');
+  const b = card(p, id);
+  if (!t || !b) return null;
+  const z = Number(t[3]);
+  return { x: Number(t[1]) + parseFloat(b.style.left) * z, y: Number(t[2]) + parseFloat(b.style.top) * z, w: 196 * z, h: 60 * z };
+};
+const fullyIn = (r) => !!r && r.x >= 0 && r.y >= 0 && r.x + r.w <= 960 && r.y + r.h <= 520;
+// The board's applied transform as numbers, and whether it shows the view `v` (translate rounded to 0.1, zoom to 0.001).
+const boardT = (p) => {
+  const t = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(map(p).querySelector('.hm-board').style.transform || '');
+  return t ? { x: Number(t[1]), y: Number(t[2]), zoom: Number(t[3]) } : null;
+};
+const showsView = (p, v) => { const t = boardT(p); return !!t && Math.abs(t.x - v.x) < 0.06 && Math.abs(t.y - v.y) < 0.06 && Math.abs(t.zoom - v.zoom) < 0.0006
+  && p.text(map(p).querySelector('.hm-pct')) === `${Math.round(v.zoom * 100)}%`; };
+// Every visible card drawn inside the viewport with `pad` around it, from the transform and the buttons' styles.
+const allDrawnIn = (p, pad = 0) => cards(p).every((b) => { const r = drawnAt(p, b.dataset.id); return r.x >= pad - 0.15 && r.y >= pad - 0.15 && r.x + r.w <= 960 - pad + 0.15 && r.y + r.h <= 520 - pad + 0.15; });
+// Rendered links as "from>to" card pairs.
+const linkPairs = (p) => edgesOf(p).querySelectorAll('g.hm-edge').map((e) => `${e.getAttribute('data-from')}>${e.getAttribute('data-to')}`).sort();
+// The kind as a card names it, written here rather than read from the page.
+const KIND_WORD = { environment: 'environment', instructions: 'instruction file', skill: 'skill', subagent: 'subagent', command: 'command', hook: 'hook',
+  'mcp-server': 'MCP server', rule: 'rule', settings: 'settings file', role: 'role', pack: 'pack' };
+const STATUS_WORD = { ok: 'ok', missing: 'missing', unreadable: 'unreadable', 'not-read': 'not read', invalid: 'invalid' };
+const nameOf = (n) => [n.label, KIND_WORD[n.kind], STATUS_WORD[n.status]].join(', ')
+  + (n.unresolved?.length ? `, ${n.unresolved.length} unresolved ${n.unresolved.length === 1 ? 'reference' : 'references'}` : '');
 /** Card boxes as [id, {x, y}] from the pure layout, and whether any two of them overlap. */
 const overlaps = (pos) => {
   const list = Object.entries(pos);
@@ -334,8 +361,8 @@ console.log('\nharness map: drag, pan, zoom, fit, saved and reset (C11)');
     target.dispatchEvent(ev('click', { detail: 1 }));
     await settle(2);
   };
-  ok('the map is framed when first shown: every card inside the viewport', p.eval('Object.values(HM.at).every((a) => { const s = hmToScreen(HM.view, a.x, a.y), e = hmToScreen(HM.view, a.x + 196, a.y + 60); return s.x >= 0 && s.y >= 0 && e.x <= 960 && e.y <= 520; })'),
-    J(p.eval('HM.view')));
+  ok('the map is framed when first shown: every card inside the viewport', p.eval('Object.values(HM.at).every((a) => { const s = hmToScreen(HM.view, a.x, a.y), e = hmToScreen(HM.view, a.x + 196, a.y + 60); return s.x >= 0 && s.y >= 0 && e.x <= 960 && e.y <= 520; })')
+    && showsView(p, p.eval('HM.view')) && allDrawnIn(p), J([p.eval('HM.view'), boardT(p)]));
   const pathOf = () => edgesOf(p).querySelectorAll('g.hm-edge').find((e) => e.getAttribute('data-to') === id).querySelector('path.hm-line').getAttribute('d');
   p.eval('HM.view = { zoom: 1, x: 0, y: 0 }; hmApplyView()');
   const start = p.eval(`({ ...HM.at['${id}'] })`);
@@ -346,24 +373,29 @@ console.log('\nharness map: drag, pan, zoom, fit, saved and reset (C11)');
   ok('…and its links follow', pathOf() !== before);
   ok('…a drag is not a selection', !card(p, id).classList.contains('hm-sel') && p.eval('HM.selected') === null);
   p.eval('HM.view = { zoom: 2, x: 10, y: 10 }; hmApplyView()');
+  const before2 = pathOf();
   await drag(card(p, id), 50, 30);
   const at2 = p.eval(`HM.at['${id}']`);
-  ok('drag at zoom 2 moves it half as far on the board', at2.x === at1.x + 25 && at2.y === at1.y + 15, J([at1, at2]));
+  ok('drag at zoom 2 moves it half as far on the board, the button with it', at2.x === at1.x + 25 && at2.y === at1.y + 15
+    && card(p, id).style.left === `${at1.x + 25}px` && card(p, id).style.top === `${at1.y + 15}px`, J([at1, at2, card(p, id).style.left, card(p, id).style.top]));
+  ok('…and its links follow at zoom 2 too', pathOf() !== before2);
   ok('…the board shows the zoom', /scale\(2\)/.test(map(p).querySelector('.hm-board').style.transform) && p.text(map(p).querySelector('.hm-pct')) === '200%');
   const v0 = p.eval('({ ...HM.view })');
   await drag(vp(p), -40, 25);
-  ok('dragging the background pans', J(p.eval('HM.view')) === J({ zoom: 2, x: v0.x - 40, y: v0.y + 25 }), J(p.eval('HM.view')));
+  ok('dragging the background pans', J(p.eval('HM.view')) === J({ zoom: 2, x: v0.x - 40, y: v0.y + 25 }) && showsView(p, { zoom: 2, x: v0.x - 40, y: v0.y + 25 }), J([p.eval('HM.view'), boardT(p)]));
   const bp = p.eval('hmToBoard(HM.view, 320, 180)');
   vp(p).dispatchEvent(ev('wheel', { deltaY: -300, clientX: 320, clientY: 180 }));
   const bp2 = p.eval('hmToBoard(HM.view, 320, 180)');
-  ok('the wheel zooms at the point under the cursor', p.eval('HM.view.zoom') > 2 && Math.abs(bp.x - bp2.x) < 1e-6 && Math.abs(bp.y - bp2.y) < 1e-6);
+  ok('the wheel zooms at the point under the cursor', p.eval('HM.view.zoom') > 2 && Math.abs(bp.x - bp2.x) < 1e-6 && Math.abs(bp.y - bp2.y) < 1e-6
+    && showsView(p, p.eval('HM.view')) && boardT(p).zoom > 2, J([p.eval('HM.view'), boardT(p)]));
   const zb = p.eval('HM.view.zoom');
   btnByLabel(p, 'Zoom out').click();
-  ok('Zoom out and Zoom in step the zoom', Math.abs(p.eval('HM.view.zoom') - zb / 1.2) < 1e-9);
+  ok('Zoom out and Zoom in step the zoom', Math.abs(p.eval('HM.view.zoom') - zb / 1.2) < 1e-9 && showsView(p, { ...p.eval('HM.view'), zoom: zb / 1.2 }), J(boardT(p)));
   btnByLabel(p, 'Zoom in').click();
-  ok('…back again', Math.abs(p.eval('HM.view.zoom') - zb) < 1e-9);
+  ok('…back again', Math.abs(p.eval('HM.view.zoom') - zb) < 1e-9 && showsView(p, { ...p.eval('HM.view'), zoom: zb }), J(boardT(p)));
   btnByLabel(p, 'Fit to view').click();
-  ok('Fit frames every visible card, the dragged one too', p.eval('Object.values(HM.at).every((a) => { const s = hmToScreen(HM.view, a.x, a.y), e = hmToScreen(HM.view, a.x + 196, a.y + 60); return s.x >= 31.9 && s.y >= 31.9 && e.x <= 928.1 && e.y <= 488.1; })'));
+  ok('Fit frames every visible card, the dragged one too', p.eval('Object.values(HM.at).every((a) => { const s = hmToScreen(HM.view, a.x, a.y), e = hmToScreen(HM.view, a.x + 196, a.y + 60); return s.x >= 31.9 && s.y >= 31.9 && e.x <= 928.1 && e.y <= 488.1; })')
+    && showsView(p, p.eval('HM.view')) && allDrawnIn(p, 32), J(boardT(p)));
   const fitZoom = p.eval('HM.view.zoom');
   btnByLabel(p, 'Zoom in').click();
   btnByLabel(p, 'Zoom in').click();
@@ -399,6 +431,14 @@ console.log('\nharness map: search and filters (C12)');
   ok('search highlights the matching card and dims the rest', card(p, 'skill:0cc85a67adcb215d').classList.contains('hm-hit')
     && cards(p).filter((b) => b.classList.contains('hm-hit')).length === 1 && cards(p).filter((b) => b.classList.contains('hm-dim')).length === N - 1);
   ok('…links that touch no match are dimmed', edgesOf(p).querySelectorAll('g.hm-edge').filter((e) => !e.classList.contains('hm-dim')).every((e) => [e.getAttribute('data-from'), e.getAttribute('data-to')].includes('skill:0cc85a67adcb215d')));
+  {
+    const hit = 'skill:0cc85a67adcb215d';
+    const all = [...new Set(CUSTOM.edges.map((e) => `${e.from}>${e.to}`))].sort();
+    const touching = all.filter((k) => k.split('>').includes(hit));
+    const dimRight = edgesOf(p).querySelectorAll('g.hm-edge').every((e) => e.classList.contains('hm-dim') === ![e.getAttribute('data-from'), e.getAttribute('data-to')].includes(hit));
+    ok('bf45ec f2: …every fixture link is still drawn, each dimmed exactly when neither end matches, the two touching test-helper not', J(linkPairs(p)) === J(all) && dimRight && touching.length === 2
+      && edgesOf(p).querySelectorAll('g.hm-edge').filter((e) => !e.classList.contains('hm-dim')).length === touching.length, J([linkPairs(p).length, all.length, touching]));
+  }
   ok('…the chip counts matches', /1 match for “helper” on the whole map/.test(p.text(map(p).querySelector('.hm-chip'))), p.text(map(p).querySelector('.hm-chip')));
   ok('…the search box keeps focus-free typing: no card stole focus', p.eval('document.activeElement?.localName') !== 'button');
   p.input(search, 'zzz-nothing');
@@ -416,6 +456,11 @@ console.log('\nharness map: search and filters (C12)');
   const shown = cards(p).map((b) => b.dataset.id);
   ok('the environment filter hides other environments’ cards and their links', J([...shown].sort()) === J(envKeep(CUSTOM, 'codex').sort()) && !shown.includes('env:claude') && shown.includes('env:codex')
     && edgesOf(p).querySelectorAll('g.hm-edge').every((e) => shown.includes(e.getAttribute('data-from')) && shown.includes(e.getAttribute('data-to'))), J(shown));
+  {
+    const keep = new Set(envKeep(CUSTOM, 'codex'));
+    const want = [...new Set(CUSTOM.edges.filter((e) => keep.has(e.from) && keep.has(e.to)).map((e) => `${e.from}>${e.to}`))].sort();
+    ok('bf45ec f2: …the links left are exactly the fixture’s links among the Codex cards, five of them', J(linkPairs(p)) === J(want) && want.length === 5, J([linkPairs(p), want]));
+  }
   ok('…the chip says how many of the items are shown, and where', new RegExp(`${envKeep(CUSTOM, 'codex').length} of ${N} items`).test(p.text(map(p).querySelector('.hm-chip'))) && /Codex/.test(p.text(map(p).querySelector('.hm-chip'))));
   p.input(search, 'helper');
   await settle(2);
@@ -454,7 +499,19 @@ console.log('\nharness map: keyboard and labels (C13)');
   const p = await boot({ graph: fixture('custom') });
   const stops = () => cards(p).filter((b) => b.getAttribute('tabindex') === '0');
   ok('one tab stop for the canvas: exactly one card has tabindex 0, the rest -1', stops().length === 1 && cards(p).filter((b) => b.getAttribute('tabindex') === '-1').length === N - 1);
-  ok('every card is a button named by label, kind and status', cards(p).every((b) => /^[^,]+, [a-zA-Z ]+, (ok|missing|unreadable|not read|invalid)/.test(b.getAttribute('aria-label') || '')));
+  ok('every card is a button named by label, kind and status', cards(p).every((b) => /^[^,]+, [a-zA-Z ]+, (ok|missing|unreadable|not read|invalid)/.test(b.getAttribute('aria-label') || ''))
+    && cards(p).every((b) => b.getAttribute('aria-label') === nameOf(CUSTOM.nodes.find((n) => n.id === b.dataset.id))),
+    cards(p).filter((b) => b.getAttribute('aria-label') !== nameOf(CUSTOM.nodes.find((n) => n.id === b.dataset.id) || {})).map((b) => b.getAttribute('aria-label')).join(' | '));
+  {
+    const mixed = fixture('mixed');
+    const m = await boot({ graph: mixed });
+    const nodeCards = cards(m).filter((b) => !b.classList.contains('hm-group'));
+    const wrong = nodeCards.filter((b) => b.getAttribute('aria-label') !== nameOf(mixed.nodes.find((n) => n.id === b.dataset.id)));
+    const problems = mixed.nodes.filter((n) => ['missing', 'unreadable', 'invalid'].includes(n.status));
+    ok('bf45ec f5: on mixed too, each card is named by its own label, kind and actual status, missing, unreadable and invalid included',
+      nodeCards.length === mixed.nodes.length && wrong.length === 0 && ['missing', 'unreadable', 'invalid'].every((st) => problems.some((n) => n.status === st)),
+      wrong.map((b) => `${b.getAttribute('aria-label')} ≠ ${nameOf(mixed.nodes.find((n) => n.id === b.dataset.id))}`).join(' | '));
+  }
   const controls = map(p).querySelectorAll('button, input, select').filter((b) => !b.classList.contains('hm-node'));
   ok('every control has a label', controls.every((c) => (c.getAttribute('aria-label') || p.text(c)).trim().length > 1), controls.map((c) => c.outerHTML.slice(0, 80)).join(' | '));
   const env = card(p, 'env:claude');
@@ -681,9 +738,12 @@ const noOverlap = (p) => overlaps(p.eval('HM.at'));
   envSel.value = 'codex';
   envSel.onchange();
   await settle(2);
+  const startAt = p.eval("({ ...HM.at['env:codex'] })");
   card(p, 'env:codex').focus();
   p.key('ArrowRight', { shift: true });
   const movedTo = p.eval("({ ...HM.at['env:codex'] })");
+  ok('bf45ec f3: Shift+ArrowRight under the filter moves the card 20 right, same height, button too', movedTo.x === startAt.x + 20 && movedTo.y === startAt.y
+    && card(p, 'env:codex').style.left === `${startAt.x + 20}px`, J([startAt, movedTo]));
   envSel.value = '';
   envSel.onchange();
   await settle(2);
@@ -694,7 +754,8 @@ const noOverlap = (p) => overlaps(p.eval('HM.at'));
   qSel.value = 'codex';
   qSel.onchange();
   await settle(2);
-  ok('P-f4: …and back under that filter the card is where it was moved', J(q.eval("HM.at['env:codex']")) === J(movedTo), J([q.eval("HM.at['env:codex']"), movedTo]));
+  ok('P-f4: …and back under that filter the card is where it was moved', J(q.eval("HM.at['env:codex']")) === J(movedTo) && movedTo.x === startAt.x + 20
+    && card(q, 'env:codex').style.left === `${movedTo.x}px`, J([q.eval("HM.at['env:codex']"), movedTo, startAt]));
   ok('no page errors', [p, q].every((x) => x.errors.length === 0), [p, q].flatMap((x) => x.errors).join(' | '));
 }
 {
@@ -788,6 +849,131 @@ const noOverlap = (p) => overlaps(p.eval('HM.at'));
   ok('T-f5: …so does the click after panning the background', p.eval('HM.selected') === a);
   card(p, b).dispatchEvent(ev('click', { detail: 1 }));
   ok('T-f5: …and an ordinary click afterwards still selects', p.eval('HM.selected') === b && card(p, b).classList.contains('hm-sel'));
+  ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
+}
+
+console.log('\nharness map: #193 fix round (c654cf f1, f2; 0966ad f1)');
+{
+  // c654cf f1: positions saved with a group open survive the group crossing its 12/13 collapse threshold, both ways.
+  const L = fixture('large');
+  const skills = L.nodes.filter((n) => n.kind === 'skill').sort((a, b) => (a.label < b.label ? -1 : 1));
+  const cut = (n) => {
+    const keep = new Set([...L.nodes.filter((x) => x.kind !== 'skill').map((x) => x.id), ...skills.slice(0, n).map((x) => x.id)]);
+    // Complete answers: a partial one never rewrites storage on load, which is the path this guards.
+    return { ...L, partial: false, warnings: [], nodes: L.nodes.filter((x) => keep.has(x.id)), edges: L.edges.filter((e) => keep.has(e.from) && keep.has(e.to)) };
+  };
+  const g13 = cut(13), g12 = cut(12);
+  const [a, b] = [skills[2].id, skills[5].id];
+  const nudge = (p, id) => { card(p, id).focus(); p.key('ArrowRight', { shift: true }); return { ...p.eval(`HM.at['${id}']`) }; };
+  const groupOpen = (p) => { const gc = map(p).querySelector('.hm-group'); if (gc) { gc.click(); } };
+
+  const p = await boot({ graph: g13 });
+  ok('c654cf f1: 13 skills start as one group card', !card(p, a) && !!map(p).querySelector('.hm-group'));
+  groupOpen(p);
+  const pa = nudge(p, a), pb = nudge(p, b);
+  const q = await boot({ graph: g12, carry: [...p.store] });
+  ok('c654cf f1: down to 12 skills (no group), the two cards moved with the 13-skill group open keep their places',
+    J(q.eval(`HM.at['${a}']`)) === J(pa) && J(q.eval(`HM.at['${b}']`)) === J(pb), J([pa, pb, q.eval(`HM.at['${a}']`), q.eval(`HM.at['${b}']`)]));
+  {
+    const saved = JSON.parse(q.store.get('acs.harnessMap.positions') || '{}');
+    ok('1b744d f1: …that load writes them to storage as the new default, with its base entry', J(saved[a]) === J(pa) && J(saved[b]) === J(pb)
+      && q.store.get('acs.harnessMap.base') === q.eval('HM.baseKey'), J([saved[a], saved[b], q.store.get('acs.harnessMap.base')]));
+  }
+  const r = await boot({ graph: g13, carry: [...q.store] });
+  groupOpen(r);
+  ok('c654cf f1: …and back at 13, opening the group shows them there again', J(r.eval(`HM.at['${a}']`)) === J(pa) && J(r.eval(`HM.at['${b}']`)) === J(pb),
+    J([r.eval(`HM.at['${a}']`), r.eval(`HM.at['${b}']`), r.store.get('acs.harnessMap.layouts')]));
+
+  const s1 = await boot({ graph: g12 });
+  const sa = nudge(s1, a), sb = nudge(s1, b);
+  const s2 = await boot({ graph: g13, carry: [...s1.store] });
+  groupOpen(s2);
+  ok('c654cf f1: the other way, cards moved at 12 skills keep their places once 13 are shown and the group is opened',
+    J(s2.eval(`HM.at['${a}']`)) === J(sa) && J(s2.eval(`HM.at['${b}']`)) === J(sb), J([sa, sb, s2.eval(`HM.at['${a}']`), s2.eval(`HM.at['${b}']`)]));
+  {
+    const kept = Object.values(JSON.parse(s2.store.get('acs.harnessMap.layouts') || '{}'));
+    ok('1b744d f1: …the 13-skill load filed them in storage under their own layout, with its base entry', kept.some((l) => J(l[a]) === J(sa) && J(l[b]) === J(sb))
+      && s2.store.get('acs.harnessMap.base') === s2.eval('HM.baseKey'), J([s2.store.get('acs.harnessMap.layouts'), s2.store.get('acs.harnessMap.base')]));
+  }
+  const s3 = await boot({ graph: g12, carry: [...s2.store] });
+  ok('c654cf f1: …and back at 12, they are still there', J(s3.eval(`HM.at['${a}']`)) === J(sa) && J(s3.eval(`HM.at['${b}']`)) === J(sb));
+  ok('no page errors', [p, q, r, s1, s2, s3].every((x) => x.errors.length === 0), [p, q, r, s1, s2, s3].flatMap((x) => x.errors).join(' | '));
+}
+{
+  // c654cf f2 / 0966ad f1: focus moved by the keyboard lands on a card the board has panned into view.
+  const L = fixture('large');
+  const far = L.nodes.find((n) => n.label === 'skill-30');
+  const p = await boot({ graph: L });
+  card(p, 'env:claude').click();
+  map(p).querySelector('.hm-inspector').querySelectorAll('.hm-related').find((x) => p.text(x) === 'skill-30').click();
+  ok('c654cf f2: following Claude Code’s link to skill-30 focuses it, drawn fully in view', p.eval('document.activeElement?.dataset?.id') === far.id && fullyIn(drawnAt(p, far.id)),
+    J(drawnAt(p, far.id)));
+  const seen = [];
+  for (let i = 0; i < 3; i++) {
+    p.key('ArrowLeft');
+    const id = p.eval('document.activeElement?.dataset?.id');
+    seen.push([id, drawnAt(p, id)]);
+  }
+  ok('c654cf f2: …each of three ArrowLefts focuses another card, each drawn fully in view', new Set(seen.map(([id]) => id)).size === 3 && seen.every(([id, r]) => id !== far.id && fullyIn(r)), J(seen));
+  const zoom = p.eval('HM.view.zoom');
+  p.key('+');
+  ok('0966ad f1: …and the zoom that follows applies to the board as drawn', p.eval('HM.view.zoom') > zoom && new RegExp(`scale\\(${Math.round(p.eval('HM.view.zoom') * 1000) / 1000}\\)`).test(map(p).querySelector('.hm-board').style.transform));
+
+  const q = await boot({ graph: BIG });
+  const groups = map(q).querySelectorAll('.hm-group').filter((x) => x.dataset.id.startsWith('group:project:'));
+  const last = groups.at(-1);
+  const at = q.eval(`HM.at['${last.dataset.id}']`);
+  q.eval(`HM.view = { zoom: 2, x: 480 - (${at.x} + 98) * 2, y: 260 - (${at.y} + 30) * 2 }; hmApplyView()`);
+  ok('c654cf f2: the rightmost project group is drawn in view at 200%', fullyIn(drawnAt(q, last.dataset.id)), J(drawnAt(q, last.dataset.id)));
+  last.focus();
+  q.key('Enter');
+  const first = q.eval('document.activeElement?.dataset?.id');
+  ok('c654cf f2: opening it focuses its first member, drawn fully in view', !!first && first !== last.dataset.id && fullyIn(drawnAt(q, first)), `${first} ${J(drawnAt(q, first))}`);
+  const css = fs.readFileSync(path.join(PUB, 'styles.css'), 'utf8');
+  ok('0966ad f1: the viewport clips its overflow, so focus cannot scroll it outside HM.view', /\.hm-viewport \{[^}]*overflow: clip;/.test(css) && !/\.hm-viewport \{[^}]*overflow: hidden/.test(css));
+  ok('no page errors', [p, q].every((x) => x.errors.length === 0), [p, q].flatMap((x) => x.errors).join(' | '));
+}
+
+console.log('\nharness map: follow-up fix round (1b744d f2, f3)');
+{
+  // 1b744d f3: storage saved by #193 (no base entry) keeps a layout saved under what is now the default key.
+  const L = fixture('large');
+  const skills = L.nodes.filter((n) => n.kind === 'skill').sort((a, b) => (a.label < b.label ? -1 : 1));
+  const cut = (n) => {
+    const keep = new Set([...L.nodes.filter((x) => x.kind !== 'skill').map((x) => x.id), ...skills.slice(0, n).map((x) => x.id)]);
+    return { ...L, partial: false, warnings: [], nodes: L.nodes.filter((x) => keep.has(x.id)), edges: L.edges.filter((e) => keep.has(e.from) && keep.has(e.to)) };
+  };
+  const a = skills[2].id;
+  const p = await boot({ graph: cut(13) });
+  map(p).querySelector('.hm-group').click();
+  card(p, a).focus();
+  p.key('ArrowRight', { shift: true });
+  const pa = { ...p.eval(`HM.at['${a}']`) };
+  const legacy = [...p.store].filter(([k]) => k !== 'acs.harnessMap.base');
+  ok('1b744d f3: the #193-format storage holds the open layout under its own key and no base entry',
+    !legacy.some(([k]) => k === 'acs.harnessMap.base') && Object.values(JSON.parse(legacy.find(([k]) => k === 'acs.harnessMap.layouts')[1])).some((l) => J(l[a]) === J(pa)));
+  const q = await boot({ graph: cut(12), carry: legacy });
+  ok('1b744d f3: the first complete load at 12 skills keeps the moved card where it was', J(q.eval(`HM.at['${a}']`)) === J(pa), J([q.eval(`HM.at['${a}']`), pa]));
+  ok('1b744d f3: …and writes it to storage as the default, with the base entry', J(JSON.parse(q.store.get('acs.harnessMap.positions') || '{}')[a]) === J(pa) && !!q.store.get('acs.harnessMap.base'),
+    J([q.store.get('acs.harnessMap.positions'), q.store.get('acs.harnessMap.layouts')]));
+  const r = await boot({ graph: cut(12), carry: [...q.store] });
+  ok('1b744d f3: …and the next load still has it', J(r.eval(`HM.at['${a}']`)) === J(pa));
+  ok('no page errors', [p, q, r].every((x) => x.errors.length === 0), [p, q, r].flatMap((x) => x.errors).join(' | '));
+}
+{
+  // 1b744d f2: focus moved by the map lets the page reveal the card, after the board has panned to it.
+  const L = fixture('large');
+  const far = L.nodes.find((n) => n.label === 'skill-30');
+  const p = await boot({ graph: L });
+  p.input(map(p).querySelector('input.hm-search'), 'skill-30');
+  card(p, far.id).click();
+  const calls = [];
+  card(p, 'env:claude').scrollIntoView = (o) => calls.push({ o, drawn: drawnAt(p, 'env:claude'), focused: p.eval('document.activeElement?.dataset?.id') });
+  map(p).querySelector('.hm-inspector').querySelectorAll('.hm-related').find((x) => p.text(x) === 'Claude Code').click();
+  ok('1b744d f2: following a link asks the page to reveal the focused card once, nearest edge only, after the board shows it',
+    calls.length === 1 && J(calls[0].o) === J({ block: 'nearest', inline: 'nearest' }) && calls[0].focused === 'env:claude' && fullyIn(calls[0].drawn), J(calls));
+  const css = fs.readFileSync(path.join(PUB, 'styles.css'), 'utf8');
+  ok('1b744d f2: …while the viewport itself still clips, so only the page around the map can scroll', /\.hm-viewport \{[^}]*overflow: clip;/.test(css));
   ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
 }
 

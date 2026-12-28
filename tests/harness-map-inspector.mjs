@@ -103,6 +103,15 @@ async function inspect(graph) {
   shows('Is the same skill as build');
   related('build').click();
   assert.equal(p.eval('HM.selected'), same.to);
+  {
+    // The inspector now explains the target, not the card it was opened from: both skills are called build.
+    const from = g.nodes.find((x) => x.id === same.from), to = g.nodes.find((x) => x.id === same.to);
+    const envLabel = (n) => g.environments.find((e) => e.id === n.environment).label;
+    assert.notEqual(from.source.display, to.source.display);
+    assert.equal(p.text(box.querySelector('.hm-intro .hm-source')), to.source.display);
+    hasRow(envLabel(to) + ' · global, from the tool’s home folder', box.querySelector('.hm-intro'));
+    assert.ok(!p.text(box.querySelector('.hm-intro')).includes(from.source.display));
+  }
   const env = stage.querySelector('select[aria-label="Environment"]');
   env.value = 'claude';
   env.onchange();
@@ -183,6 +192,9 @@ for (const view of ['role', 'pack', 'file', 'tools']) {
   assert.equal(box.querySelectorAll('.hm-member .hm-related').length, 30);
   related(n.label).click();
   assert.equal(p.eval('HM.selected'), n.id);
+  assert.equal(p.text(box.querySelector('.hm-intro strong')), n.label, 'the member replaces the group in the inspector');
+  assert.equal(p.text(box.querySelector('.hm-intro .hm-source')), n.source.display);
+  assert.ok(!p.text(box).includes('Members (') && !p.text(box).includes('30 skills'), p.text(box));
   p.done();
 }
 
@@ -215,13 +227,15 @@ for (const view of ['role', 'pack', 'file', 'tools']) {
   const g = fixture('large');
   const far = g.nodes.find((x) => x.label === 'skill-30');
   const near = g.nodes.find((x) => x.label === 'skill-02');
-  const { p, stage, card, related, inView, drawn } = await inspect(g);
+  const { p, stage, box, card, related, inView, drawn } = await inspect(g);
   const onScreen = () => p.eval('hmOnScreen([HM.model.cardOf.get(HM.selected)]).length') > 0;
   p.input(stage.querySelector('.hm-search'), 'skill-30');
   card(far.id).click();
   assert.ok(!inView('env:claude'), 'Claude Code starts out of view: ' + JSON.stringify(drawn('env:claude')));
   related('Claude Code').click();
   assert.equal(p.eval('HM.selected'), 'env:claude');
+  assert.equal(p.text(box.querySelector('.hm-intro strong')), 'Claude Code', 'the inspector explains the card the link led to');
+  assert.ok(!p.text(box.querySelector('.hm-intro')).includes(far.source.display) && !p.text(box.querySelector('.hm-intro')).includes('skill-30'), p.text(box.querySelector('.hm-intro')));
   assert.ok(onScreen(), 'Claude Code is in view after following the link: ' + JSON.stringify(p.eval('HM.view')));
   assert.ok(inView('env:claude'), 'Claude Code is drawn inside the viewport: ' + JSON.stringify(drawn('env:claude')));
   assert.equal(p.eval('document.activeElement?.dataset?.id'), 'env:claude');
@@ -232,6 +246,8 @@ for (const view of ['role', 'pack', 'file', 'tools']) {
   assert.ok(!card(near.id) && !inView(stage.querySelector('.hm-group').dataset.id), 'the member starts in a collapsed group out of view');
   related(near.label).click();
   assert.equal(p.eval('HM.selected'), near.id);
+  assert.equal(p.text(box.querySelector('.hm-intro strong')), near.label);
+  assert.equal(p.text(box.querySelector('.hm-intro .hm-source')), near.source.display);
   assert.ok(onScreen(), 'a member of a collapsed group is in view after following the link');
   assert.ok(inView(near.id), 'the member is drawn inside the viewport: ' + JSON.stringify(drawn(near.id)));
   p.done();
@@ -305,6 +321,62 @@ for (const view of ['role', 'pack', 'file', 'tools']) {
   env.value = 'codex';
   env.onchange();
   shows('Members (1)', 'AGENTS.md', '1 of 1 need a look');
+  p.done();
+}
+
+{
+  // #193 c654cf f3: a repository group's members tell its checkouts apart, in the row and in the link's name.
+  const g = fixture('mixed');
+  const tpl = g.nodes.find((x) => x.id === 'instructions:43181c242ad4d1bc');
+  // Six more projects make seven project groups, past the six that stay open.
+  for (let i = 0; i < 6; i++) {
+    const pid = 'project:' + String(i).padStart(16, 'e');
+    g.projects.push({ id: pid, label: 'extra-' + i, display: '~/code/extra-' + i, repo: null });
+    g.nodes.push({ ...tpl, id: 'instructions:' + String(i).padStart(16, 'e'), projectId: pid,
+      source: { display: `~/code/extra-${i}/CLAUDE.md`, path: null, line: null }, open: null, unresolved: [] });
+  }
+  g.nodes.sort((a, b) => (a.id < b.id ? -1 : 1));
+  const { p, stage, box, hasRow } = await inspect(g);
+  const repo = stage.querySelectorAll('.hm-group').find((b) => p.text(b).includes('2 checkouts'));
+  assert.ok(repo, 'the api repository is one collapsed group');
+  repo.click();
+  const members = box.querySelectorAll('.hm-member').filter((r) => p.text(r.querySelector('.hm-related')) === 'CLAUDE.md');
+  assert.equal(members.length, 2);
+  hasRow('this project only · ~/code/api/CLAUDE.md', members[0]);
+  hasRow('this project only · ~/code/api-wt/fix-login/CLAUDE.md', members[1]);
+  assert.deepEqual(members.map((r) => r.querySelector('.hm-related').getAttribute('aria-label')),
+    ['CLAUDE.md, ~/code/api/CLAUDE.md', 'CLAUDE.md, ~/code/api-wt/fix-login/CLAUDE.md']);
+  const migrate = box.querySelectorAll('.hm-member').find((r) => p.text(r.querySelector('.hm-related')) === 'migrate');
+  assert.equal(migrate.querySelector('.hm-related').getAttribute('aria-label'), null, 'a name only one member has needs no extra name');
+  p.done();
+}
+
+{
+  // Follow-up 1b744d f4: two checkouts' MCP servers declared in one ~/.claude.json are told apart by project.
+  const g = fixture('mixed');
+  const tpl = g.nodes.find((x) => x.id === 'instructions:43181c242ad4d1bc');
+  for (let i = 0; i < 6; i++) {
+    const pid = 'project:' + String(i).padStart(16, 'e');
+    g.projects.push({ id: pid, label: 'extra-' + i, display: '~/code/extra-' + i, repo: null });
+    g.nodes.push({ ...tpl, id: 'instructions:' + String(i).padStart(16, 'e'), projectId: pid,
+      source: { display: `~/code/extra-${i}/CLAUDE.md`, path: null, line: null }, open: null, unresolved: [] });
+  }
+  const [api, fix] = g.projects;
+  for (const [n, pr] of [['a', api], ['b', fix]]) {
+    g.nodes.push({ id: 'mcp-server:' + n.repeat(16), kind: 'mcp-server', label: 'docs', sublabel: 'MCP server', environment: 'claude', scope: 'project',
+      projectId: pr.id, status: 'ok', reason: null, source: { display: '~/.claude.json', path: null, line: null }, open: null, facts: { transport: 'stdio' }, unresolved: [] });
+  }
+  g.nodes.sort((a, b) => (a.id < b.id ? -1 : 1));
+  const { p, stage, box, hasRow } = await inspect(g);
+  stage.querySelectorAll('.hm-group').find((b) => p.text(b).includes('2 checkouts')).click();
+  const docs = box.querySelectorAll('.hm-member').filter((r) => p.text(r.querySelector('.hm-related')) === 'docs');
+  assert.equal(docs.length, 2);
+  hasRow('this project only · ~/code/api · ~/.claude.json', docs[0]);
+  hasRow('this project only · ~/code/api-wt/fix-login · ~/.claude.json', docs[1]);
+  assert.deepEqual(docs.map((r) => r.querySelector('.hm-related').getAttribute('aria-label')), ['docs, ~/code/api', 'docs, ~/code/api-wt/fix-login']);
+  const md = box.querySelectorAll('.hm-member').filter((r) => p.text(r.querySelector('.hm-related')) === 'CLAUDE.md');
+  assert.deepEqual(md.map((r) => r.querySelector('.hm-related').getAttribute('aria-label')),
+    ['CLAUDE.md, ~/code/api/CLAUDE.md', 'CLAUDE.md, ~/code/api-wt/fix-login/CLAUDE.md'], 'distinct source paths still name the file itself');
   p.done();
 }
 
