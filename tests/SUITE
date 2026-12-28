@@ -138,6 +138,8 @@ tests/harness-route.mjs                               ci:offline
 tests/harness-ui.mjs                                  ci:offline
 # The Map tab in the fake DOM against each tests/fixtures/harness-map graph and a generated 300-node one.
 tests/harness-map-ui.mjs                              ci:offline
+# The Map tab fed by the real harnessMap() on temp HOMEs: cards, links, badges and no error.
+tests/harness-map-integration.mjs                     ci:offline
 # Trying an instruction change: scenarios, context at the base commit, checks, judge and verdict (unit); the routes with a stub
 # runner and the fake Claude CLI through runContained (temp HOME, no model); the pages in the fake DOM.
 tests/harness-compare-unit.mjs                        ci:offline

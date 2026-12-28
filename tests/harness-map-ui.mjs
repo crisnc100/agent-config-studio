@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { bootPage, routesFor, settle, ROOT, PUB } from './fixtures/shell-page.mjs';
+import { validateMap } from '../lib/harness-map-contract.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, detail = '') => {
@@ -43,7 +44,8 @@ function bigGraph() {
   const hex = (i) => i.toString(16).padStart(16, '0');
   const nodes = [node('env:claude', 'environment', 'Claude Code', { sublabel: 'Harness', source: { display: null, path: null, line: null } })];
   const edges = [];
-  const link = (kind, from, to, certainty) => edges.push({ id: `${kind}:${from}>${to}`, from, to, kind, certainty, evidence: { display: null, line: null, note: 'n' } });
+  const link = (kind, from, to, certainty) => edges.push({ id: `${kind}:${from}>${to}`, from, to, kind, certainty,
+    evidence: { display: nodes.find((n) => n.id === to).source.display, line: null, note: 'n' } });
   for (let i = 0; i < 250; i++) {
     const id = `skill:${hex(i + 1)}`;
     nodes.push(node(id, 'skill', `gen-skill-${String(i).padStart(3, '0')}`, i === 117 ? { status: 'invalid', reason: 'bad' } : {}));
@@ -63,6 +65,8 @@ function bigGraph() {
   return { ...base, environments: [env, ...base.environments.slice(1)], projects, nodes, edges };
 }
 const BIG = bigGraph();
+const bigProblems = validateMap(BIG);
+ok('the generated 300-node graph is a valid v1 map (validateMap)', bigProblems.length === 0, bigProblems.join('; '));
 // Counts come from the loaded fixture, never written in: the fixtures follow the backend.
 const CUSTOM = fixture('custom');
 const N = CUSTOM.nodes.length;
