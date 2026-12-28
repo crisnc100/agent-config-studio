@@ -44,7 +44,10 @@ const writeRoots = (base, roots) => {
 function project(graph) {
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const nodes = graph.nodes
-    .map((n) => [n.kind, n.label, n.environment ?? '', n.scope, n.status].join('|'))
+    .map((n) => {
+      const unres = (n.unresolved || []).map((u) => `${u.kind}:${u.label}`).sort().join(',');
+      return [n.kind, n.label, n.environment ?? '', n.scope, n.status, unres].join('|');
+    })
     .sort();
   const edges = graph.edges
     .map((e) => {
@@ -312,17 +315,14 @@ console.log('harness-map (P1a)\n');
   const pWt = actual.projects.find((p) => p.label === 'fix-login');
   ok('C3: project and worktree share repo id', Boolean(pApi?.repo) && pApi.repo === pWt?.repo, JSON.stringify({ pApi, pWt }));
 
-  // Check projection against mixed.json
+  // Check exact projection against mixed.json (including unresolved entries)
   const expected = JSON.parse(fs.readFileSync(path.join(FIXTURES_DIR, 'mixed.json'), 'utf8'));
   const ap = project(actual);
   const ep = project(expected);
   const nd = diffLists(ap.nodes, ep.nodes);
   const ed = diffLists(ap.edges, ep.edges);
-  ok('C3: every node in mixed.json is present in live output', nd.missing.length === 0, JSON.stringify(nd));
-  ok('C3: every edge in mixed.json is present in live output', ed.missing.length === 0, JSON.stringify(ed));
-  if (nd.extra.length || ed.extra.length) {
-    console.log('  INFO C3 extra items vs mixed.json (fixture vs contract delta):', JSON.stringify({ extraNodes: nd.extra, extraEdges: ed.extra }));
-  }
+  ok('C3: mixed setup matches mixed.json node projection', nd.extra.length === 0 && nd.missing.length === 0, JSON.stringify(nd));
+  ok('C3: mixed setup matches mixed.json edge projection', ed.extra.length === 0 && ed.missing.length === 0, JSON.stringify(ed));
 
   fs.chmodSync(lockedAgent, 0o600);
 }

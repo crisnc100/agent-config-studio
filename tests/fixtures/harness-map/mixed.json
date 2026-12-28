@@ -413,6 +413,28 @@
       "unresolved": []
     },
     {
+      "id": "settings:484fdf665767e771",
+      "kind": "settings",
+      "label": "settings.json",
+      "sublabel": "Settings",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/settings.json",
+        "path": "/home/dev/.claude/settings.json",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/settings.json"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
       "id": "skill:1c2dcc1ef02d9ed6",
       "kind": "skill",
       "label": "build",
@@ -607,6 +629,18 @@
         "display": "~/.gemini/config/mcp_config.json",
         "line": null,
         "note": "Antigravity MCP config"
+      }
+    },
+    {
+      "id": "configures:env:claude>settings:484fdf665767e771",
+      "from": "env:claude",
+      "to": "settings:484fdf665767e771",
+      "kind": "configures",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.claude/settings.json",
+        "line": null,
+        "note": "Claude Code reads its settings"
       }
     },
     {
@@ -811,6 +845,18 @@
         "display": "~/.codex/skills/build/SKILL.md",
         "line": null,
         "note": "The same skill installed for both harnesses"
+      }
+    },
+    {
+      "id": "uses-role:pack:review-gate>role:builder",
+      "from": "pack:review-gate",
+      "to": "role:builder",
+      "kind": "uses-role",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "packs/review-gate/pack.json",
+        "line": null,
+        "note": "Workflow step \"Fix round\" uses the builder role"
       }
     },
     {

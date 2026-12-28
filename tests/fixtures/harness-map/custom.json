@@ -464,16 +464,7 @@
       "facts": {
         "description": "Drafts a summary of the changes when asked."
       },
-      "unresolved": [
-        {
-          "label": "/publish-notes",
-          "kind": "skill",
-          "evidence": {
-            "display": "~/.claude/skills/release-notes/SKILL.md",
-            "line": 14
-          }
-        }
-      ]
+      "unresolved": []
     },
     {
       "id": "subagent:fad4699f4a885cb6",
