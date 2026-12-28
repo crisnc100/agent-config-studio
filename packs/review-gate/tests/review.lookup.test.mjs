@@ -20,9 +20,10 @@ case "$FAIL:$*" in
   skip:*diff-tree*--stdin*) read first; printf '%s\\n' "$first" | /usr/bin/git "$@"; exit $? ;;
 esac
 case "$FAIL:$1:$2" in
-  batch:cat-file:--batch-check*|walk:rev-list:--parents|merge:merge-base:--is-ancestor) echo simulated >&2; exit 128 ;;
+  batch:cat-file:--batch-check*) cat >/dev/null; echo simulated >&2; exit 128 ;;
+  walk:rev-list:--parents|merge:merge-base:--is-ancestor) echo simulated >&2; exit 128 ;;
   short:rev-list:--parents) /usr/bin/git "$@" | head -1; exit 0 ;;
-  empty:cat-file:--batch-check*) exit 0 ;;
+  empty:cat-file:--batch-check*) cat >/dev/null; exit 0 ;;
   blob:cat-file:--batch) /usr/bin/git "$@" | head -c 8; exit 0 ;;
 esac
 exec /usr/bin/git "$@"

@@ -1,14 +1,17 @@
-/* Agent Config Studio — the Harness page: its Overview, Configuration and Experiments tabs, and trying a change */
+/* Agent Config Studio — the Harness page: its Map, Overview, Configuration and Experiments tabs, and trying a change */
 
 /**
- * Loaded before app.js; uses its helpers (el, api, pageHeading, introLine, scrollBox, entryForFile) and
- * workflow.js's wfDiagram at call time only. Everything shown comes from one GET /api/harness; the page
- * writes nothing and links to Models, Packs and the file editor for changes.
+ * Loaded after harness-map.js and before app.js; uses their helpers (el, api, pageHeading, introLine, scrollBox,
+ * entryForFile, hmOpen, hmPanel, hmMounted) and workflow.js's wfDiagram at call time only. The Overview,
+ * Configuration and Experiments tabs draw from one GET /api/harness, read the first time one of them is shown;
+ * the Map reads its own GET /api/harness/map the first time it is shown. The page writes nothing and links to
+ * Models, Packs and the file editor for changes.
  */
-const HV = { gen: 0, variants: {}, tab: 'overview', pack: null, data: null, error: null };
-const HV_TABS = [['overview', 'Overview'], ['configuration', 'Configuration'], ['experiments', 'Experiments']];
-const hvTabOf = (h) => /^#harness\/(configuration|experiments)(&|$)/.exec(h || '')?.[1] || 'overview';
-const hvHash = (tab) => (tab === 'overview' ? '#harness' : `#harness/${tab}`);
+const HV = { gen: 0, variants: {}, tab: 'map', pack: null, data: null, error: null, loaded: false, loading: false, mapShown: false };
+const HV_TABS = [['map', 'Map'], ['overview', 'Overview'], ['configuration', 'Configuration'], ['experiments', 'Experiments']];
+// The Map is the default: #harness and #harness/map open it, and Overview lives at #harness/overview.
+const hvTabOf = (h) => /^#harness\/(map|overview|configuration|experiments)(&|$)/.exec(h || '')?.[1] || 'map';
+const hvHash = (tab) => (tab === 'map' ? '#harness' : `#harness/${tab}`);
 
 async function openHarness() {
   if (!confirmDiscard()) return;
@@ -19,20 +22,32 @@ async function openHarness() {
   renderSidebar(); renderTopbar(); renderTabs(); renderStatus();
   $('filebar').hidden = true;
 
-  const c = $('content');
-  c.innerHTML = '<div class="scope"><div class="scope-sub"><span class="spinner"></span> reading your setup…</div></div>';
   const gen = ++HV.gen;
+  Object.assign(HV, { data: null, error: null, loaded: false, loading: false, mapShown: false });
+  hmOpen(gen);
+  if (HV.tab === 'map') { hvPaint(); return; }
+  $('content').innerHTML = '<div class="scope"><div class="scope-sub"><span class="spinner"></span> reading your setup…</div></div>';
+  await hvLoad(gen);
+}
+/** Reads GET /api/harness once per page open; paints when a tab that uses it is showing. */
+async function hvLoad(gen) {
+  HV.loading = true;
   let data = null, error = null;
   try { data = await api('GET', '/api/harness'); } catch (e) { error = e.message; }
   if (gen !== HV.gen || S.view !== 'harness') return;
-  HV.data = data; HV.error = error;
+  Object.assign(HV, { data, error, loaded: true, loading: false });
+  if (HV.tab === 'map') return;
+  const tab = document.activeElement?.dataset?.tab;
   hvPaint();
+  if (tab) $('content').querySelector(`[data-tab="${tab}"]`)?.focus();
 }
-/** Draws the current tab from the setup already read: switching tabs never asks the server again. */
+/** Draws the current tab from what was already read: a tab switch reads nothing a tab already has. */
 function hvPaint() {
   const c = $('content');
   c.innerHTML = '';
+  if (HV.tab === 'map') HV.mapShown = true;
   c.appendChild(hvPage(HV.data, HV.error));
+  if (HV.tab === 'map') hmMounted();
 }
 function hvShowTab(id) {
   if (HV.tab === id || S.view !== 'harness') return;
@@ -40,6 +55,7 @@ function hvShowTab(id) {
   window.history.replaceState(null, '', hvHash(id));
   hvPaint();
   $('content').querySelector(`[data-tab="${id}"]`)?.focus();
+  if (id !== 'map' && !HV.loaded && !HV.loading) hvLoad(HV.gen);
 }
 
 const hvPlural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
@@ -148,7 +164,9 @@ function hvPage(data, error) {
   const box = el('div', 'scope hv');
   box.appendChild(pageHeading('Harness'));
   box.appendChild(introLine(['How your agents are set up and what they did lately. Nothing here changes a file.']));
-  if (error || !data) {
+  const failed = HV.tab !== 'map' && HV.loaded && (error || !data);
+  // Opened on another tab, a failed read leaves nothing to switch between; once the Map was shown, its tab stays reachable.
+  if (failed && !HV.mapShown) {
     const n = el('div', 'notice error', `Could not read your setup: ${error || 'no answer'}`);
     box.appendChild(n);
     return box;
@@ -175,7 +193,10 @@ function hvPage(data, error) {
   const panel = el('div', 'hv-panel');
   panel.setAttribute('role', 'tabpanel');
   panel.dataset.panel = HV.tab;
-  if (HV.tab === 'configuration') panel.appendChild(hvTold(data));
+  if (HV.tab === 'map') panel.appendChild(hmPanel());
+  else if (!HV.loaded) panel.appendChild(el('div', 'scope-sub', 'reading your setup…'));
+  else if (failed) panel.appendChild(el('div', 'notice error', `Could not read your setup: ${error || 'no answer'}`));
+  else if (HV.tab === 'configuration') panel.appendChild(hvTold(data));
   else if (HV.tab === 'experiments') panel.appendChild(hvScenarios(data));
   else {
     panel.appendChild(hvRoles(data));
