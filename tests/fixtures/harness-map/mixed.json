@@ -46,17 +46,32 @@
     {
       "id": "t3",
       "label": "T3 Code",
-      "status": "absent",
-      "reason": null,
+      "status": "not-read",
+      "reason": "ACS has no reader for T3 Code; the agents it runs appear under their own harness",
       "custom": false,
       "nodeId": null
+    },
+    {
+      "id": "custom:mycli",
+      "label": "mycli",
+      "status": "present",
+      "reason": null,
+      "custom": true,
+      "nodeId": "env:custom:mycli"
     }
   ],
   "projects": [
     {
       "id": "project:be4297940580e882",
       "label": "api",
-      "display": "~/code/api"
+      "display": "~/code/api",
+      "repo": "repo:b6ea033f7c758b46"
+    },
+    {
+      "id": "project:c513a39be868ee9c",
+      "label": "fix-login",
+      "display": "~/code/api-wt/fix-login",
+      "repo": "repo:b6ea033f7c758b46"
     }
   ],
   "nodes": [
@@ -124,6 +139,27 @@
       "unresolved": []
     },
     {
+      "id": "env:custom:mycli",
+      "kind": "environment",
+      "label": "mycli",
+      "sublabel": "Custom CLI",
+      "environment": "custom:mycli",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.mycli",
+        "path": null,
+        "line": null
+      },
+      "open": null,
+      "facts": {
+        "harnessLabel": "mycli"
+      },
+      "unresolved": []
+    },
+    {
       "id": "instructions:43181c242ad4d1bc",
       "kind": "instructions",
       "label": "CLAUDE.md",
@@ -142,6 +178,47 @@
         "view": "file",
         "path": "/home/dev/code/api/CLAUDE.md"
       },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "instructions:5a6cedcb7fd02b6a",
+      "kind": "instructions",
+      "label": "CLAUDE.md",
+      "sublabel": "Project instructions",
+      "environment": "claude",
+      "scope": "project",
+      "projectId": "project:c513a39be868ee9c",
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/code/api-wt/fix-login/CLAUDE.md",
+        "path": "/home/dev/code/api-wt/fix-login/CLAUDE.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/code/api-wt/fix-login/CLAUDE.md"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "instructions:8dd53eabed91ae77",
+      "kind": "instructions",
+      "label": "AGENTS.md",
+      "sublabel": "Instructions",
+      "environment": "custom:mycli",
+      "scope": "global",
+      "projectId": null,
+      "status": "missing",
+      "reason": "mycli is set to read this file; it does not exist",
+      "source": {
+        "display": "~/.mycli/AGENTS.md",
+        "path": "/home/dev/.mycli/AGENTS.md",
+        "line": null
+      },
+      "open": null,
       "facts": {},
       "unresolved": []
     },
@@ -324,8 +401,8 @@
       "environment": "agy",
       "scope": "global",
       "projectId": null,
-      "status": "unreadable",
-      "reason": "not read: may hold credentials",
+      "status": "not-read",
+      "reason": "Not read: it may hold credentials",
       "source": {
         "display": "~/.gemini/config/mcp_config.json",
         "path": null,
@@ -346,13 +423,13 @@
       "status": "ok",
       "reason": null,
       "source": {
-        "display": "~/.claude/skills/build",
-        "path": "/home/dev/.claude/skills/build",
+        "display": "~/.claude/skills/build/SKILL.md",
+        "path": "/home/dev/.claude/skills/build/SKILL.md",
         "line": null
       },
       "open": {
         "view": "file",
-        "path": "/home/dev/.claude/skills/build"
+        "path": "/home/dev/.claude/skills/build/SKILL.md"
       },
       "facts": {
         "description": "Build through Frame, Bar and Judge."
@@ -370,13 +447,13 @@
       "status": "ok",
       "reason": null,
       "source": {
-        "display": "~/.agents/skills/notes",
-        "path": "/home/dev/.agents/skills/notes",
+        "display": "~/.agents/skills/notes/SKILL.md",
+        "path": "/home/dev/.agents/skills/notes/SKILL.md",
         "line": null
       },
       "open": {
         "view": "file",
-        "path": "/home/dev/.agents/skills/notes"
+        "path": "/home/dev/.agents/skills/notes/SKILL.md"
       },
       "facts": {
         "description": "Keeps running notes."
@@ -394,13 +471,13 @@
       "status": "ok",
       "reason": null,
       "source": {
-        "display": "~/code/api/.claude/skills/migrate",
-        "path": "/home/dev/code/api/.claude/skills/migrate",
+        "display": "~/code/api/.claude/skills/migrate/SKILL.md",
+        "path": "/home/dev/code/api/.claude/skills/migrate/SKILL.md",
         "line": null
       },
       "open": {
         "view": "file",
-        "path": "/home/dev/code/api/.claude/skills/migrate"
+        "path": "/home/dev/code/api/.claude/skills/migrate/SKILL.md"
       },
       "facts": {},
       "unresolved": []
@@ -416,13 +493,13 @@
       "status": "ok",
       "reason": null,
       "source": {
-        "display": "~/.claude/skills/code-review",
-        "path": "/home/dev/.claude/skills/code-review",
+        "display": "~/.claude/skills/code-review/SKILL.md",
+        "path": "/home/dev/.claude/skills/code-review/SKILL.md",
         "line": null
       },
       "open": {
         "view": "file",
-        "path": "/home/dev/.claude/skills/code-review"
+        "path": "/home/dev/.claude/skills/code-review/SKILL.md"
       },
       "facts": {
         "description": "Single-pass code review."
@@ -440,13 +517,13 @@
       "status": "ok",
       "reason": null,
       "source": {
-        "display": "~/.codex/skills/build",
-        "path": "/home/dev/.codex/skills/build",
+        "display": "~/.codex/skills/build/SKILL.md",
+        "path": "/home/dev/.codex/skills/build/SKILL.md",
         "line": null
       },
       "open": {
         "view": "file",
-        "path": "/home/dev/.codex/skills/build"
+        "path": "/home/dev/.codex/skills/build/SKILL.md"
       },
       "facts": {
         "description": "Build through Frame, Bar and Judge."
@@ -464,15 +541,39 @@
       "status": "invalid",
       "reason": "The frontmatter is not valid YAML",
       "source": {
-        "display": "~/.claude/skills/broken-fm",
-        "path": "/home/dev/.claude/skills/broken-fm",
+        "display": "~/.claude/skills/broken-fm/SKILL.md",
+        "path": "/home/dev/.claude/skills/broken-fm/SKILL.md",
         "line": null
       },
       "open": {
         "view": "file",
-        "path": "/home/dev/.claude/skills/broken-fm"
+        "path": "/home/dev/.claude/skills/broken-fm/SKILL.md"
       },
       "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "skill:e7aae07bebbcd8e0",
+      "kind": "skill",
+      "label": "pdf",
+      "sublabel": "Plugin skill",
+      "environment": "claude",
+      "scope": "plugin",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/plugins/cache/acme/tools/skills/pdf/SKILL.md",
+        "path": "/home/dev/.claude/plugins/cache/acme/tools/skills/pdf/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/plugins/cache/acme/tools/skills/pdf/SKILL.md"
+      },
+      "facts": {
+        "description": "Reads PDF files."
+      },
       "unresolved": []
     },
     {
@@ -557,6 +658,18 @@
       }
     },
     {
+      "id": "loads:env:claude>instructions:5a6cedcb7fd02b6a",
+      "from": "env:claude",
+      "to": "instructions:5a6cedcb7fd02b6a",
+      "kind": "loads",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/code/api-wt/fix-login/CLAUDE.md",
+        "line": null,
+        "note": "Read in sessions in fix-login"
+      }
+    },
+    {
       "id": "loads:env:claude>instructions:b6895f9590f030d7",
       "from": "env:claude",
       "to": "instructions:b6895f9590f030d7",
@@ -578,6 +691,18 @@
         "display": "~/.codex/AGENTS.md",
         "line": null,
         "note": "Codex reads this file into every session"
+      }
+    },
+    {
+      "id": "loads:env:custom:mycli>instructions:8dd53eabed91ae77",
+      "from": "env:custom:mycli",
+      "to": "instructions:8dd53eabed91ae77",
+      "kind": "loads",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.mycli/AGENTS.md",
+        "line": null,
+        "note": "mycli is set to read this file"
       }
     },
     {
@@ -626,6 +751,18 @@
         "display": "~/.claude/skills/broken-fm/SKILL.md",
         "line": null,
         "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:e7aae07bebbcd8e0",
+      "from": "env:claude",
+      "to": "skill:e7aae07bebbcd8e0",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/plugins/cache/acme/tools/skills/pdf/SKILL.md",
+        "line": null,
+        "note": "From the enabled acme plugin"
       }
     },
     {
@@ -784,7 +921,7 @@
       "environment": "cursor",
       "kind": "mcp-server",
       "level": "not-read",
-      "note": "not read: may hold credentials"
+      "note": "Not read: it may hold credentials"
     },
     {
       "environment": "agy",
@@ -796,7 +933,7 @@
       "environment": "agy",
       "kind": "mcp-server",
       "level": "not-read",
-      "note": "not read: may hold credentials"
+      "note": "Not read: it may hold credentials"
     },
     {
       "environment": "grok",

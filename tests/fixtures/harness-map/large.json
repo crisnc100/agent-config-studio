@@ -1,0 +1,1296 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-28T12:00:00.000Z",
+  "partial": true,
+  "environments": [
+    {
+      "id": "claude",
+      "label": "Claude Code",
+      "status": "present",
+      "reason": null,
+      "custom": false,
+      "nodeId": "env:claude"
+    },
+    {
+      "id": "codex",
+      "label": "Codex",
+      "status": "absent",
+      "reason": null,
+      "custom": false,
+      "nodeId": null
+    },
+    {
+      "id": "cursor",
+      "label": "Cursor",
+      "status": "absent",
+      "reason": null,
+      "custom": false,
+      "nodeId": null
+    },
+    {
+      "id": "agy",
+      "label": "Antigravity",
+      "status": "absent",
+      "reason": null,
+      "custom": false,
+      "nodeId": null
+    },
+    {
+      "id": "grok",
+      "label": "Grok",
+      "status": "absent",
+      "reason": null,
+      "custom": false,
+      "nodeId": null
+    },
+    {
+      "id": "t3",
+      "label": "T3 Code",
+      "status": "not-read",
+      "reason": "ACS has no reader for T3 Code; the agents it runs appear under their own harness",
+      "custom": false,
+      "nodeId": null
+    }
+  ],
+  "projects": [],
+  "nodes": [
+    {
+      "id": "env:claude",
+      "kind": "environment",
+      "label": "Claude Code",
+      "sublabel": "Harness",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": null,
+        "path": null,
+        "line": null
+      },
+      "open": null,
+      "facts": {
+        "harnessLabel": "Claude Code"
+      },
+      "unresolved": []
+    },
+    {
+      "id": "instructions:b6895f9590f030d7",
+      "kind": "instructions",
+      "label": "CLAUDE.md",
+      "sublabel": "Instructions",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/CLAUDE.md",
+        "path": "/home/dev/.claude/CLAUDE.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/CLAUDE.md"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "skill:001cb07fdf8e8bca",
+      "kind": "skill",
+      "label": "skill-09",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-09/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-09/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-09/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 09."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:092918f2a64fb9e9",
+      "kind": "skill",
+      "label": "skill-06",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-06/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-06/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-06/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 06."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:14cb7bfa02031b25",
+      "kind": "skill",
+      "label": "skill-21",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-21/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-21/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-21/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 21."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:18aa496c3312344f",
+      "kind": "skill",
+      "label": "skill-03",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-03/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-03/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-03/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 03."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:1ceb87649b93f217",
+      "kind": "skill",
+      "label": "skill-10",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-10/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-10/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-10/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 10."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:2384e5202539b100",
+      "kind": "skill",
+      "label": "skill-22",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-22/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-22/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-22/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 22."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:26ec46f77b8564d6",
+      "kind": "skill",
+      "label": "skill-20",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-20/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-20/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-20/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 20."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:31b491ae4492604b",
+      "kind": "skill",
+      "label": "skill-07",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-07/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-07/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-07/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 07."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:3f99960528b792c5",
+      "kind": "skill",
+      "label": "skill-12",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-12/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-12/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-12/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 12."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:46f62c7e662dd8d2",
+      "kind": "skill",
+      "label": "skill-26",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-26/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-26/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-26/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 26."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:49bbf58058425078",
+      "kind": "skill",
+      "label": "skill-29",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-29/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-29/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-29/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 29."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:4bf86f785294a209",
+      "kind": "skill",
+      "label": "skill-05",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-05/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-05/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-05/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 05."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:520c7af016c34e29",
+      "kind": "skill",
+      "label": "skill-18",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-18/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-18/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-18/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 18."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:52c88bb0b3a90e7a",
+      "kind": "skill",
+      "label": "skill-04",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-04/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-04/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-04/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 04."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:573d9ec3c3b354cf",
+      "kind": "skill",
+      "label": "skill-24",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-24/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-24/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-24/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 24."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:606584eee2c521ed",
+      "kind": "skill",
+      "label": "skill-27",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-27/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-27/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-27/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 27."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:6112785dfd9fc44a",
+      "kind": "skill",
+      "label": "skill-16",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-16/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-16/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-16/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 16."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:631d69097a23d6aa",
+      "kind": "skill",
+      "label": "skill-13",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-13/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-13/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-13/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 13."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:7fafc3747101ac4c",
+      "kind": "skill",
+      "label": "skill-17",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-17/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-17/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-17/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 17."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:842862c1f407bae3",
+      "kind": "skill",
+      "label": "skill-02",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-02/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-02/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-02/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 02."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:92b3a3237d058434",
+      "kind": "skill",
+      "label": "skill-28",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-28/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-28/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-28/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 28."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:964af345b506a62c",
+      "kind": "skill",
+      "label": "skill-25",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-25/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-25/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-25/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 25."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:b29d19e71ea73b2a",
+      "kind": "skill",
+      "label": "skill-19",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-19/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-19/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-19/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 19."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:b510ef73bfa37697",
+      "kind": "skill",
+      "label": "skill-30",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-30/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-30/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-30/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 30."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:c1f373de74e3925b",
+      "kind": "skill",
+      "label": "skill-08",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-08/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-08/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-08/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 08."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:c82c06aafa4693a3",
+      "kind": "skill",
+      "label": "skill-15",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-15/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-15/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-15/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 15."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:ced7eafa53007829",
+      "kind": "skill",
+      "label": "skill-14",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-14/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-14/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-14/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 14."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:d952eeec6931e03f",
+      "kind": "skill",
+      "label": "skill-01",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-01/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-01/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-01/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 01."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:e6d9c87e0bcdc3ec",
+      "kind": "skill",
+      "label": "skill-11",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-11/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-11/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-11/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 11."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:f0bc7a5b1cde6329",
+      "kind": "skill",
+      "label": "skill-23",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/skill-23/SKILL.md",
+        "path": "/home/dev/.claude/skills/skill-23/SKILL.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/skill-23/SKILL.md"
+      },
+      "facts": {
+        "description": "Skill number 23."
+      },
+      "unresolved": []
+    }
+  ],
+  "edges": [
+    {
+      "id": "loads:env:claude>instructions:b6895f9590f030d7",
+      "from": "env:claude",
+      "to": "instructions:b6895f9590f030d7",
+      "kind": "loads",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.claude/CLAUDE.md",
+        "line": null,
+        "note": "Claude Code reads this file into every session"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:001cb07fdf8e8bca",
+      "from": "env:claude",
+      "to": "skill:001cb07fdf8e8bca",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-09/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:092918f2a64fb9e9",
+      "from": "env:claude",
+      "to": "skill:092918f2a64fb9e9",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-06/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:14cb7bfa02031b25",
+      "from": "env:claude",
+      "to": "skill:14cb7bfa02031b25",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-21/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:18aa496c3312344f",
+      "from": "env:claude",
+      "to": "skill:18aa496c3312344f",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-03/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:1ceb87649b93f217",
+      "from": "env:claude",
+      "to": "skill:1ceb87649b93f217",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-10/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:2384e5202539b100",
+      "from": "env:claude",
+      "to": "skill:2384e5202539b100",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-22/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:26ec46f77b8564d6",
+      "from": "env:claude",
+      "to": "skill:26ec46f77b8564d6",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-20/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:31b491ae4492604b",
+      "from": "env:claude",
+      "to": "skill:31b491ae4492604b",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-07/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:3f99960528b792c5",
+      "from": "env:claude",
+      "to": "skill:3f99960528b792c5",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-12/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:46f62c7e662dd8d2",
+      "from": "env:claude",
+      "to": "skill:46f62c7e662dd8d2",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-26/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:49bbf58058425078",
+      "from": "env:claude",
+      "to": "skill:49bbf58058425078",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-29/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:4bf86f785294a209",
+      "from": "env:claude",
+      "to": "skill:4bf86f785294a209",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-05/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:520c7af016c34e29",
+      "from": "env:claude",
+      "to": "skill:520c7af016c34e29",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-18/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:52c88bb0b3a90e7a",
+      "from": "env:claude",
+      "to": "skill:52c88bb0b3a90e7a",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-04/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:573d9ec3c3b354cf",
+      "from": "env:claude",
+      "to": "skill:573d9ec3c3b354cf",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-24/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:606584eee2c521ed",
+      "from": "env:claude",
+      "to": "skill:606584eee2c521ed",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-27/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:6112785dfd9fc44a",
+      "from": "env:claude",
+      "to": "skill:6112785dfd9fc44a",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-16/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:631d69097a23d6aa",
+      "from": "env:claude",
+      "to": "skill:631d69097a23d6aa",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-13/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:7fafc3747101ac4c",
+      "from": "env:claude",
+      "to": "skill:7fafc3747101ac4c",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-17/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:842862c1f407bae3",
+      "from": "env:claude",
+      "to": "skill:842862c1f407bae3",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-02/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:92b3a3237d058434",
+      "from": "env:claude",
+      "to": "skill:92b3a3237d058434",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-28/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:964af345b506a62c",
+      "from": "env:claude",
+      "to": "skill:964af345b506a62c",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-25/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:b29d19e71ea73b2a",
+      "from": "env:claude",
+      "to": "skill:b29d19e71ea73b2a",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-19/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:b510ef73bfa37697",
+      "from": "env:claude",
+      "to": "skill:b510ef73bfa37697",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-30/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:c1f373de74e3925b",
+      "from": "env:claude",
+      "to": "skill:c1f373de74e3925b",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-08/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:c82c06aafa4693a3",
+      "from": "env:claude",
+      "to": "skill:c82c06aafa4693a3",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-15/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:ced7eafa53007829",
+      "from": "env:claude",
+      "to": "skill:ced7eafa53007829",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-14/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:d952eeec6931e03f",
+      "from": "env:claude",
+      "to": "skill:d952eeec6931e03f",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-01/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:e6d9c87e0bcdc3ec",
+      "from": "env:claude",
+      "to": "skill:e6d9c87e0bcdc3ec",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-11/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:f0bc7a5b1cde6329",
+      "from": "env:claude",
+      "to": "skill:f0bc7a5b1cde6329",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/skill-23/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    }
+  ],
+  "coverage": [
+    {
+      "environment": "claude",
+      "kind": "instructions",
+      "level": "read",
+      "note": "CLAUDE.md in ~/.claude and in projects inside your folders"
+    },
+    {
+      "environment": "claude",
+      "kind": "skill",
+      "level": "read",
+      "note": "~/.claude/skills, enabled plugin skills and project .claude/skills"
+    },
+    {
+      "environment": "claude",
+      "kind": "subagent",
+      "level": "read",
+      "note": "~/.claude/agents"
+    },
+    {
+      "environment": "claude",
+      "kind": "command",
+      "level": "read",
+      "note": "~/.claude/commands"
+    },
+    {
+      "environment": "claude",
+      "kind": "hook",
+      "level": "read",
+      "note": "hooks in settings.json and files in ~/.claude/hooks"
+    },
+    {
+      "environment": "claude",
+      "kind": "mcp-server",
+      "level": "read",
+      "note": "names and transport from ~/.claude.json and project .mcp.json"
+    },
+    {
+      "environment": "codex",
+      "kind": "instructions",
+      "level": "read",
+      "note": "AGENTS.md in ~/.codex and in projects"
+    },
+    {
+      "environment": "codex",
+      "kind": "skill",
+      "level": "read",
+      "note": "~/.codex/skills and ~/.agents/skills"
+    },
+    {
+      "environment": "codex",
+      "kind": "subagent",
+      "level": "not-read",
+      "note": "ACS has no reader for Codex subagents yet"
+    },
+    {
+      "environment": "codex",
+      "kind": "mcp-server",
+      "level": "partial",
+      "note": "server names from config.toml only"
+    },
+    {
+      "environment": "cursor",
+      "kind": "rule",
+      "level": "read",
+      "note": ".cursor/rules in projects"
+    },
+    {
+      "environment": "cursor",
+      "kind": "mcp-server",
+      "level": "not-read",
+      "note": "Not read: it may hold credentials"
+    },
+    {
+      "environment": "agy",
+      "kind": "instructions",
+      "level": "read",
+      "note": "~/.gemini/GEMINI.md and AGENTS.md"
+    },
+    {
+      "environment": "agy",
+      "kind": "mcp-server",
+      "level": "not-read",
+      "note": "Not read: it may hold credentials"
+    },
+    {
+      "environment": "grok",
+      "kind": "instructions",
+      "level": "read",
+      "note": "~/.grok/AGENTS.md"
+    },
+    {
+      "environment": "t3",
+      "kind": "instructions",
+      "level": "not-read",
+      "note": "ACS has no reader for T3 Code settings; the agents it runs appear under their own harness"
+    }
+  ],
+  "warnings": [
+    "Stopped walking ~/code after 3 s; some project items are not shown"
+  ]
+}

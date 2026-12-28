@@ -46,8 +46,8 @@
     {
       "id": "t3",
       "label": "T3 Code",
-      "status": "absent",
-      "reason": null,
+      "status": "not-read",
+      "reason": "ACS has no reader for T3 Code; the agents it runs appear under their own harness",
       "custom": false,
       "nodeId": null
     }
@@ -126,7 +126,7 @@
       "environment": "cursor",
       "kind": "mcp-server",
       "level": "not-read",
-      "note": "not read: may hold credentials"
+      "note": "Not read: it may hold credentials"
     },
     {
       "environment": "agy",
@@ -138,7 +138,7 @@
       "environment": "agy",
       "kind": "mcp-server",
       "level": "not-read",
-      "note": "not read: may hold credentials"
+      "note": "Not read: it may hold credentials"
     },
     {
       "environment": "grok",

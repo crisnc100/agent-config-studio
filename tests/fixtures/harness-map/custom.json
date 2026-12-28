@@ -46,8 +46,8 @@
     {
       "id": "t3",
       "label": "T3 Code",
-      "status": "absent",
-      "reason": null,
+      "status": "not-read",
+      "reason": "ACS has no reader for T3 Code; the agents it runs appear under their own harness",
       "custom": false,
       "nodeId": null
     }
@@ -56,7 +56,8 @@
     {
       "id": "project:f9e157cde9d124a4",
       "label": "web-app",
-      "display": "~/code/web-app"
+      "display": "~/code/web-app",
+      "repo": "repo:f7be4ce11dd89542"
     }
   ],
   "nodes": [
@@ -146,7 +147,7 @@
       "unresolved": []
     },
     {
-      "id": "hook:ed3bee3820127a0b",
+      "id": "hook:4fa2f6e77282a2ff",
       "kind": "hook",
       "label": "After edit",
       "sublabel": "Hook · PostToolUse",
@@ -169,28 +170,6 @@
         "matcher": "Edit|Write",
         "script": "~/.claude/hooks/format.sh"
       },
-      "unresolved": []
-    },
-    {
-      "id": "instructions:37b7f264d59e9030",
-      "kind": "instructions",
-      "label": "AGENTS.md",
-      "sublabel": "Project instructions",
-      "environment": "codex",
-      "scope": "project",
-      "projectId": "project:f9e157cde9d124a4",
-      "status": "ok",
-      "reason": null,
-      "source": {
-        "display": "~/code/web-app/AGENTS.md",
-        "path": "/home/dev/code/web-app/AGENTS.md",
-        "line": null
-      },
-      "open": {
-        "view": "file",
-        "path": "/home/dev/code/web-app/AGENTS.md"
-      },
-      "facts": {},
       "unresolved": []
     },
     {
@@ -282,7 +261,29 @@
       "unresolved": []
     },
     {
-      "id": "mcp-server:4785708cbf3ac042",
+      "id": "instructions:c09018e9cf9d933d",
+      "kind": "instructions",
+      "label": "AGENTS.md",
+      "sublabel": "Project instructions",
+      "environment": null,
+      "scope": "project",
+      "projectId": "project:f9e157cde9d124a4",
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/code/web-app/AGENTS.md",
+        "path": "/home/dev/code/web-app/AGENTS.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/code/web-app/AGENTS.md"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "mcp-server:29cbafd6ecfa0f6d",
       "kind": "mcp-server",
       "label": "docs",
       "sublabel": "MCP server",
@@ -306,7 +307,7 @@
       "unresolved": []
     },
     {
-      "id": "mcp-server:9679d9afba365012",
+      "id": "mcp-server:92da2d5f56bf7db4",
       "kind": "mcp-server",
       "label": "search",
       "sublabel": "MCP server",
@@ -404,13 +405,13 @@
       "status": "ok",
       "reason": null,
       "source": {
-        "display": "~/.claude/skills/test-helper",
-        "path": "/home/dev/.claude/skills/test-helper",
+        "display": "~/.claude/skills/test-helper/SKILL.md",
+        "path": "/home/dev/.claude/skills/test-helper/SKILL.md",
         "line": null
       },
       "open": {
         "view": "file",
-        "path": "/home/dev/.claude/skills/test-helper"
+        "path": "/home/dev/.claude/skills/test-helper/SKILL.md"
       },
       "facts": {
         "description": "Runs the project's focused checks."
@@ -428,13 +429,13 @@
       "status": "ok",
       "reason": null,
       "source": {
-        "display": "~/.codex/skills/lint-fix",
-        "path": "/home/dev/.codex/skills/lint-fix",
+        "display": "~/.codex/skills/lint-fix/SKILL.md",
+        "path": "/home/dev/.codex/skills/lint-fix/SKILL.md",
         "line": null
       },
       "open": {
         "view": "file",
-        "path": "/home/dev/.codex/skills/lint-fix"
+        "path": "/home/dev/.codex/skills/lint-fix/SKILL.md"
       },
       "facts": {
         "description": "Fixes lint errors in changed files."
@@ -452,13 +453,13 @@
       "status": "ok",
       "reason": null,
       "source": {
-        "display": "~/.claude/skills/release-notes",
-        "path": "/home/dev/.claude/skills/release-notes",
+        "display": "~/.claude/skills/release-notes/SKILL.md",
+        "path": "/home/dev/.claude/skills/release-notes/SKILL.md",
         "line": null
       },
       "open": {
         "view": "file",
-        "path": "/home/dev/.claude/skills/release-notes"
+        "path": "/home/dev/.claude/skills/release-notes/SKILL.md"
       },
       "facts": {
         "description": "Drafts a summary of the changes when asked."
@@ -537,9 +538,9 @@
       }
     },
     {
-      "id": "connects:env:claude>mcp-server:4785708cbf3ac042",
+      "id": "connects:env:claude>mcp-server:29cbafd6ecfa0f6d",
       "from": "env:claude",
-      "to": "mcp-server:4785708cbf3ac042",
+      "to": "mcp-server:29cbafd6ecfa0f6d",
       "kind": "connects",
       "certainty": "explicit",
       "evidence": {
@@ -549,9 +550,9 @@
       }
     },
     {
-      "id": "connects:env:codex>mcp-server:9679d9afba365012",
+      "id": "connects:env:codex>mcp-server:92da2d5f56bf7db4",
       "from": "env:codex",
-      "to": "mcp-server:9679d9afba365012",
+      "to": "mcp-server:92da2d5f56bf7db4",
       "kind": "connects",
       "certainty": "explicit",
       "evidence": {
@@ -609,18 +610,6 @@
       }
     },
     {
-      "id": "loads:env:codex>instructions:37b7f264d59e9030",
-      "from": "env:codex",
-      "to": "instructions:37b7f264d59e9030",
-      "kind": "loads",
-      "certainty": "conditional",
-      "evidence": {
-        "display": "~/code/web-app/AGENTS.md",
-        "line": null,
-        "note": "Read in sessions in web-app"
-      }
-    },
-    {
       "id": "loads:env:codex>instructions:b6a9dde43922f9cc",
       "from": "env:codex",
       "to": "instructions:b6a9dde43922f9cc",
@@ -630,6 +619,18 @@
         "display": "~/.codex/AGENTS.md",
         "line": null,
         "note": "Codex reads this file into every session"
+      }
+    },
+    {
+      "id": "loads:env:codex>instructions:c09018e9cf9d933d",
+      "from": "env:codex",
+      "to": "instructions:c09018e9cf9d933d",
+      "kind": "loads",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/code/web-app/AGENTS.md",
+        "line": null,
+        "note": "Read in sessions in web-app"
       }
     },
     {
@@ -693,9 +694,9 @@
       }
     },
     {
-      "id": "triggers:env:claude>hook:ed3bee3820127a0b",
+      "id": "triggers:env:claude>hook:4fa2f6e77282a2ff",
       "from": "env:claude",
-      "to": "hook:ed3bee3820127a0b",
+      "to": "hook:4fa2f6e77282a2ff",
       "kind": "triggers",
       "certainty": "conditional",
       "evidence": {
@@ -776,7 +777,7 @@
       "environment": "cursor",
       "kind": "mcp-server",
       "level": "not-read",
-      "note": "not read: may hold credentials"
+      "note": "Not read: it may hold credentials"
     },
     {
       "environment": "agy",
@@ -788,7 +789,7 @@
       "environment": "agy",
       "kind": "mcp-server",
       "level": "not-read",
-      "note": "not read: may hold credentials"
+      "note": "Not read: it may hold credentials"
     },
     {
       "environment": "grok",
