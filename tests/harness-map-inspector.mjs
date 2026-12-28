@@ -150,7 +150,7 @@ for (const view of ['role', 'pack', 'file', 'tools']) {
   stage.querySelector('.hm-reset').click();
   stage.querySelector('.hm-group').click();
   shows('30 skills', 'skill group', '1 of 30 need a look', 'Bad description');
-  assert.equal(box.querySelectorAll('.hm-related').length, 30);
+  assert.equal(box.querySelectorAll('.hm-member .hm-related').length, 30);
   related(n.label).click();
   assert.equal(p.eval('HM.selected'), n.id);
   p.done();
