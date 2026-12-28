@@ -401,7 +401,8 @@ async function hmFetch() {
  */
 function hmRestore() {
   const ids = HM.graph.partial ? { has: () => true } : hmIds(HM.graph);
-  HM.baseKey = hmLayoutKey(hmModel(HM.graph, {}));
+  const model = hmModel(HM.graph, {});
+  HM.baseKey = hmLayoutKey(model);
   const raw = store.get(HM_KEYS.positions);
   const stored = store.get(HM_KEYS.base);
   HM.layouts = {};
@@ -415,10 +416,25 @@ function hmRestore() {
     }
   }
   const defaults = hmLoadPositions(raw, ids);
+  // Legacy positions have no layout key. A saved member hidden by a group tells us that group was open.
+  const expanded = new Set();
+  if (!stored) {
+    for (const n of HM.graph.nodes) {
+      const group = model.cardOf.get(n.id);
+      if (defaults[n.id] && group && group !== n.id) {
+        expanded.add(group);
+        expanded.add(hmKindGroupId(n));
+      }
+    }
+  }
   let mine, moved = true;
   if (stored && stored !== HM.baseKey) {
     // The old default layout becomes one of the others; the new default takes what was saved under its key, if anything.
     if (Object.keys(defaults).length) HM.layouts[stored] = defaults;
+    mine = HM.layouts[HM.baseKey] || {};
+  } else if (expanded.size) {
+    const key = hmLayoutKey(hmModel(HM.graph, { expanded }));
+    HM.layouts[key] = { ...defaults, ...HM.layouts[key] };
     mine = HM.layouts[HM.baseKey] || {};
   } else if (!stored && HM.layouts[HM.baseKey]) {
     // Storage from before the base key was kept, with a layout saved under today's default key: that layout was not the
@@ -451,15 +467,18 @@ function hmSaveLayouts() {
 }
 /** Saves the current layout's positions: the default layout under its own key, as before; any other with the rest. */
 function hmSavePos() {
-  store.set(HM_KEYS.base, HM.baseKey);
-  if (HM.key === HM.baseKey || HM.key == null) store.set(HM_KEYS.positions, hmSavePositions(HM.layouts[HM.baseKey] || HM.pos));
-  else {
+  // A partial load defers the default swap until the first edit, which may be in a filtered layout.
+  const swap = HM.graph.partial && store.get(HM_KEYS.base) !== HM.baseKey;
+  const other = HM.key != null && HM.key !== HM.baseKey;
+  if (other) {
     // Kept newest last, so the cap drops the layout used longest ago.
     const pos = HM.layouts[HM.key];
     delete HM.layouts[HM.key];
     HM.layouts[HM.key] = pos;
-    hmSaveLayouts();
   }
+  if (other || swap) hmSaveLayouts();
+  if (!other || swap) store.set(HM_KEYS.positions, hmSavePositions(HM.layouts[HM.baseKey] || {}));
+  store.set(HM_KEYS.base, HM.baseKey);
 }
 const hmSaveView = () => { if (HM.view) store.set(HM_KEYS.view, JSON.stringify({ zoom: HM.view.zoom, x: Math.round(HM.view.x), y: Math.round(HM.view.y) })); };
 
