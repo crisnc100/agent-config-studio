@@ -18,8 +18,11 @@ const HM_ROWS = 5;
 const HM_KIND_GROUP_MAX = 12;
 const HM_PROJECT_GROUP_MAX = 6;
 const HM_MAX_SAVED = 2000;
-const HM_ZOOM = { min: 0.25, max: 2.5, step: 1.2, fitMax: 1.25 };
-const HM_KEYS = { positions: 'acs.harnessMap.positions', view: 'acs.harnessMap.view' };
+// The buttons and wheel stop at `min`; Fit may go down to `fitMin` so a large expanded map still fits in view.
+const HM_ZOOM = { min: 0.25, max: 2.5, step: 1.2, fitMax: 1.25, fitMin: 0.05 };
+// Layouts other than the unfiltered default keep their own dragged positions; only the newest few are kept.
+const HM_MAX_LAYOUTS = 20;
+const HM_KEYS = { positions: 'acs.harnessMap.positions', layouts: 'acs.harnessMap.layouts', view: 'acs.harnessMap.view' };
 const HM_KINDS = ['environment', 'instructions', 'skill', 'subagent', 'command', 'hook', 'mcp-server', 'rule', 'settings', 'role', 'pack'];
 const HM_WORDS = {
   environment: ['environment', 'environments'], instructions: ['instruction file', 'instruction files'], skill: ['skill', 'skills'],
@@ -251,20 +254,21 @@ function hmBounds(points) {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
-const hmClampZoom = (z) => Math.min(HM_ZOOM.max, Math.max(HM_ZOOM.min, Number.isFinite(z) ? z : 1));
 /** A point on the viewport (relative to its top-left corner) as a point on the board. */
 const hmToBoard = (view, sx, sy) => ({ x: (sx - view.x) / view.zoom, y: (sy - view.y) / view.zoom });
 const hmToScreen = (view, bx, by) => ({ x: bx * view.zoom + view.x, y: by * view.zoom + view.y });
 /** Zoom to `zoom`, keeping the board point under the viewport point (sx, sy) where it is. */
 function hmZoomAt(view, sx, sy, zoom) {
-  const z = hmClampZoom(zoom);
+  // Below the manual floor (after a Fit), zooming out holds where it is and zooming in still works.
+  const floor = Math.max(HM_ZOOM.fitMin, Math.min(HM_ZOOM.min, view.zoom));
+  const z = Math.min(HM_ZOOM.max, Math.max(floor, Number.isFinite(zoom) ? zoom : 1));
   const b = hmToBoard(view, sx, sy);
   return { zoom: z, x: sx - b.x * z, y: sy - b.y * z };
 }
-/** The view that frames `bounds` in a viewport of w × h with `pad` around it, never zoomed in past HM_ZOOM.fitMax. */
+/** The view that frames `bounds` in a viewport of w × h with `pad` around it, between HM_ZOOM.fitMin and HM_ZOOM.fitMax. */
 function hmFit(bounds, w, h, pad = 32) {
   if (!bounds) return { zoom: 1, x: pad, y: pad };
-  const z = hmClampZoom(Math.min((w - 2 * pad) / Math.max(1, bounds.w), (h - 2 * pad) / Math.max(1, bounds.h), HM_ZOOM.fitMax));
+  const z = Math.max(HM_ZOOM.fitMin, Math.min((w - 2 * pad) / Math.max(1, bounds.w), (h - 2 * pad) / Math.max(1, bounds.h), HM_ZOOM.fitMax));
   return { zoom: z, x: (w - bounds.w * z) / 2 - bounds.x * z, y: (h - bounds.h * z) / 2 - bounds.y * z };
 }
 
@@ -288,7 +292,16 @@ function hmLoadView(raw) {
   let v;
   try { v = JSON.parse(raw || 'null'); } catch { return null; }
   if (!v || !Number.isFinite(v.zoom) || !Number.isFinite(v.x) || !Number.isFinite(v.y)) return null;
-  return { zoom: hmClampZoom(v.zoom), x: v.x, y: v.y };
+  return { zoom: Math.min(HM_ZOOM.max, Math.max(HM_ZOOM.fitMin, v.zoom)), x: v.x, y: v.y };
+}
+
+/**
+ * Which layout dragged positions belong to: the filters and the groups left closed. A position dragged in one layout
+ * is never applied in another, where the auto layout puts different cards around it.
+ */
+function hmLayoutKey(model, env = '', project = '') {
+  const closed = [...model.cards.values()].filter((c) => c.type !== 'node').map((c) => c.id).sort();
+  return JSON.stringify([env || '', project || '', closed]);
 }
 
 const HM_DIRS = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
@@ -346,20 +359,21 @@ function hmName(card) {
 /* ── page ────────────────────────────────────────────────────────────── */
 
 /**
- * The Map tab's state for one page open. `pos` holds dragged positions (saved), `at` where every visible card is
- * drawn now; `view` is the pan and zoom, null until the map is first framed. `onSelect(node | null)` is the hook a
- * panel that explains the selected card attaches to.
+ * The Map tab's state for one page open. `layouts` holds dragged positions (saved) per layout key, `baseKey` is the
+ * unfiltered default layout's, and `pos` is the current layout's entry in `layouts`; `at` is where every visible card
+ * is drawn now, and `els` its button by card id. `view` is the pan and zoom, null until the map is first framed.
+ * `onSelect(node | null)` is the hook a panel that explains the selected card attaches to.
  */
 const HM = {
   gen: 0, requested: false, graph: null, error: null, model: null, layout: null,
-  env: '', project: '', query: '', expanded: new Set(), pos: {}, at: {}, view: null,
+  env: '', project: '', query: '', expanded: new Set(), layouts: {}, baseKey: null, pos: {}, at: {}, els: new Map(), view: null,
   selected: null, current: null, drag: null, suppressClick: false, keyed: false, refs: null, group: null, onSelect: hmInspect,
 };
 
 /** A new page open: forget the last graph so the tab reads it once more when shown. */
 function hmOpen(gen) {
   Object.assign(HM, { gen, requested: false, graph: null, error: null, model: null, layout: null, env: '', project: '', query: '',
-    expanded: new Set(), pos: {}, at: {}, view: null, selected: null, group: null, current: null, drag: null, refs: null });
+    expanded: new Set(), layouts: {}, baseKey: null, pos: {}, at: {}, els: new Map(), view: null, selected: null, group: null, current: null, drag: null, refs: null });
 }
 
 async function hmFetch() {
@@ -372,18 +386,58 @@ async function hmFetch() {
   HM.graph = error ? null : graph;
   HM.error = error;
   if (HM.graph) hmRestore();
-  if (S.view === 'harness' && HV.tab === 'map') hvPaint();
+  if (S.view !== 'harness' || HV.tab !== 'map') return;
+  // The repaint replaces the tab buttons; the one that had focus while the map loaded gets it back.
+  const tab = document.activeElement?.dataset?.tab;
+  hvPaint();
+  if (tab) document.getElementById('content')?.querySelector(`[data-tab="${tab}"]`)?.focus();
 }
 
+/**
+ * Saved positions and zoom for this graph. Ids the graph no longer has are pruned, except from a partial answer:
+ * there a missing id may only be one discovery did not reach, and a later complete answer shows it again.
+ */
 function hmRestore() {
+  const ids = HM.graph.partial ? { has: () => true } : hmIds(HM.graph);
+  HM.baseKey = hmLayoutKey(hmModel(HM.graph, {}));
   const raw = store.get(HM_KEYS.positions);
-  HM.pos = hmLoadPositions(raw, hmIds(HM.graph));
-  const kept = hmSavePositions(HM.pos);
-  if (raw && raw !== kept) store.set(HM_KEYS.positions, kept);
+  HM.layouts = { [HM.baseKey]: hmLoadPositions(raw, ids) };
+  let others = null;
+  try { others = JSON.parse(store.get(HM_KEYS.layouts) || 'null'); } catch { others = null; }
+  if (others && typeof others === 'object' && !Array.isArray(others)) {
+    for (const [key, list] of Object.entries(others)) {
+      if (key === HM.baseKey || !list || typeof list !== 'object') continue;
+      const pos = hmLoadPositions(JSON.stringify(list), ids);
+      if (Object.keys(pos).length) HM.layouts[key] = pos;
+    }
+  }
+  HM.pos = HM.layouts[HM.baseKey];
+  if (!HM.graph.partial) {
+    const kept = hmSavePositions(HM.pos);
+    if (raw && raw !== kept) store.set(HM_KEYS.positions, kept);
+    if (store.get(HM_KEYS.layouts)) hmSaveLayouts();
+  }
   HM.view = hmLoadView(store.get(HM_KEYS.view));
 }
 
-const hmSavePos = () => store.set(HM_KEYS.positions, hmSavePositions(HM.pos));
+function hmSaveLayouts() {
+  const out = {};
+  for (const [key, pos] of Object.entries(HM.layouts).filter(([k, pos]) => k !== HM.baseKey && Object.keys(pos).length).slice(-HM_MAX_LAYOUTS)) {
+    out[key] = JSON.parse(hmSavePositions(pos));
+  }
+  store.set(HM_KEYS.layouts, Object.keys(out).length ? JSON.stringify(out) : '');
+}
+/** Saves the current layout's positions: the default layout under its own key, as before; any other with the rest. */
+function hmSavePos() {
+  if (HM.key === HM.baseKey || HM.key == null) store.set(HM_KEYS.positions, hmSavePositions(HM.layouts[HM.baseKey] || HM.pos));
+  else {
+    // Kept newest last, so the cap drops the layout used longest ago.
+    const pos = HM.layouts[HM.key];
+    delete HM.layouts[HM.key];
+    HM.layouts[HM.key] = pos;
+    hmSaveLayouts();
+  }
+}
 const hmSaveView = () => { if (HM.view) store.set(HM_KEYS.view, JSON.stringify({ zoom: HM.view.zoom, x: Math.round(HM.view.x), y: Math.round(HM.view.y) })); };
 
 /** The Map tab's panel. Asks the server the first time it is shown in a page open; later shows draw from what came back. */
@@ -404,8 +458,9 @@ function hmPanel() {
     return sec;
   }
   const g = HM.graph;
-  if (g.partial) {
-    const n = el('div', 'notice warn hm-partial', 'Only part of your setup is shown: discovery stopped early.');
+  if (g.partial || g.warnings?.length) {
+    const n = el('div', `notice warn ${g.partial ? 'hm-partial' : 'hm-warnings'}`,
+      g.partial ? 'Only part of your setup is shown: discovery stopped early.' : 'Some of your setup could not be read, so it may be missing here:');
     if (g.warnings?.length) { const ul = el('ul', 'hv-list'); for (const w of g.warnings) ul.appendChild(el('li', null, w)); n.appendChild(ul); }
     sec.appendChild(n);
   }
@@ -426,12 +481,36 @@ function hmEnvNote(g) {
   const absent = (g.environments || []).filter((e) => e.status === 'absent').map((e) => e.label);
   const notRead = (g.environments || []).filter((e) => e.status === 'not-read');
   const unreadable = (g.environments || []).filter((e) => e.status === 'unreadable');
-  if (!absent.length && !notRead.length && !unreadable.length) return null;
+  const coverage = hmCoverageLines(g);
+  if (!absent.length && !notRead.length && !unreadable.length && !coverage.length) return null;
   const box = el('div', 'hm-envs');
   if (absent.length) box.appendChild(el('div', null, `Not set up on this machine: ${absent.join(', ')}.`));
   for (const e of notRead) box.appendChild(el('div', null, `Not read: ${e.label}${e.reason ? ` — ${e.reason}` : ''}.`));
   for (const e of unreadable) box.appendChild(el('div', null, `Could not be read: ${e.label}${e.reason ? ` — ${e.reason}` : ''}.`));
+  if (coverage.length) {
+    const cov = el('div', 'hm-coverage');
+    cov.appendChild(el('div', null, 'Not looked at, so nothing shown is not proof there is none:'));
+    for (const c of coverage) {
+      const line = el('div', 'hm-coverage-line', c.text);
+      line.title = c.notes;
+      cov.appendChild(line);
+    }
+    box.appendChild(cov);
+  }
   return box;
+}
+
+/** Per present environment, the kinds ACS reads only partly or not at all, e.g. "Codex: subagents not read; MCP servers partly read". */
+function hmCoverageLines(g) {
+  const out = [];
+  for (const e of (g.environments || []).filter((x) => x.status === 'present')) {
+    const rows = (g.coverage || []).filter((c) => c.environment === e.id && (c.level === 'not-read' || c.level === 'partial'))
+      .sort((a, b) => hmKindIndex(a.kind) - hmKindIndex(b.kind));
+    if (!rows.length) continue;
+    const parts = rows.map((c) => `${hmWord(c.kind, 2)} ${c.level === 'partial' ? 'partly read' : 'not read'}`);
+    out.push({ env: e.id, text: `${e.label}: ${parts.join('; ')}.`, notes: rows.map((c) => c.note).filter(Boolean).join(' · ') });
+  }
+  return out;
 }
 
 function hmEmptyState(g) {
@@ -621,7 +700,7 @@ function hmStage(g) {
   search.setAttribute('aria-label', 'Search the map');
   search.placeholder = 'Search cards';
   search.value = HM.query;
-  search.addEventListener('input', () => { HM.query = search.value; hmDraw(); });
+  search.addEventListener('input', () => { HM.query = search.value; hmDraw(); hmReveal(); });
   find.appendChild(search);
   const envOpts = [{ value: '', label: 'All environments' }];
   for (const e of g.environments || []) {
@@ -629,12 +708,12 @@ function hmStage(g) {
     const note = e.status === 'absent' ? ' — not set up' : e.status === 'not-read' ? ' — not read' : e.status === 'unreadable' ? ' — could not be read' : '';
     envOpts.push({ value: e.id, label: `${e.label}${note}`, disabled: !has });
   }
-  find.appendChild(hmSelect('Environment', HM.env, envOpts, (v) => { HM.env = v; hmDraw(); }));
+  find.appendChild(hmSelect('Environment', HM.env, envOpts, (v) => { HM.env = v; hmDraw(); hmReveal(); }));
   const groups = hmProjectGroups(g);
   if (groups.length) {
     const projOpts = [{ value: '', label: 'All projects' }, { value: 'none', label: 'No project: global only' }];
     for (const p of groups) projOpts.push({ value: p.id, label: p.projectIds.length > 1 ? `${p.label} (${p.projectIds.length} checkouts)` : p.label });
-    find.appendChild(hmSelect('Project', HM.project, projOpts, (v) => { HM.project = v; hmDraw(); }));
+    find.appendChild(hmSelect('Project', HM.project, projOpts, (v) => { HM.project = v; hmDraw(); hmReveal(); }));
   }
   tools.appendChild(find);
 
@@ -682,7 +761,7 @@ const hmViewSize = () => {
   const vp = HM.refs?.vp;
   return { w: vp?.clientWidth || 960, h: vp?.clientHeight || 520 };
 };
-const hmCardEl = (id) => Array.from(HM.refs?.board.querySelectorAll('.hm-node') || []).find((b) => b.dataset.id === id) || null;
+const hmCardEl = (id) => HM.els.get(id) || null;
 
 /** Redraws the cards and links from the graph and the page's state; keeps focus on the same card when it had it. */
 function hmDraw() {
@@ -693,7 +772,10 @@ function hmDraw() {
   const model = hmModel(HM.graph, { env: HM.env, project: HM.project, query: HM.query, expanded: HM.expanded });
   const layout = hmLayout(model);
   HM.model = model; HM.layout = layout;
+  HM.key = hmLayoutKey(model, HM.env, HM.project);
+  HM.pos = HM.layouts[HM.key] ||= {};
   HM.at = {};
+  HM.els = new Map();
   for (const id of Object.keys(layout.pos)) HM.at[id] = HM.pos[id] ? { ...HM.pos[id] } : layout.pos[id];
 
   r.board.textContent = '';
@@ -710,7 +792,12 @@ function hmDraw() {
     r.board.appendChild(t);
   }
   const ids = [];
-  for (const lane of model.lanes) for (const card of lane.items) { r.board.appendChild(hmCardButton(card)); ids.push(card.id); }
+  for (const lane of model.lanes) for (const card of lane.items) {
+    const b = hmCardButton(card);
+    r.board.appendChild(b);
+    HM.els.set(card.id, b);
+    ids.push(card.id);
+  }
 
   const sel = HM.selected && model.cards.has(HM.selected) ? HM.selected : null;
   if (HM.group && (!HM.expanded.has(HM.group.id) || HM.group.members.some((id) => !model.cardOf.has(id)))) HM.group = null;
@@ -763,7 +850,7 @@ function hmCardButton(card) {
 function hmRove(id) {
   if (!HM.refs) return;
   HM.current = id;
-  for (const b of HM.refs.board.querySelectorAll('.hm-node')) b.setAttribute('tabindex', b.dataset.id === id ? '0' : '-1');
+  for (const [cid, b] of HM.els) b.setAttribute('tabindex', cid === id ? '0' : '-1');
 }
 
 function hmEdges() {
@@ -833,8 +920,8 @@ function hmActivate(id) {
 function hmSelectCard(id) {
   HM.group = null;
   HM.selected = id;
-  for (const b of HM.refs?.board.querySelectorAll('.hm-node') || []) {
-    const on = b.dataset.id === id;
+  for (const [cid, b] of HM.els) {
+    const on = cid === id;
     b.classList.toggle('hm-sel', on);
     if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
   }
@@ -849,11 +936,36 @@ function hmFitNow(save) {
   hmApplyView();
   if (save) hmSaveView();
 }
-/** After the panel is in the page: frame the map the first time, when no saved view says otherwise. */
+/** After the panel is in the page: frame the map the first time, or when the saved view shows none of its cards. */
 function hmMounted() {
   if (!HM.refs || !HM.model) return;
-  if (!HM.view) hmFitNow(false);
+  if (!HM.view || !hmOnScreen(Object.keys(HM.at)).length) hmFitNow(false);
   else hmApplyView();
+}
+
+/** The card ids at least partly inside the viewport at the current view. */
+function hmOnScreen(ids) {
+  const { w, h } = hmViewSize();
+  const v = HM.view || { zoom: 1, x: 0, y: 0 };
+  return ids.filter((id) => {
+    const a = HM.at[id];
+    if (!a) return false;
+    const s = hmToScreen(v, a.x, a.y);
+    return s.x < w && s.y < h && s.x + HM_CARD.w * v.zoom > 0 && s.y + HM_CARD.h * v.zoom > 0;
+  });
+}
+/**
+ * After a search or filter redraw: frame the matches when none is in view, or every card when none is in view.
+ * Focus stays where it is (in the search box), and the reframed view is not saved.
+ */
+function hmReveal() {
+  if (!HM.refs || !HM.model) return;
+  const hits = [...HM.model.hits];
+  const want = hits.length ? hits : Object.keys(HM.at);
+  if (!want.length || hmOnScreen(want).length) return;
+  const { w, h } = hmViewSize();
+  HM.view = hmFit(hmBounds(Object.fromEntries(want.map((id) => [id, HM.at[id]]))), w, h);
+  hmApplyView();
 }
 
 function hmZoomBy(f, sx, sy) {
@@ -865,10 +977,12 @@ function hmZoomBy(f, sx, sy) {
 }
 
 function hmResetLayout() {
+  HM.layouts = {};
   HM.pos = {};
   HM.expanded = new Set();
   HM.view = null;
   store.set(HM_KEYS.positions, '{}');
+  store.set(HM_KEYS.layouts, '');
   store.set(HM_KEYS.view, '');
   hmDraw();
   hmFitNow(false);

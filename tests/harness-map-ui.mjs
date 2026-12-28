@@ -330,6 +330,8 @@ console.log('\nharness map: drag, pan, zoom, fit, saved and reset (C11)');
     vp(p).dispatchEvent(ev('pointermove', { clientX: 100 + dx / 2, clientY: 100 + dy / 2, pointerId: 1 }));
     vp(p).dispatchEvent(ev('pointermove', { clientX: 100 + dx, clientY: 100 + dy, pointerId: 1 }));
     vp(p).dispatchEvent(ev('pointerup', { clientX: 100 + dx, clientY: 100 + dy, pointerId: 1 }));
+    // A browser sends a click right after pointerup when the pointer went down and up on the same element.
+    target.dispatchEvent(ev('click', { detail: 1 }));
     await settle(2);
   };
   ok('the map is framed when first shown: every card inside the viewport', p.eval('Object.values(HM.at).every((a) => { const s = hmToScreen(HM.view, a.x, a.y), e = hmToScreen(HM.view, a.x + 196, a.y + 60); return s.x >= 0 && s.y >= 0 && e.x <= 960 && e.y <= 520; })'),
@@ -362,6 +364,11 @@ console.log('\nharness map: drag, pan, zoom, fit, saved and reset (C11)');
   ok('…back again', Math.abs(p.eval('HM.view.zoom') - zb) < 1e-9);
   btnByLabel(p, 'Fit to view').click();
   ok('Fit frames every visible card, the dragged one too', p.eval('Object.values(HM.at).every((a) => { const s = hmToScreen(HM.view, a.x, a.y), e = hmToScreen(HM.view, a.x + 196, a.y + 60); return s.x >= 31.9 && s.y >= 31.9 && e.x <= 928.1 && e.y <= 488.1; })'));
+  const fitZoom = p.eval('HM.view.zoom');
+  btnByLabel(p, 'Zoom in').click();
+  btnByLabel(p, 'Zoom in').click();
+  const chosen = p.eval('HM.view.zoom');
+  ok('T-f3: the zoom saved before the reload is a chosen one, not what Fit gives', Math.abs(chosen - fitZoom * 1.44) < 1e-9 && JSON.parse(p.store.get('acs.harnessMap.view')).zoom === chosen);
   const saved = JSON.parse(p.store.get('acs.harnessMap.positions'));
   ok('the moved card’s position and the zoom are saved through store, under acs.harnessMap', J(saved[id]) === J(at2) && Object.keys(saved).length === 1 && !!JSON.parse(p.store.get('acs.harnessMap.view')).zoom);
 
@@ -369,6 +376,7 @@ console.log('\nharness map: drag, pan, zoom, fit, saved and reset (C11)');
   const q = await boot({ graph: g, carry });
   ok('after a reload the card is where it was left, at the saved zoom', J(q.eval(`HM.at['${id}']`)) === J(at2) && q.eval('HM.view.zoom') === p.eval('HM.view.zoom') && card(q, id).style.left === `${at2.x}px`,
     J([q.eval(`HM.at['${id}']`), q.eval('HM.view')]));
+  ok('T-f3: …the reload restores that chosen zoom, not a fresh Fit', q.eval('HM.view.zoom') === chosen && chosen !== fitZoom, J([q.eval('HM.view'), chosen, fitZoom]));
   ok('…a saved id the graph no longer has is pruned from storage', !('skill:gone0000000000000' in JSON.parse(q.store.get('acs.harnessMap.positions'))) && id in JSON.parse(q.store.get('acs.harnessMap.positions')));
   btnByLabel(q, 'Reset layout').click();
   ok('Reset layout puts every card back where the layout puts it, and clears what was saved', J(q.eval(`HM.at['${id}']`)) === J(q.eval(`HM.layout.pos['${id}']`))
@@ -552,6 +560,235 @@ console.log('\nharness map: a failed read (C23)');
 {
   const p = await boot({ mapRoute: () => ({ version: 1 }) });
   ok('an answer that is not a map is an error, not a crash', /Could not read the map of your setup/.test(p.text(map(p))) && p.errors.length === 0, p.errors.join(' | '));
+}
+
+console.log('\nharness map: review fixes (P-f1 to P-f8, T-f1 to T-f5)');
+/** What a browser's querySelectorAll returns: indexable, length, item, forEach and iteration, no Array methods. */
+class BrowserNodeList {
+  constructor(items) { items.forEach((n, i) => { this[i] = n; }); Object.defineProperty(this, 'length', { value: items.length }); }
+  item(i) { return this[i] ?? null; }
+  forEach(fn, self) { for (let i = 0; i < this.length; i++) fn.call(self, this[i], i, this); }
+  *[Symbol.iterator]() { for (let i = 0; i < this.length; i++) yield this[i]; }
+}
+/** Makes every element's querySelectorAll answer like a browser's until the returned function is called. */
+const browserLists = (p) => {
+  let proto = Object.getPrototypeOf(p.doc.body);
+  while (proto && !Object.prototype.hasOwnProperty.call(proto, 'querySelectorAll')) proto = Object.getPrototypeOf(proto);
+  const orig = proto.querySelectorAll;
+  proto.querySelectorAll = function (sel) { return new BrowserNodeList(orig.call(this, sel)); };
+  return () => { proto.querySelectorAll = orig; };
+};
+const all = (root, sel) => [...root.querySelectorAll(sel)];
+/** Whether every visible card lies inside the 960 × 520 viewport at the page's view. */
+const allInView = (p) => p.eval('Object.values(HM.at).every((a) => { const s = hmToScreen(HM.view, a.x, a.y), e = hmToScreen(HM.view, a.x + 196, a.y + 60); return s.x >= -0.01 && s.y >= -0.01 && e.x <= 960.01 && e.y <= 520.01; })');
+/** Whether any of `ids` (default: every visible card) is at least partly inside the 960 × 520 viewport. */
+const anyInView = (p, ids) => {
+  const at = p.eval('HM.at'), v = p.eval('HM.view');
+  return (ids || Object.keys(at)).some((id) => {
+    const a = at[id];
+    if (!a) return false;
+    const x = a.x * v.zoom + v.x, y = a.y * v.zoom + v.y;
+    return x < 960 && y < 520 && x + 196 * v.zoom > 0 && y + 60 * v.zoom > 0;
+  });
+};
+const noOverlap = (p) => overlaps(p.eval('HM.at'));
+{
+  const g = fixture('custom');
+  const p = await boot({ graph: g });
+  const restore = browserLists(p);
+  const errs = [];
+  const tryIt = (f) => { try { f(); } catch (e) { errs.push(e.message); } };
+  const id = 'skill:0cc85a67adcb215d';
+  const el = () => all(map(p), '.hm-node').find((b) => b.dataset.id === id);
+  p.eval('HM.view = { zoom: 1, x: 0, y: 0 }; hmApplyView()');
+  const start = p.eval(`({ ...HM.at['${id}'] })`);
+  tryIt(() => {
+    el().dispatchEvent(ev('pointerdown', { clientX: 100, clientY: 100, button: 0, pointerId: 1 }));
+    vp(p).dispatchEvent(ev('pointermove', { clientX: 140, clientY: 120, pointerId: 1 }));
+    vp(p).dispatchEvent(ev('pointerup', { clientX: 140, clientY: 120, pointerId: 1 }));
+  });
+  await settle(2);
+  ok('P-f1/T-f1: with browser NodeLists a drag moves the card’s button and saves it', errs.length === 0 && el().style.left === `${start.x + 40}px` && el().style.top === `${start.y + 20}px`
+    && J(JSON.parse(p.store.get('acs.harnessMap.positions'))[id]) === J({ x: start.x + 40, y: start.y + 20 }), errs.join(' | ') || el().style.left);
+  const envCard = all(map(p), '.hm-node').find((b) => b.dataset.id === 'env:claude');
+  envCard.focus();
+  tryIt(() => p.key('ArrowRight'));
+  const moved = p.eval('document.activeElement?.dataset?.id');
+  ok('P-f1/T-f1: …ArrowRight moves focus to the next card', errs.length === 0 && moved && moved !== 'env:claude', errs.join(' | ') || moved);
+  tryIt(() => p.key('Enter'));
+  ok('P-f1/T-f1: …Enter selects it and focus stays on it', errs.length === 0 && p.eval('HM.selected') === moved && p.eval('document.activeElement?.dataset?.id') === moved, errs.join(' | '));
+  tryIt(() => el().click());
+  ok('P-f1/T-f1: …a click selects', errs.length === 0 && p.eval('HM.selected') === id && el().classList.contains('hm-sel'), errs.join(' | '));
+  restore();
+  ok('P-f1/T-f1: no page errors', p.errors.length === 0, p.errors.join(' | '));
+}
+{
+  const p = await boot({ graph: fixture('large') });
+  const restore = browserLists(p);
+  let err = null;
+  const group = all(map(p), '.hm-node').find((b) => b.dataset.id === 'group:kind:skill:claude:global');
+  group.focus();
+  try { p.key('Enter'); } catch (e) { err = e.message; }
+  await settle(2);
+  ok('P-f1/T-f1: with browser NodeLists Enter on a group opens it and focuses its first member', !err && all(map(p), '.hm-node').length === 32 && p.eval('document.activeElement?.dataset?.id')?.startsWith('skill:'), err);
+  restore();
+}
+{
+  const p = await boot({ graph: BIG });
+  const fitZoom = (w, h) => p.eval(`hmFit({ x: 0, y: 0, w: ${w}, h: ${h} }, 960, 520).zoom`);
+  ok('P-f2: Fit of a board wider than the manual floor allows goes below 25%, never below 5%', fitZoom(12232, 600) < 0.25 && fitZoom(12232, 600) >= 0.05 && fitZoom(1e7, 1e7) === 0.05,
+    `${fitZoom(12232, 600)} ${fitZoom(1e7, 1e7)}`);
+  p.ctx.__v = { zoom: 0.08, x: 0, y: 0 };
+  ok('P-f2: from below the floor, zooming out holds and zooming in works', p.eval('hmZoomAt(__v, 0, 0, 0.08 / 1.2).zoom') === 0.08 && Math.abs(p.eval('hmZoomAt(__v, 0, 0, 0.08 * 1.2).zoom') - 0.096) < 1e-12);
+  p.input(map(p).querySelector('input.hm-search'), 'gen-skill-042');
+  await settle(2);
+  btnByLabel(p, 'Fit to view').click();
+  ok('T-f2: on 300 nodes, after search opens the skills, Fit frames every visible card, the match too', p.eval('Object.keys(HM.at).length') > 250 && allInView(p) && anyInView(p, ['skill:000000000000002b']), J(p.eval('HM.view')));
+  p.input(map(p).querySelector('input.hm-search'), '');
+  await settle(2);
+  p.eval('HM.expanded = hmIds(HM.graph); hmDraw()');
+  btnByLabel(p, 'Fit to view').click();
+  ok('T-f2: …with every group open, Fit still frames every card', p.eval('Object.keys(HM.at).length') === BIG.nodes.length && allInView(p), J(p.eval('HM.view')));
+  btnByLabel(p, 'Zoom out').click();
+  ok('P-f2: …and Zoom out from there does not jump back up to 25%', p.eval('HM.view.zoom') < 0.25);
+  ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
+}
+{
+  const p = await boot({ graph: BIG });
+  const search = map(p).querySelector('input.hm-search');
+  p.input(search, 'gen-skill-249');
+  await settle(2);
+  ok('P-f3: a search whose match is off screen frames it, and focus stays in the search box', anyInView(p, ['skill:00000000000000fa']) && p.eval('document.activeElement?.localName') !== 'button', J(p.eval('HM.view')));
+  btnByLabel(p, 'Fit to view').click();
+  p.input(search, '');
+  await settle(2);
+  ok('P-f3: …after Fit and clearing the search, the folded map is not blank', anyInView(p), J(p.eval('HM.view')));
+  const q = await boot({ graph: BIG, carry: [...p.store] });
+  ok('P-f3: …nor after a reload with the view Fit saved', anyInView(q), J(q.eval('HM.view')));
+  const c = await boot({ graph: fixture('custom') });
+  c.eval('HM.view = { zoom: 1, x: -50000, y: -50000 }; hmApplyView()');
+  const envSel = map(c).querySelector('select[aria-label="Environment"]');
+  envSel.value = 'codex';
+  envSel.onchange();
+  await settle(2);
+  ok('P-f3: a filter change that leaves no card on screen fits the map', anyInView(c) && allInView(c), J(c.eval('HM.view')));
+  ok('no page errors', [p, q, c].every((x) => x.errors.length === 0), [p, q, c].flatMap((x) => x.errors).join(' | '));
+}
+{
+  const g = fixture('custom');
+  const p = await boot({ graph: g });
+  const envSel = map(p).querySelector('select[aria-label="Environment"]');
+  envSel.value = 'codex';
+  envSel.onchange();
+  await settle(2);
+  card(p, 'env:codex').focus();
+  p.key('ArrowRight', { shift: true });
+  const movedTo = p.eval("({ ...HM.at['env:codex'] })");
+  envSel.value = '';
+  envSel.onchange();
+  await settle(2);
+  ok('P-f4: a card moved under a filter does not land on other cards once the filter is cleared', noOverlap(p) === null && cards(p).length === N, noOverlap(p));
+  const q = await boot({ graph: g, carry: [...p.store] });
+  ok('P-f4: …nor after a reload', noOverlap(q) === null, noOverlap(q));
+  const qSel = map(q).querySelector('select[aria-label="Environment"]');
+  qSel.value = 'codex';
+  qSel.onchange();
+  await settle(2);
+  ok('P-f4: …and back under that filter the card is where it was moved', J(q.eval("HM.at['env:codex']")) === J(movedTo), J([q.eval("HM.at['env:codex']"), movedTo]));
+  ok('no page errors', [p, q].every((x) => x.errors.length === 0), [p, q].flatMap((x) => x.errors).join(' | '));
+}
+{
+  const g = { ...fixture('custom'), partial: false, warnings: ['Could not read ~/.agent-config-studio/packs/state.json: permission denied'] };
+  const p = await boot({ graph: g });
+  const t = p.text(map(p));
+  ok('P-f5: warnings show on a complete answer too, without saying discovery stopped early', /Could not read ~\/\.agent-config-studio\/packs\/state\.json: permission denied/.test(t)
+    && /Some of your setup could not be read/.test(t) && !/Only part of your setup is shown/.test(t), t.slice(0, 300));
+  ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
+}
+{
+  const p = await boot({ graph: fixture('custom') });
+  const lines = map(p).querySelectorAll('.hm-coverage-line').map((l) => p.text(l));
+  ok('P-f6: each present environment says which kinds ACS reads partly or not at all', lines.includes('Codex: subagents not read; MCP servers partly read.') && lines.includes('Cursor: MCP servers not read.')
+    && /Not looked at, so nothing shown is not proof there is none/.test(p.text(map(p))), J(lines));
+  ok('P-f6: …only for present environments: none for Antigravity, which is not set up, or T3 Code, which is not read', !lines.some((l) => /^(Antigravity|T3 Code):/.test(l)), J(lines));
+  ok('P-f6: …with the reader’s note kept on the line', map(p).querySelectorAll('.hm-coverage-line').find((l) => p.text(l).startsWith('Codex:'))?.title?.includes('server names from config.toml only') === true);
+  ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
+}
+{
+  const g = fixture('large');
+  const real = g.nodes.find((n) => n.kind === 'environment').id;
+  const carry = [['acs.harnessMap.positions', JSON.stringify({ 'skill:notreached0000000': { x: 7, y: 8 }, [real]: { x: 3, y: 4 } })]];
+  const p = await boot({ graph: g, carry });
+  ok('P-f7: a partial answer keeps saved positions for ids it did not reach', 'skill:notreached0000000' in JSON.parse(p.store.get('acs.harnessMap.positions'))
+    && J(p.eval(`HM.at['${real}']`)) === J({ x: 3, y: 4 }));
+  card(p, real).focus();
+  p.key('ArrowDown', { shift: true });
+  const after = JSON.parse(p.store.get('acs.harnessMap.positions'));
+  ok('P-f7: …and moving a card then keeps them too', 'skill:notreached0000000' in after && J(after[real]) === J({ x: 3, y: 24 }), J(after));
+  const q = await boot({ graph: { ...fixture('custom') }, carry: [['acs.harnessMap.positions', JSON.stringify({ 'skill:notreached0000000': { x: 7, y: 8 } })]] });
+  ok('P-f7: …while a complete answer still prunes them', !('skill:notreached0000000' in JSON.parse(q.store.get('acs.harnessMap.positions') || '{}')));
+  ok('no page errors', [p, q].every((x) => x.errors.length === 0), [p, q].flatMap((x) => x.errors).join(' | '));
+}
+{
+  const g = fixture('custom');
+  const p = await boot({ graph: g, hash: '#harness/overview', mapRoute: () => new Promise((r) => setTimeout(() => r(JSON.parse(JSON.stringify(g))), 40)) });
+  tabBtn(p, 'map').focus();
+  tabBtn(p, 'map').click();
+  await settle(5);
+  ok('P-f8: while the map loads, focus is on the Map tab', p.eval('document.activeElement?.dataset?.tab') === 'map' && cards(p).length === 0);
+  await settle(80);
+  ok('P-f8: …when it arrives and the page repaints, focus is back on the new Map tab button', cards(p).length === N && p.eval('document.activeElement') === tabBtn(p, 'map'),
+    `${p.eval('document.activeElement?.localName')} ${p.eval('document.activeElement?.dataset?.tab')} ${p.eval('document.activeElement') === tabBtn(p, 'map')}`);
+  const q = await boot({ graph: g, hash: '#harness/overview', mapRoute: () => new Promise((r) => setTimeout(() => r(JSON.parse(JSON.stringify(g))), 40)) });
+  tabBtn(q, 'map').click();
+  q.$('content').querySelector('[role="tabpanel"]')?.focus?.();
+  q.doc.activeElement = q.doc.body;
+  await settle(80);
+  ok('P-f8: …and it takes no focus when the user had moved elsewhere', q.eval('document.activeElement') === q.doc.body);
+  ok('no page errors', [p, q].every((x) => x.errors.length === 0), [p, q].flatMap((x) => x.errors).join(' | '));
+}
+{
+  const p = await boot({ graph: BIG });
+  const target = BIG.projects[3];
+  const group = p.eval('hmProjectGroups(HM.graph)').find((x) => x.projectIds.includes(target.id));
+  const projSel = map(p).querySelector('select[aria-label="Project"]');
+  projSel.value = group.id;
+  projSel.onchange();
+  await settle(2);
+  const shown = cards(p).map((b) => b.dataset.id);
+  const own = BIG.nodes.filter((n) => n.projectId === target.id).map((n) => n.id);
+  const others = BIG.nodes.filter((n) => n.projectId && n.projectId !== target.id).map((n) => n.id);
+  ok('T-f4: a named project keeps its own items and the global ones, and drops every other project’s', own.length === 1 && own.every((id) => shown.includes(id))
+    && !others.some((id) => shown.includes(id)) && !shown.some((id) => id.startsWith('group:project:')) && shown.includes('group:kind:skill:claude:global') && shown.includes('env:claude'), J(shown.slice(0, 10)));
+  ok('T-f4: …and the links to other projects’ items go with them', edgesOf(p).querySelectorAll('g.hm-edge').every((e) => shown.includes(e.getAttribute('data-from')) && shown.includes(e.getAttribute('data-to')))
+    && edgesOf(p).querySelectorAll('g.hm-edge').length === 1 + 4 + 1);
+  p.ctx.__m = fixture('mixed');
+  const api = p.eval("hmProjectGroups(__m).find((g) => g.label === 'api')");
+  const kept = p.eval(`[...hmFilter(__m, { project: '${api.id}' })]`);
+  const mixed = fixture('mixed');
+  ok('T-f4: on mixed, the repo’s group keeps both checkouts’ items', api.projectIds.length === 2 && mixed.nodes.filter((n) => n.projectId).every((n) => kept.includes(n.id))
+    && api.projectIds.every((pid) => mixed.nodes.some((n) => n.projectId === pid)), J(api));
+  ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
+}
+{
+  const g = fixture('custom');
+  const p = await boot({ graph: g });
+  const a = 'skill:0cc85a67adcb215d', b = 'mcp-server:29cbafd6ecfa0f6d';
+  card(p, a).click();
+  const dragWithClick = async (target, dx, dy) => {
+    target.dispatchEvent(ev('pointerdown', { clientX: 100, clientY: 100, button: 0, pointerId: 1 }));
+    vp(p).dispatchEvent(ev('pointermove', { clientX: 100 + dx, clientY: 100 + dy, pointerId: 1 }));
+    vp(p).dispatchEvent(ev('pointerup', { clientX: 100 + dx, clientY: 100 + dy, pointerId: 1 }));
+    target.dispatchEvent(ev('click', { detail: 1 }));
+    await settle(2);
+  };
+  await dragWithClick(card(p, b), 30, 10);
+  ok('T-f5: the click after dragging another card leaves the selection as it was', p.eval('HM.selected') === a && card(p, a).classList.contains('hm-sel') && !card(p, b).classList.contains('hm-sel'));
+  await dragWithClick(vp(p), 30, 10);
+  ok('T-f5: …so does the click after panning the background', p.eval('HM.selected') === a);
+  card(p, b).dispatchEvent(ev('click', { detail: 1 }));
+  ok('T-f5: …and an ordinary click afterwards still selects', p.eval('HM.selected') === b && card(p, b).classList.contains('hm-sel'));
+  ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
 }
 
 console.log('\nharness map: theme tokens only, no shipped examples (C14, C16)');
