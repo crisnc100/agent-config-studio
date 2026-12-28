@@ -1157,7 +1157,10 @@ function guardG() {
  * model CLI (harness, chat, assist, usage/*): writes go through mutate.js and
  * history.js, whose git calls predate this feature.
  */
-const MEMORY_FILES = ['lib/gitmeta.js', 'lib/memory-index.js', 'lib/memory-ops.js', 'lib/context-map.js'];
+const MEMORY_FILES = [
+  'lib/gitmeta.js', 'lib/memory-index.js', 'lib/memory-ops.js', 'lib/context-map.js',
+  'lib/harness-map.js', 'lib/harness-map-contract.js',
+];
 const MODEL_SPAWNERS = /^\.\/(harness|chat|assist)\.js$|^\.\/usage\//;
 
 function guardH() {
