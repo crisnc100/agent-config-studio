@@ -20,7 +20,8 @@
  *     immediate walk's
  *   - a finished walk remakes the watches only where edit folders are watched
  *     flat (a pending change carried over); with native recursive watches it
- *     closes and opens nothing, and a roots.json change re-aims both kinds
+ *     closes and opens nothing unless a folder to watch appeared or went, and
+ *     a roots.json change re-aims both kinds
  */
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -335,6 +336,21 @@ ok('4 a pending trailing walk does not keep the process alive', child.status ===
   await wait(SETTLE);
   ok('8 native: …and a change already in the debounce still fires, once', nat.fired === 1, String(nat.fired));
   ok('8 native: afterWalk says it remade nothing', nat.lw.afterWalk() === false && made.length === madeBefore);
+  // A folder the watcher would watch appears mid-session: the next walk re-aims, once.
+  const agents = path.join(home, '.claude', 'agents');
+  const newMemory = path.join(home, '.claude', 'projects', '-code-late', 'memory');
+  fs.mkdirSync(agents, { recursive: true });
+  fs.mkdirSync(newMemory, { recursive: true });
+  const appearBefore = made.length;
+  const beforeAppear = made.filter((m) => !m.closed);
+  beforeAppear.find((m) => m.dir === big).listener('change', rel('r01', 'CLAUDE.md'));
+  ok('8 native: a walk after a watched folder appears re-aims', await walkBig(nat), String(nat.rebuilt));
+  const appeared = made.slice(appearBefore);
+  ok('8 native: …the new folders are watched and the old watches closed', [agents, newMemory].every((d) => appeared.some((m) => m.dir === d && !m.closed))
+     && beforeAppear.every((m) => m.closed) && appeared.length === nat.lw.count, appeared.map((m) => m.dir).join(', '));
+  await wait(SETTLE);
+  ok('8 native: …carrying the pending change, which fires once', nat.fired === 2, String(nat.fired));
+  ok('8 native: …and the walk after that remakes nothing', nat.lw.afterWalk() === false && made.length === appearBefore + appeared.length);
   nat.off();
   nat.lw.close();
 
