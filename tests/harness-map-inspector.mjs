@@ -157,6 +157,100 @@ for (const view of ['role', 'pack', 'file', 'tools']) {
 }
 
 {
+  // f1: a reframe that moves the selection out of view clears it; one that keeps it in view keeps it.
+  const g = fixture('large');
+  const far = g.nodes.find((x) => x.label === 'skill-30');
+  const { p, stage, box, card, shows } = await inspect(g);
+  const search = stage.querySelector('.hm-search');
+  card('env:claude').click();
+  shows('Claude Code');
+  p.input(search, 'skill-30');
+  assert.equal(p.eval('HM.selected'), null, 'the reframe onto skill-30 left Claude Code out of view');
+  shows('Select a card');
+  card(far.id).click();
+  shows('skill-30');
+  p.eval('HM.view = { zoom: 1, x: -100000, y: -100000 }; hmApplyView()');
+  p.input(search, 'skill-30 ');
+  assert.notEqual(p.eval('HM.view.x'), -100000, 'the search reframed');
+  assert.equal(p.eval('HM.selected'), far.id, 'a reframe that shows the selected card keeps it');
+  shows('skill-30');
+  p.done();
+}
+
+{
+  // f3: a group lists its members' connections, capped with a count, and each member's actual unresolved references.
+  const g = fixture('large');
+  const skills = g.nodes.filter((x) => x.kind === 'skill').sort((a, b) => (a.label < b.label ? -1 : 1));
+  const odd = skills[4];
+  odd.unresolved = [{ label: '/deploy-preview', kind: 'skill', evidence: { display: odd.source.display, line: 7 } }];
+  for (let i = 0; i < 15; i++) {
+    const a = skills[i], b = skills[i + 1];
+    g.edges.push({ id: `references:${a.id}>${b.id}`, from: a.id, to: b.id, kind: 'references', certainty: 'conditional',
+      evidence: { display: a.source.display, line: 3, note: 'The text names it' } });
+  }
+  const inGroup = new Set(skills.map((x) => x.id));
+  const total = g.edges.filter((e) => inGroup.has(e.from) || inGroup.has(e.to)).length;
+  assert.equal(total, 45);
+  const { p, stage, box, shows } = await inspect(g);
+  stage.querySelector('.hm-group').click();
+  shows('30 skills', 'Connections (45)', '5 more not shown', '1 of 30 need a look');
+  const rows = box.querySelectorAll('.hm-connection');
+  assert.equal(rows.length, 40);
+  const offers = rows.find((r) => p.text(r).startsWith('Claude Code offers skill-'));
+  assert.ok(offers && offers.querySelector('.hm-key-conditional') && /~\/\.claude\/skills\/skill-\d+\/SKILL\.md/.test(p.text(offers)), offers && p.text(offers));
+  const member = box.querySelectorAll('.hm-member').find((r) => p.text(r).startsWith(odd.label));
+  for (const v of ['Claude Code · ok', 'Unresolved references', '/deploy-preview · skill · ' + odd.source.display + ':7']) assert.ok(p.text(member).includes(v), v + ' in ' + p.text(member));
+  p.done();
+}
+
+{
+  // f2: a filter that widens an open group's membership rebuilds its list and summary.
+  const envs = [['claude', 'Claude Code'], ['codex', 'Codex']];
+  const g = { version: 1, generatedAt: '2026-12-28T12:00:00.000Z', partial: false, coverage: [], warnings: [],
+    environments: envs.map(([id, label]) => ({ id, label, status: 'present', reason: null, custom: false, nodeId: 'env:' + id })),
+    projects: [], nodes: [], edges: [] };
+  const node = (o) => ({ sublabel: '', scope: 'global', projectId: null, status: 'ok', reason: null, source: { display: null, path: null, line: null }, open: null, facts: {}, unresolved: [], ...o });
+  for (const [id, label] of envs) g.nodes.push(node({ id: 'env:' + id, kind: 'environment', label, environment: id }));
+  for (let i = 0; i < 7; i++) {
+    const pid = 'project:' + String(i).padStart(16, '0');
+    g.projects.push({ id: pid, label: 'proj-' + i, display: '~/code/proj-' + i, repo: null });
+    for (const [env] of envs) {
+      const file = env === 'claude' ? 'CLAUDE.md' : 'AGENTS.md';
+      g.nodes.push(node({ id: `instructions:${env}${i}`, kind: 'instructions', label: file, environment: env, scope: 'project', projectId: pid,
+        source: { display: `~/code/proj-${i}/${file}`, path: null, line: null },
+        ...(env === 'codex' ? { status: 'invalid', reason: 'Bad import line' } : {}) }));
+    }
+  }
+  g.nodes.sort((a, b) => (a.id < b.id ? -1 : 1));
+  const { p, stage, box, shows } = await inspect(g);
+  const env = stage.querySelector('select[aria-label="Environment"]');
+  env.value = 'claude';
+  env.onchange();
+  const group = stage.querySelectorAll('.hm-group').find((b) => p.text(b).includes('proj-0'));
+  group.click();
+  shows('Members (1)', 'CLAUDE.md');
+  assert.ok(!p.text(box).includes('need a look'));
+  env.value = '';
+  env.onchange();
+  shows('Members (2)', 'CLAUDE.md', 'AGENTS.md', 'Codex · invalid', 'Bad import line', '1 of 2 need a look');
+  assert.equal(box.querySelectorAll('.hm-member').length, 2);
+  env.value = 'codex';
+  env.onchange();
+  shows('Members (1)', 'AGENTS.md', '1 of 1 need a look');
+  p.done();
+}
+
+{
+  // f5: shared scope says where it comes from, not who uses it.
+  const g = fixture('mixed');
+  const { p, box, select, shows } = await inspect(g);
+  select(g.nodes.find((x) => x.id === 'role:writer'));
+  shows('Shared · shared, from ACS');
+  assert.ok(!/more than one|several tools|used by/i.test(p.text(box)), p.text(box));
+  p.done();
+}
+
+{
   const g = fixture('custom');
   const bad = '<img src=x onerror=alert(1)>';
   const edge = g.edges[0];

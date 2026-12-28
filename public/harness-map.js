@@ -583,7 +583,9 @@ function hmRelated(id) {
   hmActivate(id);
 }
 
-const HM_SCOPES = { global: 'global, from the tool’s home folder', project: 'this project only', plugin: 'from an enabled plugin', shared: 'shared, used by ACS and more than one tool' };
+// A group's inspector lists at most this many connections; the rest are counted.
+const HM_INSPECT_MAX = 40;
+const HM_SCOPES = { global: 'global, from the tool’s home folder', project: 'this project only', plugin: 'from an enabled plugin', shared: 'shared, from ACS' };
 // Each link kind as a verb, so a row reads "Claude Code loads this" or "Uses the role reviewer".
 const HM_LINKS = {
   loads: 'loads', imports: 'imports', offers: 'offers', delegates: 'can hand work to', triggers: 'runs the hook', connects: 'connects to',
@@ -619,30 +621,66 @@ function hmInspect(node) {
     b.disabled = hidden;
     return b;
   };
+  const source = (s) => s?.display ? s.display + (s.line == null ? '' : ':' + s.line) : '';
+  const envName = (n) => (n.environment == null ? 'Shared' : HM.graph.environments.find((e) => e.id === n.environment)?.label || n.environment);
+  const unresolved = (n, into) => {
+    for (const ref of n.unresolved || []) into.appendChild(el('div', null, [ref.label, hmWord(ref.kind), source(ref.evidence)].filter(Boolean).join(' · ')));
+  };
+  // `self` is the selected node's id: a row then reads from its side ("Uses the role x", "Claude Code loads this").
+  // For a group, both ends are named.
+  const connection = (edge, self) => {
+    const row = el('div', 'hm-connection');
+    const verb = HM_LINKS[edge.kind] || edge.kind.replaceAll('-', ' ');
+    const line = el('div');
+    if (self === edge.from) {
+      line.appendChild(document.createTextNode(verb[0].toUpperCase() + verb.slice(1) + ' '));
+      line.appendChild(link(edge.to));
+    } else if (self === edge.to) {
+      line.appendChild(link(edge.from));
+      line.appendChild(document.createTextNode(' ' + verb + ' this'));
+    } else {
+      line.appendChild(link(edge.from));
+      line.appendChild(document.createTextNode(' ' + verb + ' '));
+      line.appendChild(link(edge.to));
+    }
+    line.appendChild(document.createTextNode(' · '));
+    line.appendChild(el('span', 'hm-key hm-key-' + edge.certainty, edge.certainty === 'explicit' ? 'explicit' : 'conditional'));
+    row.appendChild(line);
+    if (edge.evidence?.note) row.appendChild(el('div', null, edge.evidence.note));
+    if (source(edge.evidence)) row.appendChild(el('div', 'hm-source', source(edge.evidence)));
+    return row;
+  };
+
   if (group) {
-    const needs = group.members.filter((id) => hmAttention(byId.get(id))).length;
-    if (needs) info.appendChild(el('div', 'hm-problem', `${needs} of ${group.members.length} need a look: missing, unreadable, invalid, or a reference that points at nothing.`));
-    details.appendChild(el('strong', null, 'Members (' + group.members.length + ')'));
-    for (const id of group.members) {
-      const member = byId.get(id);
-      const row = el('div');
-      row.appendChild(link(id));
-      if (hmAttention(member)) {
-        const reasons = [member.reason, member.unresolved?.length ? 'Unresolved references' : ''].filter(Boolean);
-        row.appendChild(el('div', 'hm-problem', reasons.join(' · ')));
+    const members = group.members.map((id) => byId.get(id)).filter(Boolean);
+    const needs = members.filter(hmAttention).length;
+    if (needs) info.appendChild(el('div', 'hm-problem', `${needs} of ${members.length} need a look: missing, unreadable, invalid, or a reference that points at nothing.`));
+    details.appendChild(el('strong', null, 'Members (' + members.length + ')'));
+    for (const member of members) {
+      const row = el('div', 'hm-member');
+      row.appendChild(link(member.id));
+      row.appendChild(el('div', null, [envName(member), HM_STATUS[member.status] || member.status].join(' · ')));
+      if (member.status !== 'ok' && member.reason) row.appendChild(el('div', member.status === 'not-read' ? null : 'hm-problem', member.reason));
+      if (member.unresolved?.length) {
+        const refs = el('div', 'hm-problem', 'Unresolved references:');
+        row.appendChild(refs);
+        unresolved(member, row);
       }
       details.appendChild(row);
     }
+    const inGroup = new Set(group.members);
+    const edges = HM.graph.edges.filter((e) => inGroup.has(e.from) || inGroup.has(e.to));
+    if (edges.length) details.appendChild(el('strong', null, 'Connections (' + edges.length + ')'));
+    for (const edge of edges.slice(0, HM_INSPECT_MAX)) details.appendChild(connection(edge, null));
+    if (edges.length > HM_INSPECT_MAX) details.appendChild(el('div', null, `${edges.length - HM_INSPECT_MAX} more not shown; select a member to see its own.`));
     return;
   }
 
   const facts = node.facts || {};
   if (facts.description) info.appendChild(el('p', null, facts.description));
   if (node.status !== 'ok') info.appendChild(el('div', node.status === 'not-read' ? null : 'hm-problem', [HM_STATUS[node.status] || node.status, node.reason].filter(Boolean).join(' — ')));
-  const source = (s) => s?.display ? s.display + (s.line == null ? '' : ':' + s.line) : '';
-  const env = HM.graph.environments.find((e) => e.id === node.environment);
   const project = HM.graph.projects?.find((p) => p.id === node.projectId);
-  info.appendChild(el('div', null, (node.environment == null ? 'Shared' : env?.label || node.environment) + ' · ' + (HM_SCOPES[node.scope] || node.scope)));
+  info.appendChild(el('div', null, envName(node) + ' · ' + (HM_SCOPES[node.scope] || node.scope)));
   if (project) info.appendChild(el('div', null, project.label + ' · ' + project.display));
   if (source(node.source)) info.appendChild(el('div', 'hm-source', source(node.source)));
   const hash = hmOpenHash(node.open);
@@ -658,29 +696,11 @@ function hmInspect(node) {
   }
   if (node.unresolved?.length) {
     details.appendChild(el('strong', 'hm-problem', 'Unresolved references'));
-    for (const ref of node.unresolved) details.appendChild(el('div', null, [ref.label, hmWord(ref.kind), source(ref.evidence)].join(' · ')));
+    unresolved(node, details);
   }
   const edges = HM.graph.edges.filter((e) => e.from === node.id || e.to === node.id);
   if (edges.length) details.appendChild(el('strong', null, 'Connections'));
-  for (const edge of edges) {
-    const out = edge.from === node.id;
-    const row = el('div', 'hm-connection');
-    const verb = HM_LINKS[edge.kind] || edge.kind.replaceAll('-', ' ');
-    const line = el('div');
-    if (out) {
-      line.appendChild(document.createTextNode(verb[0].toUpperCase() + verb.slice(1) + ' '));
-      line.appendChild(link(edge.to));
-    } else {
-      line.appendChild(link(edge.from));
-      line.appendChild(document.createTextNode(' ' + verb + ' this'));
-    }
-    line.appendChild(document.createTextNode(' · '));
-    line.appendChild(el('span', 'hm-key hm-key-' + edge.certainty, edge.certainty === 'explicit' ? 'explicit' : 'conditional'));
-    row.appendChild(line);
-    if (edge.evidence?.note) row.appendChild(el('div', null, edge.evidence.note));
-    if (source(edge.evidence)) row.appendChild(el('div', 'hm-source', source(edge.evidence)));
-    details.appendChild(row);
-  }
+  for (const edge of edges) details.appendChild(connection(edge, node.id));
 }
 
 function hmStage(g) {
@@ -800,7 +820,7 @@ function hmDraw() {
   }
 
   const sel = HM.selected && model.cards.has(HM.selected) ? HM.selected : null;
-  if (HM.group && (!HM.expanded.has(HM.group.id) || HM.group.members.some((id) => !model.cardOf.has(id)))) HM.group = null;
+  if (HM.group) HM.group = HM.expanded.has(HM.group.id) ? hmGroupNow(HM.group, model) : null;
   HM.selected = HM.group?.id || sel;
   HM.onSelect?.(model.cards.get(sel)?.node || null);
   const want = focusId && model.cardOf.get(focusId) ? model.cardOf.get(focusId) : focusId;
@@ -903,6 +923,24 @@ function hmStatus() {
   }
 }
 
+/**
+ * The selected group as the current filters show it: its members rebuilt from the visible nodes, so a filter that
+ * widens or narrows it changes the list and the summary. Null when no member is left.
+ */
+function hmGroupNow(group, model) {
+  let belongs;
+  if (group.type === 'kind-group') belongs = (n) => hmKindGroupId(n) === group.id;
+  else {
+    const ids = new Set(hmProjectGroups(HM.graph).find((g) => g.id === group.id)?.projectIds || []);
+    belongs = (n) => !!n.projectId && (ids.has(n.projectId) || `group:project:${n.projectId}` === group.id);
+  }
+  const members = HM.graph.nodes.filter((n) => model.cardOf.has(n.id) && belongs(n));
+  if (!members.length) return null;
+  const n = members.length;
+  if (group.type === 'kind-group') return { ...group, members: members.map((m) => m.id), label: `${n} ${hmWord(group.kind, n)}` };
+  return { ...group, members: members.map((m) => m.id), sublabel: group.sublabel.replace(/^\d+ items?/, `${n} ${n === 1 ? 'item' : 'items'}`) };
+}
+
 /** Selecting a card highlights it and its links; a group card opens instead. */
 function hmActivate(id) {
   const card = HM.model?.cards.get(id);
@@ -956,7 +994,8 @@ function hmOnScreen(ids) {
 }
 /**
  * After a search or filter redraw: frame the matches when none is in view, or every card when none is in view.
- * Focus stays where it is (in the search box), and the reframed view is not saved.
+ * Focus stays where it is (in the search box), and the reframed view is not saved. A selection the new view does not
+ * show is cleared.
  */
 function hmReveal() {
   if (!HM.refs || !HM.model) return;
@@ -966,6 +1005,9 @@ function hmReveal() {
   const { w, h } = hmViewSize();
   HM.view = hmFit(hmBounds(Object.fromEntries(want.map((id) => [id, HM.at[id]]))), w, h);
   hmApplyView();
+  // The inspector never explains a card the reframe moved out of view.
+  const shown = HM.group ? HM.group.members.map((id) => HM.model.cardOf.get(id)) : HM.selected ? [HM.selected] : [];
+  if (shown.length && !hmOnScreen(shown).length) hmSelectCard(null);
 }
 
 function hmZoomBy(f, sx, sy) {
