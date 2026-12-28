@@ -7,10 +7,11 @@
  * the Map reads its own GET /api/harness/map the first time it is shown. The page writes nothing and links to
  * Models, Packs and the file editor for changes.
  */
-const HV = { gen: 0, variants: {}, tab: 'overview', pack: null, data: null, error: null, loaded: false, loading: false, mapShown: false };
+const HV = { gen: 0, variants: {}, tab: 'map', pack: null, data: null, error: null, loaded: false, loading: false, mapShown: false };
 const HV_TABS = [['map', 'Map'], ['overview', 'Overview'], ['configuration', 'Configuration'], ['experiments', 'Experiments']];
-const hvTabOf = (h) => /^#harness\/(map|configuration|experiments)(&|$)/.exec(h || '')?.[1] || 'overview';
-const hvHash = (tab) => (tab === 'overview' ? '#harness' : `#harness/${tab}`);
+// The Map is the default: #harness and #harness/map open it, and Overview lives at #harness/overview.
+const hvTabOf = (h) => /^#harness\/(map|overview|configuration|experiments)(&|$)/.exec(h || '')?.[1] || 'map';
+const hvHash = (tab) => (tab === 'map' ? '#harness' : `#harness/${tab}`);
 
 async function openHarness() {
   if (!confirmDiscard()) return;
