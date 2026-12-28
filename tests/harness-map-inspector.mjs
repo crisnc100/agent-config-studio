@@ -178,6 +178,29 @@ for (const view of ['role', 'pack', 'file', 'tools']) {
 }
 
 {
+  // Following a connection brings its card into view: from a distant search result, and into a collapsed group.
+  const g = fixture('large');
+  const far = g.nodes.find((x) => x.label === 'skill-30');
+  const near = g.nodes.find((x) => x.label === 'skill-02');
+  const { p, stage, card, related } = await inspect(g);
+  const onScreen = () => p.eval('hmOnScreen([HM.model.cardOf.get(HM.selected)]).length') > 0;
+  p.input(stage.querySelector('.hm-search'), 'skill-30');
+  card(far.id).click();
+  related('Claude Code').click();
+  assert.equal(p.eval('HM.selected'), 'env:claude');
+  assert.ok(onScreen(), 'Claude Code is in view after following the link: ' + JSON.stringify(p.eval('HM.view')));
+  assert.equal(p.eval('document.activeElement?.dataset?.id'), 'env:claude');
+  p.input(stage.querySelector('.hm-search'), '');
+  stage.querySelector('.hm-reset').click();
+  card('env:claude').click();
+  p.eval('HM.view = { zoom: 1, x: -100000, y: -100000 }; hmApplyView()');
+  related(near.label).click();
+  assert.equal(p.eval('HM.selected'), near.id);
+  assert.ok(onScreen(), 'a member of a collapsed group is in view after following the link');
+  p.done();
+}
+
+{
   // f3: a group lists its members' connections, capped with a count, and each member's actual unresolved references.
   const g = fixture('large');
   const skills = g.nodes.filter((x) => x.kind === 'skill').sort((a, b) => (a.label < b.label ? -1 : 1));
