@@ -4,6 +4,7 @@
  * opening on demand, one pack's steps at a time, Open shown only for files the studio's file list has,
  * warnings kept in view, the empty and not-found states, and a failed read. No server, no HOME.
  */
+import fs from 'node:fs';
 import { bootPage, routesFor, PATHS, settle } from './fixtures/shell-page.mjs';
 
 let pass = 0, fail = 0;
@@ -103,10 +104,16 @@ const fold = (box) => {
 const inView = (n) => { for (let x = n; x && x.nodeType === 1; x = x.parentNode) if (x.hidden) return false; return !!n; };
 const noFoldElements = (root) => !root.querySelector('details') && !root.querySelector('summary');
 const gets = (p) => p.requests.filter((r) => r.method === 'GET' && r.path === '/api/harness').length;
+// The Map tab's own read, stubbed with a real fixture so the default tab is shown loaded, not as a read error.
+const MAP = JSON.parse(fs.readFileSync(new URL('./fixtures/harness-map/custom.json', import.meta.url), 'utf8'));
+const mapGets = (p) => p.requests.filter((r) => r.method === 'GET' && r.path === '/api/harness/map').length;
+const mapCard = (p, id) => p.$('content').querySelectorAll('.hm-node').find((b) => b.dataset.id === id);
+const mapLoaded = (p) => mapGets(p) === 1 && !!mapCard(p, 'env:claude') && p.$('content').querySelectorAll('.hm-node').length === MAP.nodes.length
+  && !p.$('content').querySelector('.notice.error');
 
 console.log('\nharness page: the sidebar, three tabs, and the Overview');
 {
-  const p = await boot({ routes: routesFor({ 'GET /api/harness': FULL }) });
+  const p = await boot({ routes: routesFor({ 'GET /api/harness': FULL, 'GET /api/harness/map': MAP }) });
   ok('the sidebar has a Harness button, last in the main list', !!p.$('btn-harness')
     && p.$('nav').querySelectorAll('.nav-item').map((b) => b.getAttribute('id')).at(-1) === 'btn-harness');
   p.$('btn-harness').click();
@@ -119,6 +126,8 @@ console.log('\nharness page: the sidebar, three tabs, and the Overview');
     && JSON.stringify(tabs.map((b) => p.text(b))) === '["Map","Overview","Configuration","Experiments"]' && tabs.every((b) => b.localName === 'button')
     && JSON.stringify(tabs.map((b) => b.getAttribute('aria-selected'))) === '["true","false","false","false"]', p.errors.join(' | ') || tabs.map((b) => p.text(b)).join(','));
   ok('…the Map does not read /api/harness', gets(p) === 0, `gets=${gets(p)}`);
+  ok('…the Map loads: one GET /api/harness/map, the Claude Code card and every other card drawn, no read error', mapLoaded(p),
+    `mapGets=${mapGets(p)} cards=${p.$('content').querySelectorAll('.hm-node').length} ${p.text(p.$('content').querySelector('.notice') || p.$('content')).slice(0, 200)}`);
   ok('…and a Try a change button beside the tabs, before any section', !!c.querySelector('.hv-head .hv-try') && p.text(c.querySelector('.hv-head .hv-try')) === 'Try a change');
   await showTab(p, 'overview');
   ok('Overview: #harness/overview, its tab selected, read once when first shown', p.eval('location.hash') === '#harness/overview'
@@ -245,10 +254,12 @@ for (const [hash, id, partId] of [['#harness/overview', 'overview', 'roles'], ['
   ok('…no page errors', p.errors.length === 0, p.errors.join(' | '));
 }
 {
-  const p = await boot({ routes: routesFor({ 'GET /api/harness': FULL }), hash: '#harness' });
+  const p = await boot({ routes: routesFor({ 'GET /api/harness': FULL, 'GET /api/harness/map': MAP }), hash: '#harness' });
   ok('#harness opens Harness on Map, the sidebar marked, nothing read from /api/harness', p.eval('S.view') === 'harness' && p.eval('location.hash') === '#harness'
     && tabBtn(p, 'map')?.getAttribute('aria-selected') === 'true' && tabBtn(p, 'overview')?.getAttribute('aria-selected') === 'false' && !part(p, 'roles')
     && p.$('btn-harness').classList.contains('active') && gets(p) === 0, `${p.eval('S.view')} ${p.eval('location.hash')} gets=${gets(p)}`);
+  ok('…the Map loads: one GET /api/harness/map, the Claude Code card and every other card drawn, no read error', mapLoaded(p) && gets(p) === 0,
+    `mapGets=${mapGets(p)} cards=${p.$('content').querySelectorAll('.hm-node').length} gets=${gets(p)}`);
   ok('…no page errors', p.errors.length === 0, p.errors.join(' | '));
 }
 {
