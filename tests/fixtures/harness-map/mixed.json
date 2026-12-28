@@ -1,0 +1,815 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-28T12:00:00.000Z",
+  "partial": false,
+  "environments": [
+    {
+      "id": "claude",
+      "label": "Claude Code",
+      "status": "present",
+      "reason": null,
+      "custom": false,
+      "nodeId": "env:claude"
+    },
+    {
+      "id": "codex",
+      "label": "Codex",
+      "status": "present",
+      "reason": null,
+      "custom": false,
+      "nodeId": "env:codex"
+    },
+    {
+      "id": "cursor",
+      "label": "Cursor",
+      "status": "absent",
+      "reason": null,
+      "custom": false,
+      "nodeId": null
+    },
+    {
+      "id": "agy",
+      "label": "Antigravity",
+      "status": "present",
+      "reason": null,
+      "custom": false,
+      "nodeId": "env:agy"
+    },
+    {
+      "id": "grok",
+      "label": "Grok",
+      "status": "absent",
+      "reason": null,
+      "custom": false,
+      "nodeId": null
+    },
+    {
+      "id": "t3",
+      "label": "T3 Code",
+      "status": "absent",
+      "reason": null,
+      "custom": false,
+      "nodeId": null
+    }
+  ],
+  "projects": [
+    {
+      "id": "project:be4297940580e882",
+      "label": "api",
+      "display": "~/code/api"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "env:agy",
+      "kind": "environment",
+      "label": "Antigravity",
+      "sublabel": "Harness",
+      "environment": "agy",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": null,
+        "path": null,
+        "line": null
+      },
+      "open": null,
+      "facts": {
+        "harnessLabel": "Antigravity"
+      },
+      "unresolved": []
+    },
+    {
+      "id": "env:claude",
+      "kind": "environment",
+      "label": "Claude Code",
+      "sublabel": "Harness",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": null,
+        "path": null,
+        "line": null
+      },
+      "open": null,
+      "facts": {
+        "harnessLabel": "Claude Code"
+      },
+      "unresolved": []
+    },
+    {
+      "id": "env:codex",
+      "kind": "environment",
+      "label": "Codex",
+      "sublabel": "Harness",
+      "environment": "codex",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": null,
+        "path": null,
+        "line": null
+      },
+      "open": null,
+      "facts": {
+        "harnessLabel": "Codex"
+      },
+      "unresolved": []
+    },
+    {
+      "id": "instructions:43181c242ad4d1bc",
+      "kind": "instructions",
+      "label": "CLAUDE.md",
+      "sublabel": "Project instructions",
+      "environment": "claude",
+      "scope": "project",
+      "projectId": "project:be4297940580e882",
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/code/api/CLAUDE.md",
+        "path": "/home/dev/code/api/CLAUDE.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/code/api/CLAUDE.md"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "instructions:b6895f9590f030d7",
+      "kind": "instructions",
+      "label": "CLAUDE.md",
+      "sublabel": "Instructions",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/CLAUDE.md",
+        "path": "/home/dev/.claude/CLAUDE.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/CLAUDE.md"
+      },
+      "facts": {},
+      "unresolved": [
+        {
+          "label": "@missing-notes.md",
+          "kind": "instructions",
+          "evidence": {
+            "display": "~/.claude/CLAUDE.md",
+            "line": 4
+          }
+        },
+        {
+          "label": "--role nosuch",
+          "kind": "role",
+          "evidence": {
+            "display": "~/.claude/CLAUDE.md",
+            "line": 20
+          }
+        }
+      ]
+    },
+    {
+      "id": "instructions:b6a9dde43922f9cc",
+      "kind": "instructions",
+      "label": "AGENTS.md",
+      "sublabel": "Instructions",
+      "environment": "codex",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.codex/AGENTS.md",
+        "path": "/home/dev/.codex/AGENTS.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.codex/AGENTS.md"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "instructions:ccc6a8661d8872df",
+      "kind": "instructions",
+      "label": "GEMINI.md",
+      "sublabel": "Instructions",
+      "environment": "agy",
+      "scope": "global",
+      "projectId": null,
+      "status": "missing",
+      "reason": "Antigravity looks for this file; it does not exist",
+      "source": {
+        "display": "~/.gemini/GEMINI.md",
+        "path": "/home/dev/.gemini/GEMINI.md",
+        "line": null
+      },
+      "open": null,
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "pack:review-gate",
+      "kind": "pack",
+      "label": "Review gate",
+      "sublabel": "Installed pack",
+      "environment": null,
+      "scope": "shared",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": null,
+        "path": null,
+        "line": null
+      },
+      "open": {
+        "view": "pack",
+        "id": "review-gate"
+      },
+      "facts": {
+        "version": "2.4.0",
+        "installedVersion": "2.3.1",
+        "description": "Code review before every push."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "role:builder",
+      "kind": "role",
+      "label": "builder",
+      "sublabel": "Role",
+      "environment": null,
+      "scope": "shared",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.agent-config-studio/roles.json",
+        "path": null,
+        "line": null
+      },
+      "open": {
+        "view": "role",
+        "name": "builder"
+      },
+      "facts": {
+        "members": [
+          {
+            "family": "opus",
+            "model": "claude-opus-5-5",
+            "effort": "medium"
+          },
+          {
+            "family": "astra",
+            "model": "gpt-6.3-astra",
+            "effort": "medium"
+          }
+        ]
+      },
+      "unresolved": []
+    },
+    {
+      "id": "role:reviewer",
+      "kind": "role",
+      "label": "reviewer",
+      "sublabel": "Role",
+      "environment": null,
+      "scope": "shared",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.agent-config-studio/roles.json",
+        "path": null,
+        "line": null
+      },
+      "open": {
+        "view": "role",
+        "name": "reviewer"
+      },
+      "facts": {
+        "members": [
+          {
+            "family": "fable",
+            "model": "claude-fable-5-2",
+            "effort": "high"
+          }
+        ]
+      },
+      "unresolved": []
+    },
+    {
+      "id": "settings:2f82d0e24b09e154",
+      "kind": "settings",
+      "label": "mcp_config.json",
+      "sublabel": "MCP config",
+      "environment": "agy",
+      "scope": "global",
+      "projectId": null,
+      "status": "unreadable",
+      "reason": "not read: may hold credentials",
+      "source": {
+        "display": "~/.gemini/config/mcp_config.json",
+        "path": null,
+        "line": null
+      },
+      "open": null,
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "skill:1c2dcc1ef02d9ed6",
+      "kind": "skill",
+      "label": "build",
+      "sublabel": "Pack skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/build",
+        "path": "/home/dev/.claude/skills/build",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/build"
+      },
+      "facts": {
+        "description": "Build through Frame, Bar and Judge."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:308603a9e0669f06",
+      "kind": "skill",
+      "label": "notes",
+      "sublabel": "Shared skill",
+      "environment": null,
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.agents/skills/notes",
+        "path": "/home/dev/.agents/skills/notes",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.agents/skills/notes"
+      },
+      "facts": {
+        "description": "Keeps running notes."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:4941e043a72bb727",
+      "kind": "skill",
+      "label": "migrate",
+      "sublabel": "Project skill",
+      "environment": "claude",
+      "scope": "project",
+      "projectId": "project:be4297940580e882",
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/code/api/.claude/skills/migrate",
+        "path": "/home/dev/code/api/.claude/skills/migrate",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/code/api/.claude/skills/migrate"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "skill:abf3d022d23c26a6",
+      "kind": "skill",
+      "label": "code-review",
+      "sublabel": "Pack skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/code-review",
+        "path": "/home/dev/.claude/skills/code-review",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/code-review"
+      },
+      "facts": {
+        "description": "Single-pass code review."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:c67dafbd50f6383d",
+      "kind": "skill",
+      "label": "build",
+      "sublabel": "Pack skill",
+      "environment": "codex",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.codex/skills/build",
+        "path": "/home/dev/.codex/skills/build",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.codex/skills/build"
+      },
+      "facts": {
+        "description": "Build through Frame, Bar and Judge."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:debbcc7826775018",
+      "kind": "skill",
+      "label": "broken-fm",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "invalid",
+      "reason": "The frontmatter is not valid YAML",
+      "source": {
+        "display": "~/.claude/skills/broken-fm",
+        "path": "/home/dev/.claude/skills/broken-fm",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/broken-fm"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "subagent:c273e5446b5e366e",
+      "kind": "subagent",
+      "label": "locked",
+      "sublabel": "Subagent",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "unreadable",
+      "reason": "Permission denied",
+      "source": {
+        "display": "~/.claude/agents/locked.md",
+        "path": "/home/dev/.claude/agents/locked.md",
+        "line": null
+      },
+      "open": null,
+      "facts": {},
+      "unresolved": []
+    }
+  ],
+  "edges": [
+    {
+      "id": "configures:env:agy>settings:2f82d0e24b09e154",
+      "from": "env:agy",
+      "to": "settings:2f82d0e24b09e154",
+      "kind": "configures",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.gemini/config/mcp_config.json",
+        "line": null,
+        "note": "Antigravity MCP config"
+      }
+    },
+    {
+      "id": "delegates:env:claude>subagent:c273e5446b5e366e",
+      "from": "env:claude",
+      "to": "subagent:c273e5446b5e366e",
+      "kind": "delegates",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/agents/locked.md",
+        "line": null,
+        "note": "The main session can hand work to it"
+      }
+    },
+    {
+      "id": "installs:pack:review-gate>skill:abf3d022d23c26a6",
+      "from": "pack:review-gate",
+      "to": "skill:abf3d022d23c26a6",
+      "kind": "installs",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.agent-config-studio/packs/state.json",
+        "line": null,
+        "note": "Installed by the Review gate pack"
+      }
+    },
+    {
+      "id": "loads:env:agy>instructions:ccc6a8661d8872df",
+      "from": "env:agy",
+      "to": "instructions:ccc6a8661d8872df",
+      "kind": "loads",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.gemini/GEMINI.md",
+        "line": null,
+        "note": "Antigravity reads this file when it exists"
+      }
+    },
+    {
+      "id": "loads:env:claude>instructions:43181c242ad4d1bc",
+      "from": "env:claude",
+      "to": "instructions:43181c242ad4d1bc",
+      "kind": "loads",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/code/api/CLAUDE.md",
+        "line": null,
+        "note": "Read in sessions in api"
+      }
+    },
+    {
+      "id": "loads:env:claude>instructions:b6895f9590f030d7",
+      "from": "env:claude",
+      "to": "instructions:b6895f9590f030d7",
+      "kind": "loads",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.claude/CLAUDE.md",
+        "line": null,
+        "note": "Claude Code reads this file into every session"
+      }
+    },
+    {
+      "id": "loads:env:codex>instructions:b6a9dde43922f9cc",
+      "from": "env:codex",
+      "to": "instructions:b6a9dde43922f9cc",
+      "kind": "loads",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.codex/AGENTS.md",
+        "line": null,
+        "note": "Codex reads this file into every session"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:1c2dcc1ef02d9ed6",
+      "from": "env:claude",
+      "to": "skill:1c2dcc1ef02d9ed6",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/build/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:4941e043a72bb727",
+      "from": "env:claude",
+      "to": "skill:4941e043a72bb727",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/code/api/.claude/skills/migrate/SKILL.md",
+        "line": null,
+        "note": "Available in sessions in api"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:abf3d022d23c26a6",
+      "from": "env:claude",
+      "to": "skill:abf3d022d23c26a6",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/code-review/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:debbcc7826775018",
+      "from": "env:claude",
+      "to": "skill:debbcc7826775018",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/broken-fm/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:codex>skill:308603a9e0669f06",
+      "from": "env:codex",
+      "to": "skill:308603a9e0669f06",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.agents/skills/notes/SKILL.md",
+        "line": null,
+        "note": "Codex reads ~/.agents/skills"
+      }
+    },
+    {
+      "id": "offers:env:codex>skill:c67dafbd50f6383d",
+      "from": "env:codex",
+      "to": "skill:c67dafbd50f6383d",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.codex/skills/build/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "references:instructions:b6895f9590f030d7>skill:abf3d022d23c26a6",
+      "from": "instructions:b6895f9590f030d7",
+      "to": "skill:abf3d022d23c26a6",
+      "kind": "references",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/CLAUDE.md",
+        "line": 12,
+        "note": "/code-review"
+      }
+    },
+    {
+      "id": "same-as:skill:1c2dcc1ef02d9ed6>skill:c67dafbd50f6383d",
+      "from": "skill:1c2dcc1ef02d9ed6",
+      "to": "skill:c67dafbd50f6383d",
+      "kind": "same-as",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.codex/skills/build/SKILL.md",
+        "line": null,
+        "note": "The same skill installed for both harnesses"
+      }
+    },
+    {
+      "id": "uses-role:pack:review-gate>role:reviewer",
+      "from": "pack:review-gate",
+      "to": "role:reviewer",
+      "kind": "uses-role",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "packs/review-gate/pack.json",
+        "line": null,
+        "note": "Workflow step \"Review\" uses the reviewer role"
+      }
+    },
+    {
+      "id": "uses-role:skill:1c2dcc1ef02d9ed6>role:builder",
+      "from": "skill:1c2dcc1ef02d9ed6",
+      "to": "role:builder",
+      "kind": "uses-role",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.claude/skills/build/SKILL.md",
+        "line": 40,
+        "note": "model-id --role builder"
+      }
+    },
+    {
+      "id": "uses-role:skill:abf3d022d23c26a6>role:reviewer",
+      "from": "skill:abf3d022d23c26a6",
+      "to": "role:reviewer",
+      "kind": "uses-role",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.claude/skills/code-review/SKILL.md",
+        "line": 22,
+        "note": "model-id --role reviewer"
+      }
+    }
+  ],
+  "coverage": [
+    {
+      "environment": "claude",
+      "kind": "instructions",
+      "level": "read",
+      "note": "CLAUDE.md in ~/.claude and in projects inside your folders"
+    },
+    {
+      "environment": "claude",
+      "kind": "skill",
+      "level": "read",
+      "note": "~/.claude/skills, enabled plugin skills and project .claude/skills"
+    },
+    {
+      "environment": "claude",
+      "kind": "subagent",
+      "level": "read",
+      "note": "~/.claude/agents"
+    },
+    {
+      "environment": "claude",
+      "kind": "command",
+      "level": "read",
+      "note": "~/.claude/commands"
+    },
+    {
+      "environment": "claude",
+      "kind": "hook",
+      "level": "read",
+      "note": "hooks in settings.json and files in ~/.claude/hooks"
+    },
+    {
+      "environment": "claude",
+      "kind": "mcp-server",
+      "level": "read",
+      "note": "names and transport from ~/.claude.json and project .mcp.json"
+    },
+    {
+      "environment": "codex",
+      "kind": "instructions",
+      "level": "read",
+      "note": "AGENTS.md in ~/.codex and in projects"
+    },
+    {
+      "environment": "codex",
+      "kind": "skill",
+      "level": "read",
+      "note": "~/.codex/skills and ~/.agents/skills"
+    },
+    {
+      "environment": "codex",
+      "kind": "subagent",
+      "level": "not-read",
+      "note": "ACS has no reader for Codex subagents yet"
+    },
+    {
+      "environment": "codex",
+      "kind": "mcp-server",
+      "level": "partial",
+      "note": "server names from config.toml only"
+    },
+    {
+      "environment": "cursor",
+      "kind": "rule",
+      "level": "read",
+      "note": ".cursor/rules in projects"
+    },
+    {
+      "environment": "cursor",
+      "kind": "mcp-server",
+      "level": "not-read",
+      "note": "not read: may hold credentials"
+    },
+    {
+      "environment": "agy",
+      "kind": "instructions",
+      "level": "read",
+      "note": "~/.gemini/GEMINI.md and AGENTS.md"
+    },
+    {
+      "environment": "agy",
+      "kind": "mcp-server",
+      "level": "not-read",
+      "note": "not read: may hold credentials"
+    },
+    {
+      "environment": "grok",
+      "kind": "instructions",
+      "level": "read",
+      "note": "~/.grok/AGENTS.md"
+    },
+    {
+      "environment": "t3",
+      "kind": "instructions",
+      "level": "not-read",
+      "note": "ACS has no reader for T3 Code settings; the agents it runs appear under their own harness"
+    }
+  ],
+  "warnings": []
+}

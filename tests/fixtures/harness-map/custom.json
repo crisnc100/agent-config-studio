@@ -1,0 +1,807 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-28T12:00:00.000Z",
+  "partial": false,
+  "environments": [
+    {
+      "id": "claude",
+      "label": "Claude Code",
+      "status": "present",
+      "reason": null,
+      "custom": false,
+      "nodeId": "env:claude"
+    },
+    {
+      "id": "codex",
+      "label": "Codex",
+      "status": "present",
+      "reason": null,
+      "custom": false,
+      "nodeId": "env:codex"
+    },
+    {
+      "id": "cursor",
+      "label": "Cursor",
+      "status": "present",
+      "reason": null,
+      "custom": false,
+      "nodeId": "env:cursor"
+    },
+    {
+      "id": "agy",
+      "label": "Antigravity",
+      "status": "absent",
+      "reason": null,
+      "custom": false,
+      "nodeId": null
+    },
+    {
+      "id": "grok",
+      "label": "Grok",
+      "status": "absent",
+      "reason": null,
+      "custom": false,
+      "nodeId": null
+    },
+    {
+      "id": "t3",
+      "label": "T3 Code",
+      "status": "absent",
+      "reason": null,
+      "custom": false,
+      "nodeId": null
+    }
+  ],
+  "projects": [
+    {
+      "id": "project:f9e157cde9d124a4",
+      "label": "web-app",
+      "display": "~/code/web-app"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "command:028dccb332361414",
+      "kind": "command",
+      "label": "format",
+      "sublabel": "Command",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/commands/format.md",
+        "path": "/home/dev/.claude/commands/format.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/commands/format.md"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "env:claude",
+      "kind": "environment",
+      "label": "Claude Code",
+      "sublabel": "Harness",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": null,
+        "path": null,
+        "line": null
+      },
+      "open": null,
+      "facts": {
+        "harnessLabel": "Claude Code"
+      },
+      "unresolved": []
+    },
+    {
+      "id": "env:codex",
+      "kind": "environment",
+      "label": "Codex",
+      "sublabel": "Harness",
+      "environment": "codex",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": null,
+        "path": null,
+        "line": null
+      },
+      "open": null,
+      "facts": {
+        "harnessLabel": "Codex"
+      },
+      "unresolved": []
+    },
+    {
+      "id": "env:cursor",
+      "kind": "environment",
+      "label": "Cursor",
+      "sublabel": "Harness",
+      "environment": "cursor",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": null,
+        "path": null,
+        "line": null
+      },
+      "open": null,
+      "facts": {
+        "harnessLabel": "Cursor"
+      },
+      "unresolved": []
+    },
+    {
+      "id": "hook:ed3bee3820127a0b",
+      "kind": "hook",
+      "label": "After edit",
+      "sublabel": "Hook · PostToolUse",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/settings.json",
+        "path": "/home/dev/.claude/settings.json",
+        "line": 12
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/settings.json"
+      },
+      "facts": {
+        "event": "PostToolUse",
+        "matcher": "Edit|Write",
+        "script": "~/.claude/hooks/format.sh"
+      },
+      "unresolved": []
+    },
+    {
+      "id": "instructions:37b7f264d59e9030",
+      "kind": "instructions",
+      "label": "AGENTS.md",
+      "sublabel": "Project instructions",
+      "environment": "codex",
+      "scope": "project",
+      "projectId": "project:f9e157cde9d124a4",
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/code/web-app/AGENTS.md",
+        "path": "/home/dev/code/web-app/AGENTS.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/code/web-app/AGENTS.md"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "instructions:4d4afc6a2b0fd30a",
+      "kind": "instructions",
+      "label": "style.md",
+      "sublabel": "Imported instructions",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/style.md",
+        "path": "/home/dev/.claude/style.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/style.md"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "instructions:5e2e553eff67e23a",
+      "kind": "instructions",
+      "label": "CLAUDE.md",
+      "sublabel": "Project instructions",
+      "environment": "claude",
+      "scope": "project",
+      "projectId": "project:f9e157cde9d124a4",
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/code/web-app/CLAUDE.md",
+        "path": "/home/dev/code/web-app/CLAUDE.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/code/web-app/CLAUDE.md"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "instructions:b6895f9590f030d7",
+      "kind": "instructions",
+      "label": "CLAUDE.md",
+      "sublabel": "Instructions",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/CLAUDE.md",
+        "path": "/home/dev/.claude/CLAUDE.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/CLAUDE.md"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "instructions:b6a9dde43922f9cc",
+      "kind": "instructions",
+      "label": "AGENTS.md",
+      "sublabel": "Instructions",
+      "environment": "codex",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.codex/AGENTS.md",
+        "path": "/home/dev/.codex/AGENTS.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.codex/AGENTS.md"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "mcp-server:4785708cbf3ac042",
+      "kind": "mcp-server",
+      "label": "docs",
+      "sublabel": "MCP server",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude.json",
+        "path": null,
+        "line": null
+      },
+      "open": {
+        "view": "tools",
+        "tab": "mcp"
+      },
+      "facts": {
+        "transport": "http"
+      },
+      "unresolved": []
+    },
+    {
+      "id": "mcp-server:9679d9afba365012",
+      "kind": "mcp-server",
+      "label": "search",
+      "sublabel": "MCP server",
+      "environment": "codex",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.codex/config.toml",
+        "path": "/home/dev/.codex/config.toml",
+        "line": 8
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.codex/config.toml"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "rule:a396aade60f28ec4",
+      "kind": "rule",
+      "label": "tests.mdc",
+      "sublabel": "Cursor rule",
+      "environment": "cursor",
+      "scope": "project",
+      "projectId": "project:f9e157cde9d124a4",
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/code/web-app/.cursor/rules/tests.mdc",
+        "path": "/home/dev/code/web-app/.cursor/rules/tests.mdc",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/code/web-app/.cursor/rules/tests.mdc"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "settings:484fdf665767e771",
+      "kind": "settings",
+      "label": "settings.json",
+      "sublabel": "Settings",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/settings.json",
+        "path": "/home/dev/.claude/settings.json",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/settings.json"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "settings:58861e7d0143f323",
+      "kind": "settings",
+      "label": "config.toml",
+      "sublabel": "Settings",
+      "environment": "codex",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.codex/config.toml",
+        "path": "/home/dev/.codex/config.toml",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.codex/config.toml"
+      },
+      "facts": {},
+      "unresolved": []
+    },
+    {
+      "id": "skill:0cc85a67adcb215d",
+      "kind": "skill",
+      "label": "test-helper",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/test-helper",
+        "path": "/home/dev/.claude/skills/test-helper",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/test-helper"
+      },
+      "facts": {
+        "description": "Runs the project's focused checks."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:51c11c5d7bdc3641",
+      "kind": "skill",
+      "label": "lint-fix",
+      "sublabel": "Custom skill",
+      "environment": "codex",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.codex/skills/lint-fix",
+        "path": "/home/dev/.codex/skills/lint-fix",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.codex/skills/lint-fix"
+      },
+      "facts": {
+        "description": "Fixes lint errors in changed files."
+      },
+      "unresolved": []
+    },
+    {
+      "id": "skill:c1a83b3e4496b0af",
+      "kind": "skill",
+      "label": "release-notes",
+      "sublabel": "Custom skill",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/skills/release-notes",
+        "path": "/home/dev/.claude/skills/release-notes",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/skills/release-notes"
+      },
+      "facts": {
+        "description": "Drafts a summary of the changes when asked."
+      },
+      "unresolved": [
+        {
+          "label": "/publish-notes",
+          "kind": "skill",
+          "evidence": {
+            "display": "~/.claude/skills/release-notes/SKILL.md",
+            "line": 14
+          }
+        }
+      ]
+    },
+    {
+      "id": "subagent:fad4699f4a885cb6",
+      "kind": "subagent",
+      "label": "research",
+      "sublabel": "Subagent",
+      "environment": "claude",
+      "scope": "global",
+      "projectId": null,
+      "status": "ok",
+      "reason": null,
+      "source": {
+        "display": "~/.claude/agents/research.md",
+        "path": "/home/dev/.claude/agents/research.md",
+        "line": null
+      },
+      "open": {
+        "view": "file",
+        "path": "/home/dev/.claude/agents/research.md"
+      },
+      "facts": {
+        "description": "Reads project files and reports findings."
+      },
+      "unresolved": []
+    }
+  ],
+  "edges": [
+    {
+      "id": "configures:env:claude>settings:484fdf665767e771",
+      "from": "env:claude",
+      "to": "settings:484fdf665767e771",
+      "kind": "configures",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.claude/settings.json",
+        "line": null,
+        "note": "Claude Code reads its settings"
+      }
+    },
+    {
+      "id": "configures:env:codex>settings:58861e7d0143f323",
+      "from": "env:codex",
+      "to": "settings:58861e7d0143f323",
+      "kind": "configures",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.codex/config.toml",
+        "line": null,
+        "note": "Codex reads its config"
+      }
+    },
+    {
+      "id": "configures:env:cursor>rule:a396aade60f28ec4",
+      "from": "env:cursor",
+      "to": "rule:a396aade60f28ec4",
+      "kind": "configures",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/code/web-app/.cursor/rules/tests.mdc",
+        "line": null,
+        "note": "Applied in web-app when the rule matches"
+      }
+    },
+    {
+      "id": "connects:env:claude>mcp-server:4785708cbf3ac042",
+      "from": "env:claude",
+      "to": "mcp-server:4785708cbf3ac042",
+      "kind": "connects",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.claude.json",
+        "line": null,
+        "note": "User-scope MCP server"
+      }
+    },
+    {
+      "id": "connects:env:codex>mcp-server:9679d9afba365012",
+      "from": "env:codex",
+      "to": "mcp-server:9679d9afba365012",
+      "kind": "connects",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.codex/config.toml",
+        "line": 8,
+        "note": "[mcp_servers.search]"
+      }
+    },
+    {
+      "id": "delegates:env:claude>subagent:fad4699f4a885cb6",
+      "from": "env:claude",
+      "to": "subagent:fad4699f4a885cb6",
+      "kind": "delegates",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/agents/research.md",
+        "line": null,
+        "note": "The main session can hand work to it"
+      }
+    },
+    {
+      "id": "imports:instructions:b6895f9590f030d7>instructions:4d4afc6a2b0fd30a",
+      "from": "instructions:b6895f9590f030d7",
+      "to": "instructions:4d4afc6a2b0fd30a",
+      "kind": "imports",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.claude/CLAUDE.md",
+        "line": 3,
+        "note": "@style.md import"
+      }
+    },
+    {
+      "id": "loads:env:claude>instructions:5e2e553eff67e23a",
+      "from": "env:claude",
+      "to": "instructions:5e2e553eff67e23a",
+      "kind": "loads",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/code/web-app/CLAUDE.md",
+        "line": null,
+        "note": "Read in sessions in web-app"
+      }
+    },
+    {
+      "id": "loads:env:claude>instructions:b6895f9590f030d7",
+      "from": "env:claude",
+      "to": "instructions:b6895f9590f030d7",
+      "kind": "loads",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.claude/CLAUDE.md",
+        "line": null,
+        "note": "Claude Code reads this file into every session"
+      }
+    },
+    {
+      "id": "loads:env:codex>instructions:37b7f264d59e9030",
+      "from": "env:codex",
+      "to": "instructions:37b7f264d59e9030",
+      "kind": "loads",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/code/web-app/AGENTS.md",
+        "line": null,
+        "note": "Read in sessions in web-app"
+      }
+    },
+    {
+      "id": "loads:env:codex>instructions:b6a9dde43922f9cc",
+      "from": "env:codex",
+      "to": "instructions:b6a9dde43922f9cc",
+      "kind": "loads",
+      "certainty": "explicit",
+      "evidence": {
+        "display": "~/.codex/AGENTS.md",
+        "line": null,
+        "note": "Codex reads this file into every session"
+      }
+    },
+    {
+      "id": "offers:env:claude>command:028dccb332361414",
+      "from": "env:claude",
+      "to": "command:028dccb332361414",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/commands/format.md",
+        "line": null,
+        "note": "Run as /format"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:0cc85a67adcb215d",
+      "from": "env:claude",
+      "to": "skill:0cc85a67adcb215d",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/test-helper/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:claude>skill:c1a83b3e4496b0af",
+      "from": "env:claude",
+      "to": "skill:c1a83b3e4496b0af",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/skills/release-notes/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "offers:env:codex>skill:51c11c5d7bdc3641",
+      "from": "env:codex",
+      "to": "skill:51c11c5d7bdc3641",
+      "kind": "offers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.codex/skills/lint-fix/SKILL.md",
+        "line": null,
+        "note": "Loaded when it applies"
+      }
+    },
+    {
+      "id": "references:instructions:b6895f9590f030d7>skill:0cc85a67adcb215d",
+      "from": "instructions:b6895f9590f030d7",
+      "to": "skill:0cc85a67adcb215d",
+      "kind": "references",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/CLAUDE.md",
+        "line": 9,
+        "note": "/test-helper"
+      }
+    },
+    {
+      "id": "triggers:env:claude>hook:ed3bee3820127a0b",
+      "from": "env:claude",
+      "to": "hook:ed3bee3820127a0b",
+      "kind": "triggers",
+      "certainty": "conditional",
+      "evidence": {
+        "display": "~/.claude/settings.json",
+        "line": 12,
+        "note": "Runs after Edit or Write"
+      }
+    }
+  ],
+  "coverage": [
+    {
+      "environment": "claude",
+      "kind": "instructions",
+      "level": "read",
+      "note": "CLAUDE.md in ~/.claude and in projects inside your folders"
+    },
+    {
+      "environment": "claude",
+      "kind": "skill",
+      "level": "read",
+      "note": "~/.claude/skills, enabled plugin skills and project .claude/skills"
+    },
+    {
+      "environment": "claude",
+      "kind": "subagent",
+      "level": "read",
+      "note": "~/.claude/agents"
+    },
+    {
+      "environment": "claude",
+      "kind": "command",
+      "level": "read",
+      "note": "~/.claude/commands"
+    },
+    {
+      "environment": "claude",
+      "kind": "hook",
+      "level": "read",
+      "note": "hooks in settings.json and files in ~/.claude/hooks"
+    },
+    {
+      "environment": "claude",
+      "kind": "mcp-server",
+      "level": "read",
+      "note": "names and transport from ~/.claude.json and project .mcp.json"
+    },
+    {
+      "environment": "codex",
+      "kind": "instructions",
+      "level": "read",
+      "note": "AGENTS.md in ~/.codex and in projects"
+    },
+    {
+      "environment": "codex",
+      "kind": "skill",
+      "level": "read",
+      "note": "~/.codex/skills and ~/.agents/skills"
+    },
+    {
+      "environment": "codex",
+      "kind": "subagent",
+      "level": "not-read",
+      "note": "ACS has no reader for Codex subagents yet"
+    },
+    {
+      "environment": "codex",
+      "kind": "mcp-server",
+      "level": "partial",
+      "note": "server names from config.toml only"
+    },
+    {
+      "environment": "cursor",
+      "kind": "rule",
+      "level": "read",
+      "note": ".cursor/rules in projects"
+    },
+    {
+      "environment": "cursor",
+      "kind": "mcp-server",
+      "level": "not-read",
+      "note": "not read: may hold credentials"
+    },
+    {
+      "environment": "agy",
+      "kind": "instructions",
+      "level": "read",
+      "note": "~/.gemini/GEMINI.md and AGENTS.md"
+    },
+    {
+      "environment": "agy",
+      "kind": "mcp-server",
+      "level": "not-read",
+      "note": "not read: may hold credentials"
+    },
+    {
+      "environment": "grok",
+      "kind": "instructions",
+      "level": "read",
+      "note": "~/.grok/AGENTS.md"
+    },
+    {
+      "environment": "t3",
+      "kind": "instructions",
+      "level": "not-read",
+      "note": "ACS has no reader for T3 Code settings; the agents it runs appear under their own harness"
+    }
+  ],
+  "warnings": []
+}
