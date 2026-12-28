@@ -89,6 +89,7 @@ async function inspect(graph) {
   env.value = 'claude';
   env.onchange();
   shows('Select a card');
+  assert.equal(p.eval('HM.selected'), null);
   card(same.from).click();
   assert.ok(related('build (hidden by the current filter)').disabled);
   card('env:claude').click();
@@ -131,8 +132,15 @@ for (const view of ['role', 'pack', 'file', 'tools']) {
   Object.assign(n, { status: 'invalid', reason: 'Bad description' });
   const { p, stage, box, card, shows, related } = await inspect(g);
   const search = stage.querySelector('.hm-search');
+  p.eval('HM.view = { zoom: 1, x: -100000, y: -100000 }; hmApplyView()');
   p.input(search, n.label);
+  assert.notEqual(p.eval('HM.view.x'), -100000, 'the search reframes onto the match');
   card(n.id).click();
+  shows(n.label, 'Bad description');
+  p.input(search, n.label.slice(0, -1));
+  assert.equal(p.eval('HM.selected'), n.id, 'a search reframe that still shows the selection keeps it');
+  shows(n.label, 'Bad description');
+  p.eval('HM.view = { zoom: 1, x: -100000, y: -100000 }; hmApplyView()');
   p.input(search, '');
   shows('Select a card');
   assert.equal(p.eval('HM.selected'), null);
