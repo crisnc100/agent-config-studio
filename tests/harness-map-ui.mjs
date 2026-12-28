@@ -859,7 +859,8 @@ console.log('\nharness map: #193 fix round (c654cf f1, f2; 0966ad f1)');
   const skills = L.nodes.filter((n) => n.kind === 'skill').sort((a, b) => (a.label < b.label ? -1 : 1));
   const cut = (n) => {
     const keep = new Set([...L.nodes.filter((x) => x.kind !== 'skill').map((x) => x.id), ...skills.slice(0, n).map((x) => x.id)]);
-    return { ...L, nodes: L.nodes.filter((x) => keep.has(x.id)), edges: L.edges.filter((e) => keep.has(e.from) && keep.has(e.to)) };
+    // Complete answers: a partial one never rewrites storage on load, which is the path this guards.
+    return { ...L, partial: false, warnings: [], nodes: L.nodes.filter((x) => keep.has(x.id)), edges: L.edges.filter((e) => keep.has(e.from) && keep.has(e.to)) };
   };
   const g13 = cut(13), g12 = cut(12);
   const [a, b] = [skills[2].id, skills[5].id];
@@ -873,6 +874,11 @@ console.log('\nharness map: #193 fix round (c654cf f1, f2; 0966ad f1)');
   const q = await boot({ graph: g12, carry: [...p.store] });
   ok('c654cf f1: down to 12 skills (no group), the two cards moved with the 13-skill group open keep their places',
     J(q.eval(`HM.at['${a}']`)) === J(pa) && J(q.eval(`HM.at['${b}']`)) === J(pb), J([pa, pb, q.eval(`HM.at['${a}']`), q.eval(`HM.at['${b}']`)]));
+  {
+    const saved = JSON.parse(q.store.get('acs.harnessMap.positions') || '{}');
+    ok('1b744d f1: …that load writes them to storage as the new default, with its base entry', J(saved[a]) === J(pa) && J(saved[b]) === J(pb)
+      && q.store.get('acs.harnessMap.base') === q.eval('HM.baseKey'), J([saved[a], saved[b], q.store.get('acs.harnessMap.base')]));
+  }
   const r = await boot({ graph: g13, carry: [...q.store] });
   groupOpen(r);
   ok('c654cf f1: …and back at 13, opening the group shows them there again', J(r.eval(`HM.at['${a}']`)) === J(pa) && J(r.eval(`HM.at['${b}']`)) === J(pb),
@@ -884,6 +890,11 @@ console.log('\nharness map: #193 fix round (c654cf f1, f2; 0966ad f1)');
   groupOpen(s2);
   ok('c654cf f1: the other way, cards moved at 12 skills keep their places once 13 are shown and the group is opened',
     J(s2.eval(`HM.at['${a}']`)) === J(sa) && J(s2.eval(`HM.at['${b}']`)) === J(sb), J([sa, sb, s2.eval(`HM.at['${a}']`), s2.eval(`HM.at['${b}']`)]));
+  {
+    const kept = Object.values(JSON.parse(s2.store.get('acs.harnessMap.layouts') || '{}'));
+    ok('1b744d f1: …the 13-skill load filed them in storage under their own layout, with its base entry', kept.some((l) => J(l[a]) === J(sa) && J(l[b]) === J(sb))
+      && s2.store.get('acs.harnessMap.base') === s2.eval('HM.baseKey'), J([s2.store.get('acs.harnessMap.layouts'), s2.store.get('acs.harnessMap.base')]));
+  }
   const s3 = await boot({ graph: g12, carry: [...s2.store] });
   ok('c654cf f1: …and back at 12, they are still there', J(s3.eval(`HM.at['${a}']`)) === J(sa) && J(s3.eval(`HM.at['${b}']`)) === J(sb));
   ok('no page errors', [p, q, r, s1, s2, s3].every((x) => x.errors.length === 0), [p, q, r, s1, s2, s3].flatMap((x) => x.errors).join(' | '));
