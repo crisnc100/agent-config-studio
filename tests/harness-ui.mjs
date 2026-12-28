@@ -115,10 +115,15 @@ console.log('\nharness page: the sidebar, three tabs, and the Overview');
   const c = p.$('content');
   const bar = c.querySelector('[role="tablist"]');
   const tabs = bar ? bar.querySelectorAll('[role="tab"]') : [];
-  ok('the page has its heading, then four tabs in a tablist, Map first, as buttons, Overview selected', p.text(c.querySelector('h2')) === 'Harness'
+  ok('the page has its heading, then four tabs in a tablist, Map first, as buttons, Map selected', p.text(c.querySelector('h2')) === 'Harness'
     && JSON.stringify(tabs.map((b) => p.text(b))) === '["Map","Overview","Configuration","Experiments"]' && tabs.every((b) => b.localName === 'button')
-    && JSON.stringify(tabs.map((b) => b.getAttribute('aria-selected'))) === '["false","true","false","false"]', p.errors.join(' | ') || tabs.map((b) => p.text(b)).join(','));
+    && JSON.stringify(tabs.map((b) => b.getAttribute('aria-selected'))) === '["true","false","false","false"]', p.errors.join(' | ') || tabs.map((b) => p.text(b)).join(','));
+  ok('…the Map does not read /api/harness', gets(p) === 0, `gets=${gets(p)}`);
   ok('…and a Try a change button beside the tabs, before any section', !!c.querySelector('.hv-head .hv-try') && p.text(c.querySelector('.hv-head .hv-try')) === 'Try a change');
+  await showTab(p, 'overview');
+  ok('Overview: #harness/overview, its tab selected, read once when first shown', p.eval('location.hash') === '#harness/overview'
+    && JSON.stringify(c.querySelectorAll('[role="tablist"] [role="tab"]').map((b) => b.getAttribute('aria-selected'))) === '["false","true","false","false"]' && gets(p) === 1,
+    `${p.eval('location.hash')} gets=${gets(p)}`);
   ok('Overview holds the roles, the steps and recent activity, in that order', JSON.stringify(c.querySelectorAll('section').map((s) => s.getAttribute('data-part'))) === '["roles","workflow","recent"]',
     c.querySelectorAll('section').map((s) => s.getAttribute('data-part')).join(','));
 
@@ -219,7 +224,7 @@ console.log('\nharness page: the sidebar, three tabs, and the Overview');
   await settle(5);
 
   await showTab(p, 'overview');
-  ok('back on Overview: #harness, the pack and its way to run it kept, nothing read again', p.eval('location.hash') === '#harness' && gets(p) === 1
+  ok('back on Overview: #harness/overview, the pack and its way to run it kept, nothing read again', p.eval('location.hash') === '#harness/overview' && gets(p) === 1
     && part(p, 'workflow').querySelector('[data-flow="advisor"]').getAttribute('aria-pressed') === 'true'
     && part(p, 'workflow').querySelector('[data-pack="advisor"]').querySelectorAll('button').find((b) => p.text(b) === 'Second').getAttribute('aria-pressed') === 'true');
   {
@@ -233,10 +238,17 @@ console.log('\nharness page: the sidebar, three tabs, and the Overview');
 }
 
 console.log('\nharness page: each tab’s link opens cold');
-for (const [hash, id, partId] of [['#harness', 'overview', 'roles'], ['#harness/configuration', 'configuration', 'told'], ['#harness/experiments', 'experiments', 'scenarios']]) {
+for (const [hash, id, partId] of [['#harness/overview', 'overview', 'roles'], ['#harness/configuration', 'configuration', 'told'], ['#harness/experiments', 'experiments', 'scenarios']]) {
   const p = await boot({ routes: routesFor({ 'GET /api/harness': FULL }), hash });
   ok(`${hash} opens Harness on ${id}, the sidebar marked`, p.eval('S.view') === 'harness' && p.eval('location.hash') === hash && tabBtn(p, id)?.getAttribute('aria-selected') === 'true'
     && !!part(p, partId) && p.$('btn-harness').classList.contains('active') && gets(p) === 1, `${p.eval('S.view')} ${p.eval('location.hash')}`);
+  ok('…no page errors', p.errors.length === 0, p.errors.join(' | '));
+}
+{
+  const p = await boot({ routes: routesFor({ 'GET /api/harness': FULL }), hash: '#harness' });
+  ok('#harness opens Harness on Map, the sidebar marked, nothing read from /api/harness', p.eval('S.view') === 'harness' && p.eval('location.hash') === '#harness'
+    && tabBtn(p, 'map')?.getAttribute('aria-selected') === 'true' && tabBtn(p, 'overview')?.getAttribute('aria-selected') === 'false' && !part(p, 'roles')
+    && p.$('btn-harness').classList.contains('active') && gets(p) === 0, `${p.eval('S.view')} ${p.eval('location.hash')} gets=${gets(p)}`);
   ok('…no page errors', p.errors.length === 0, p.errors.join(' | '));
 }
 {
@@ -252,8 +264,8 @@ for (const [hash, id, partId] of [['#harness', 'overview', 'roles'], ['#harness/
 
 console.log('\nharness page: empty and missing');
 {
-  const p = await boot({ routes: routesFor({ 'GET /api/harness': EMPTY }), hash: '#harness' });
-  ok('a cold #harness link opens the page', p.eval('S.view') === 'harness');
+  const p = await boot({ routes: routesFor({ 'GET /api/harness': EMPTY }), hash: '#harness/overview' });
+  ok('a cold #harness/overview link opens the page', p.eval('S.view') === 'harness');
   const t = (id) => p.text(part(p, id));
   ok('no roles and no installed steps say so', /No roles are set yet/.test(t('roles')) && /No installed skill pack has steps/.test(t('workflow')) && !part(p, 'workflow').querySelector('[data-flow]'), t('workflow'));
   ok('missing logs say "not found"; present but empty logs say none in the window', /Build log not found/.test(t('recent')) && /No reviews logged in the last 14 days/.test(t('recent'))
@@ -272,7 +284,7 @@ console.log('\nharness page: a roles file that does not load, and counts that ma
       { ...file('cursor', 'Cursor', '~/.cursor/acs-note.md', '/h/.cursor/acs-note.md', true, 'note'), delivery: { hook: 'update', note: 'none' } }] },
     evidence: { ...FULL.evidence, incomplete: ['build-log'], logs: FULL.evidence.logs.map((l) => (l.key === 'build-log' ? { ...l, capped: true, incomplete: true } : l.key === 'merge-log' ? { ...l, why: 'EACCES' } : l)) },
     results: { ...FULL.results, latestReviewEval: { unavailable: true, why: 'The review eval log could not be read: EISDIR' } } };
-  const p = await boot({ routes: routesFor({ 'GET /api/harness': broken }), hash: '#harness' });
+  const p = await boot({ routes: routesFor({ 'GET /api/harness': broken }), hash: '#harness/overview' });
   const roles = part(p, 'roles');
   ok('the read error is shown, and no job is drawn, none called “not set”', /roles file could not be read/.test(p.text(roles)) && /unexpected token/.test(p.text(roles)) && !/not set/.test(p.text(roles))
     && !roles.querySelector('.hv-more') && noFoldElements(roles), p.text(roles).slice(0, 500));
@@ -300,7 +312,7 @@ console.log('\nharness page: every selection mode, Cursor without an agreement, 
       files: [cursor({ hook: 'current', agreement: 'missing', note: 'none' }), cursor({ hook: 'current', agreement: 'ok', note: 'installed', notePath: '~/n.md', localRefused: 'it is a symbolic link' })] },
     evidence: { ...FULL.evidence, reviewEvals: { ...FULL.evidence.reviewEvals, incomplete: true, why: '1 line of the review eval log could not be read, so these results may be missing a record' } },
     results: { ...FULL.results, latestReviewEval: { ...FULL.results.latestReviewEval, incomplete: true, why: '1 line of the review eval log could not be read, so these results may be missing a record' } } };
-  const p = await boot({ routes: routesFor({ 'GET /api/harness': data }), hash: '#harness' });
+  const p = await boot({ routes: routesFor({ 'GET /api/harness': data }), hash: '#harness/overview' });
   const fitter = p.text(part(p, 'roles').querySelector('.hv-role[data-role="fitter"]'));
   ok('the task-fit builder mode is shown in plain words, naming no tool', /picks the one that best fits the task, else the first in order/.test(fitter) && !/jev/i.test(p.text(part(p, 'roles'))), fitter);
   const evalWarn = part(p, 'recent').querySelectorAll('.notice.warn').find((n) => /Reviewer practice runs may be missing a record/.test(p.text(n)));
@@ -357,7 +369,7 @@ console.log('\nharness page: scenarios by short name, the rest on demand');
 
 console.log('\nharness page: a failed read');
 {
-  const p = await boot({ routes: routesFor({ 'GET /api/harness': () => { throw { status: 500, body: { error: 'disk unreadable' } }; } }), hash: '#harness' });
+  const p = await boot({ routes: routesFor({ 'GET /api/harness': () => { throw { status: 500, body: { error: 'disk unreadable' } }; } }), hash: '#harness/overview' });
   const n = p.$('content').querySelector('.notice');
   ok('the error is shown on the page, nothing else drawn', !!n && /disk unreadable/.test(p.text(n)) && !p.$('content').querySelector('section') && !p.$('content').querySelector('[role="tablist"]'), p.text(p.$('content')));
   ok('no page errors', p.errors.length === 0, p.errors.join(' | '));

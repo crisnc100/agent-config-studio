@@ -117,30 +117,31 @@ console.log('\nharness map: the tab, its hash, and the other tabs unchanged (C9)
 {
   const p = await boot({ graph: fixture('custom') });
   const tabs = p.$('content').querySelectorAll('[role="tablist"] [role="tab"]');
-  ok('#harness/map opens Harness on the Map tab, first of four, the sidebar marked', p.eval('S.view') === 'harness' && p.eval('location.hash') === '#harness/map'
+  ok('#harness/map opens Harness on the Map tab at its link #harness, first of four, the sidebar marked', p.eval('S.view') === 'harness' && p.eval('location.hash') === '#harness'
     && J(tabs.map((b) => p.text(b))) === '["Map","Overview","Configuration","Experiments"]' && J(tabs.map((b) => b.getAttribute('aria-selected'))) === '["true","false","false","false"]'
     && p.$('btn-harness').classList.contains('active'), `${p.eval('location.hash')} ${tabs.map((b) => p.text(b))}`);
   ok('…the map panel is drawn in the tab panel', !!map(p) && p.$('content').querySelector('[role="tabpanel"]').dataset.panel === 'map');
   await showTab(p, 'overview');
-  ok('Overview keeps #harness and its content', p.eval('location.hash') === '#harness' && !!p.$('content').querySelector('[data-part="roles"]') && !map(p));
+  ok('Overview moves to #harness/overview with its content', p.eval('location.hash') === '#harness/overview' && !!p.$('content').querySelector('[data-part="roles"]') && !map(p));
   await showTab(p, 'configuration');
   ok('Configuration keeps #harness/configuration', p.eval('location.hash') === '#harness/configuration' && !!p.$('content').querySelector('[data-part="told"]'));
   await showTab(p, 'experiments');
   ok('Experiments keeps #harness/experiments', p.eval('location.hash') === '#harness/experiments' && !!p.$('content').querySelector('[data-part="scenarios"]'));
   await showTab(p, 'map');
-  ok('back on Map: #harness/map', p.eval('location.hash') === '#harness/map' && !!map(p));
-  ok('compare keeps its own view, #harness stays Overview, an unknown path is no tab', p.eval("viewForHash('#harness/compare').id") === 'harness-compare'
-    && p.eval("viewForHash('#harness/map').id") === 'harness' && p.eval("hvTabOf('#harness')") === 'overview' && p.eval("hvTabOf('#harness/map')") === 'map'
-    && p.eval("hvTabOf('#harness/mapx')") === 'overview' && !p.eval("viewForHash('#harness/mapx')"));
+  ok('back on Map: #harness', p.eval('location.hash') === '#harness' && !!map(p));
+  ok('compare keeps its own view, #harness and #harness/map are the Map, #harness/overview is Overview, an unknown path is no tab', p.eval("viewForHash('#harness/compare').id") === 'harness-compare'
+    && p.eval("viewForHash('#harness/map').id") === 'harness' && p.eval("viewForHash('#harness/overview').id") === 'harness' && p.eval("hvTabOf('#harness')") === 'map'
+    && p.eval("hvTabOf('#harness/map')") === 'map' && p.eval("hvTabOf('#harness/overview')") === 'overview'
+    && p.eval("hvTabOf('#harness/mapx')") === 'map' && !p.eval("viewForHash('#harness/mapx')"));
   p.navigate('#harness/map');
   await settle(5);
   ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
 }
 {
-  const p = await boot({ graph: fixture('custom'), hash: '#harness' });
+  const p = await boot({ graph: fixture('custom'), hash: '#harness/overview' });
   p.navigate('#harness/map');
   await settle(20);
-  ok('a link to #harness/map while on Overview opens the Map tab', p.eval('location.hash') === '#harness/map' && tabBtn(p, 'map').getAttribute('aria-selected') === 'true' && cards(p).length > 0);
+  ok('a link to #harness/map while on Overview opens the Map tab at #harness', p.eval('location.hash') === '#harness' && tabBtn(p, 'map').getAttribute('aria-selected') === 'true' && cards(p).length > 0);
   ok('…no page errors', p.errors.length === 0, p.errors.join(' | '));
 }
 
@@ -164,7 +165,7 @@ console.log('\nharness map: one read per page open (C21)');
   ok('…no page errors', p.errors.length === 0, p.errors.join(' | '));
 }
 {
-  const p = await boot({ graph: fixture('custom'), hash: '#harness' });
+  const p = await boot({ graph: fixture('custom'), hash: '#harness/overview' });
   for (const t of ['configuration', 'experiments', 'overview']) await showTab(p, t);
   ok('opened on Overview, Overview, Configuration and Experiments never read the map', gets(p, '/api/harness/map') === 0 && gets(p, '/api/harness') === 1);
   await showTab(p, 'map');
