@@ -40,7 +40,7 @@ async function hvLoad(gen) {
   hvPaint();
   if (tab) $('content').querySelector(`[data-tab="${tab}"]`)?.focus();
 }
-/** Draws the current tab from the setup already read: switching tabs never asks the server again. */
+/** Draws the current tab from what was already read: a tab switch reads nothing a tab already has. */
 function hvPaint() {
   const c = $('content');
   c.innerHTML = '';

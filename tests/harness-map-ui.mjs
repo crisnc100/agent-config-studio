@@ -560,7 +560,7 @@ console.log('\nharness map: theme tokens only, no shipped examples (C14, C16)');
   ok('harness-map.js names none either, SVG strings included', !literal.test(js), js.match(literal)?.[0]);
   ok('the CSS block is the stylesheet’s last, so it holds every map rule', !/\/\* ── (?!Harness map)/.test(block));
   const vars = [...new Set([...block.matchAll(/var\((--[\w-]+)\)/g)].map((m) => m[1]))];
-  const allowed = /^--(bg|panel(-\d)?|border(-soft)?|text(-dim)?|muted|accent(-dim)?|claude|codex|green|red|amber|[\w]+-ink|shadow|radius|mono|sans|s\d|t-[\w]+|hm-c)$/;
+  const allowed = /^--(bg|panel(-\d)?|border(-soft)?|text(-dim)?|muted|accent(-dim)?|claude|codex|green|red|amber|[\w]+-ink|shadow|radius|mono|sans|s\d|t-[\w]+)$/;
   ok('…it uses theme tokens and spacing only, each defined for light and dark', vars.every((v) => allowed.test(v)), vars.filter((v) => !allowed.test(v)).join(','));
   ok('…and respects reduced motion and phone width', /prefers-reduced-motion: reduce[^}]*\.hm-node/.test(block) && /@media \(max-width: 700px\)[\s\S]*\.hm-viewport/.test(block));
 
