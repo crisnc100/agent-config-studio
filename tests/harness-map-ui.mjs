@@ -854,6 +854,33 @@ const noOverlap = (p) => overlaps(p.eval('HM.at'));
 
 console.log('\nharness map: #193 fix round (c654cf f1, f2; 0966ad f1)');
 {
+  const complete = { ...BIG, partial: false, warnings: [] };
+  const omitted = BIG.nodes.find((n) => n.projectId === BIG.projects[0].id).id;
+  const partial = { ...BIG, partial: true, projects: BIG.projects.slice(1), nodes: BIG.nodes.filter((n) => n.id !== omitted),
+    edges: BIG.edges.filter((e) => e.from !== omitted && e.to !== omitted) };
+  const a = 'env:claude', b = BIG.nodes.find((n) => n.kind === 'hook').id;
+  const drawn = (p, id) => ({ x: parseFloat(card(p, id).style.left), y: parseFloat(card(p, id).style.top) });
+  const positions = (p) => JSON.parse(p.store.get('acs.harnessMap.positions') || '{}');
+  const p = await boot({ graph: complete });
+  const first = drawn(p, a);
+  first.x += 20;
+  card(p, a).focus();
+  p.key('ArrowRight', { shift: true });
+  const base = p.store.get('acs.harnessMap.base');
+  const q = await boot({ graph: partial, carry: [...p.store] });
+  const second = drawn(q, b);
+  second.y += 20;
+  card(q, b).focus();
+  q.key('ArrowDown', { shift: true });
+  const layouts = JSON.parse(q.store.get('acs.harnessMap.layouts') || '{}');
+  ok('x1: moving a hook on a partial map saves both defaults', base !== q.store.get('acs.harnessMap.base')
+    && J(positions(p)[a]) === J(first) && J(layouts[base]?.[a]) === J(first) && J(positions(q)[b]) === J(second));
+  const r = await boot({ graph: complete, carry: [...q.store] });
+  ok('x1: the complete map restores the environment button', J(positions(r)[a]) === J(first) && J(drawn(r, a)) === J(first), J([first, drawn(r, a)]));
+  const t = await boot({ graph: partial, carry: [...r.store] });
+  ok('x1: the partial map restores the hook button', J(drawn(t, b)) === J(second), J([second, drawn(t, b)]));
+}
+{
   // c654cf f1: positions saved with a group open survive the group crossing its 12/13 collapse threshold, both ways.
   const L = fixture('large');
   const skills = L.nodes.filter((n) => n.kind === 'skill').sort((a, b) => (a.label < b.label ? -1 : 1));
@@ -866,6 +893,22 @@ console.log('\nharness map: #193 fix round (c654cf f1, f2; 0966ad f1)');
   const [a, b] = [skills[2].id, skills[5].id];
   const nudge = (p, id) => { card(p, id).focus(); p.key('ArrowRight', { shift: true }); return { ...p.eval(`HM.at['${id}']`) }; };
   const groupOpen = (p) => { const gc = map(p).querySelector('.hm-group'); if (gc) { gc.click(); } };
+
+  {
+    const start = await boot({ graph: g12 });
+    const saved = nudge(start, a);
+    const legacy = [...start.store].filter(([k]) => k !== 'acs.harnessMap.base');
+    const closed = await boot({ graph: g13, carry: legacy });
+    const reload = await boot({ graph: g13, carry: [...closed.store] });
+    const layouts = JSON.parse(reload.store.get('acs.harnessMap.layouts') || '{}');
+    ok('x2: a legacy skill position survives a collapsed reload under the expanded key',
+      !card(reload, a) && J(layouts[start.store.get('acs.harnessMap.base')]?.[a]) === J(saved)
+      && !JSON.parse(reload.store.get('acs.harnessMap.positions') || '{}')[a], J(layouts));
+    const back = await boot({ graph: g12, carry: [...reload.store] });
+    ok('x2: back at 12 the skill is saved and drawn at its legacy coordinates',
+      J(JSON.parse(back.store.get('acs.harnessMap.positions') || '{}')[a]) === J(saved)
+      && card(back, a).style.left === `${saved.x}px` && card(back, a).style.top === `${saved.y}px`, J([saved, back.eval(`HM.at['${a}']`)]));
+  }
 
   const p = await boot({ graph: g13 });
   ok('c654cf f1: 13 skills start as one group card', !card(p, a) && !!map(p).querySelector('.hm-group'));
