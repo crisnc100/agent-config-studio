@@ -2006,6 +2006,8 @@ pre.pk-log { align-self: stretch; max-height: 240px; overflow: auto; white-space
 .hm-key-badge { display: inline-flex; align-items: center; gap: 6px; }
 .hm-hint { margin-left: auto; }
 .hm-envs { display: grid; gap: 2px; margin-top: var(--s3); font-size: var(--t-meta); color: var(--muted); }
+.hm-coverage { display: grid; gap: 2px; margin-top: var(--s1); }
+.hm-coverage-line { padding-left: var(--s2); }
 .hm-empty { padding: var(--s4); border: 1px dashed var(--border); border-radius: var(--radius); background: var(--panel); }
 .hm-empty-title { font-weight: 600; margin-bottom: var(--s1); }
 @media (max-width: 700px) {
