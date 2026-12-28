@@ -923,6 +923,49 @@ console.log('\nharness map: #193 fix round (c654cf f1, f2; 0966ad f1)');
   ok('no page errors', [p, q].every((x) => x.errors.length === 0), [p, q].flatMap((x) => x.errors).join(' | '));
 }
 
+console.log('\nharness map: follow-up fix round (1b744d f2, f3)');
+{
+  // 1b744d f3: storage saved by #193 (no base entry) keeps a layout saved under what is now the default key.
+  const L = fixture('large');
+  const skills = L.nodes.filter((n) => n.kind === 'skill').sort((a, b) => (a.label < b.label ? -1 : 1));
+  const cut = (n) => {
+    const keep = new Set([...L.nodes.filter((x) => x.kind !== 'skill').map((x) => x.id), ...skills.slice(0, n).map((x) => x.id)]);
+    return { ...L, partial: false, warnings: [], nodes: L.nodes.filter((x) => keep.has(x.id)), edges: L.edges.filter((e) => keep.has(e.from) && keep.has(e.to)) };
+  };
+  const a = skills[2].id;
+  const p = await boot({ graph: cut(13) });
+  map(p).querySelector('.hm-group').click();
+  card(p, a).focus();
+  p.key('ArrowRight', { shift: true });
+  const pa = { ...p.eval(`HM.at['${a}']`) };
+  const legacy = [...p.store].filter(([k]) => k !== 'acs.harnessMap.base');
+  ok('1b744d f3: the #193-format storage holds the open layout under its own key and no base entry',
+    !legacy.some(([k]) => k === 'acs.harnessMap.base') && Object.values(JSON.parse(legacy.find(([k]) => k === 'acs.harnessMap.layouts')[1])).some((l) => J(l[a]) === J(pa)));
+  const q = await boot({ graph: cut(12), carry: legacy });
+  ok('1b744d f3: the first complete load at 12 skills keeps the moved card where it was', J(q.eval(`HM.at['${a}']`)) === J(pa), J([q.eval(`HM.at['${a}']`), pa]));
+  ok('1b744d f3: …and writes it to storage as the default, with the base entry', J(JSON.parse(q.store.get('acs.harnessMap.positions') || '{}')[a]) === J(pa) && !!q.store.get('acs.harnessMap.base'),
+    J([q.store.get('acs.harnessMap.positions'), q.store.get('acs.harnessMap.layouts')]));
+  const r = await boot({ graph: cut(12), carry: [...q.store] });
+  ok('1b744d f3: …and the next load still has it', J(r.eval(`HM.at['${a}']`)) === J(pa));
+  ok('no page errors', [p, q, r].every((x) => x.errors.length === 0), [p, q, r].flatMap((x) => x.errors).join(' | '));
+}
+{
+  // 1b744d f2: focus moved by the map lets the page reveal the card, after the board has panned to it.
+  const L = fixture('large');
+  const far = L.nodes.find((n) => n.label === 'skill-30');
+  const p = await boot({ graph: L });
+  p.input(map(p).querySelector('input.hm-search'), 'skill-30');
+  card(p, far.id).click();
+  const calls = [];
+  card(p, 'env:claude').scrollIntoView = (o) => calls.push({ o, drawn: drawnAt(p, 'env:claude'), focused: p.eval('document.activeElement?.dataset?.id') });
+  map(p).querySelector('.hm-inspector').querySelectorAll('.hm-related').find((x) => p.text(x) === 'Claude Code').click();
+  ok('1b744d f2: following a link asks the page to reveal the focused card once, nearest edge only, after the board shows it',
+    calls.length === 1 && J(calls[0].o) === J({ block: 'nearest', inline: 'nearest' }) && calls[0].focused === 'env:claude' && fullyIn(calls[0].drawn), J(calls));
+  const css = fs.readFileSync(path.join(PUB, 'styles.css'), 'utf8');
+  ok('1b744d f2: …while the viewport itself still clips, so only the page around the map can scroll', /\.hm-viewport \{[^}]*overflow: clip;/.test(css));
+  ok('no page errors', p.errors.length === 0, p.errors.join(' | '));
+}
+
 console.log('\nharness map: theme tokens only, no shipped examples (C14, C16)');
 {
   const css = fs.readFileSync(path.join(PUB, 'styles.css'), 'utf8');

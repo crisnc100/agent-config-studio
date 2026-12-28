@@ -352,6 +352,35 @@ for (const view of ['role', 'pack', 'file', 'tools']) {
 }
 
 {
+  // Follow-up 1b744d f4: two checkouts' MCP servers declared in one ~/.claude.json are told apart by project.
+  const g = fixture('mixed');
+  const tpl = g.nodes.find((x) => x.id === 'instructions:43181c242ad4d1bc');
+  for (let i = 0; i < 6; i++) {
+    const pid = 'project:' + String(i).padStart(16, 'e');
+    g.projects.push({ id: pid, label: 'extra-' + i, display: '~/code/extra-' + i, repo: null });
+    g.nodes.push({ ...tpl, id: 'instructions:' + String(i).padStart(16, 'e'), projectId: pid,
+      source: { display: `~/code/extra-${i}/CLAUDE.md`, path: null, line: null }, open: null, unresolved: [] });
+  }
+  const [api, fix] = g.projects;
+  for (const [n, pr] of [['a', api], ['b', fix]]) {
+    g.nodes.push({ id: 'mcp-server:' + n.repeat(16), kind: 'mcp-server', label: 'docs', sublabel: 'MCP server', environment: 'claude', scope: 'project',
+      projectId: pr.id, status: 'ok', reason: null, source: { display: '~/.claude.json', path: null, line: null }, open: null, facts: { transport: 'stdio' }, unresolved: [] });
+  }
+  g.nodes.sort((a, b) => (a.id < b.id ? -1 : 1));
+  const { p, stage, box, hasRow } = await inspect(g);
+  stage.querySelectorAll('.hm-group').find((b) => p.text(b).includes('2 checkouts')).click();
+  const docs = box.querySelectorAll('.hm-member').filter((r) => p.text(r.querySelector('.hm-related')) === 'docs');
+  assert.equal(docs.length, 2);
+  hasRow('this project only · ~/code/api · ~/.claude.json', docs[0]);
+  hasRow('this project only · ~/code/api-wt/fix-login · ~/.claude.json', docs[1]);
+  assert.deepEqual(docs.map((r) => r.querySelector('.hm-related').getAttribute('aria-label')), ['docs, ~/code/api', 'docs, ~/code/api-wt/fix-login']);
+  const md = box.querySelectorAll('.hm-member').filter((r) => p.text(r.querySelector('.hm-related')) === 'CLAUDE.md');
+  assert.deepEqual(md.map((r) => r.querySelector('.hm-related').getAttribute('aria-label')),
+    ['CLAUDE.md, ~/code/api/CLAUDE.md', 'CLAUDE.md, ~/code/api-wt/fix-login/CLAUDE.md'], 'distinct source paths still name the file itself');
+  p.done();
+}
+
+{
   // f5: shared scope says where it comes from, not who uses it.
   const g = fixture('mixed');
   const { p, box, select, shows } = await inspect(g);

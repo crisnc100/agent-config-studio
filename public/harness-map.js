@@ -403,27 +403,35 @@ function hmRestore() {
   const ids = HM.graph.partial ? { has: () => true } : hmIds(HM.graph);
   HM.baseKey = hmLayoutKey(hmModel(HM.graph, {}));
   const raw = store.get(HM_KEYS.positions);
-  // Positions saved before the base key was stored belong to whatever the default layout is now.
-  const savedBase = store.get(HM_KEYS.base) || HM.baseKey;
-  const moved = savedBase !== HM.baseKey;
+  const stored = store.get(HM_KEYS.base);
   HM.layouts = {};
   let others = null;
   try { others = JSON.parse(store.get(HM_KEYS.layouts) || 'null'); } catch { others = null; }
   if (others && typeof others === 'object' && !Array.isArray(others)) {
     for (const [key, list] of Object.entries(others)) {
-      if (key === savedBase || !list || typeof list !== 'object') continue;
+      if (key === stored || !list || typeof list !== 'object') continue;
       const pos = hmLoadPositions(JSON.stringify(list), ids);
       if (Object.keys(pos).length) HM.layouts[key] = pos;
     }
   }
   const defaults = hmLoadPositions(raw, ids);
-  if (moved) {
+  let mine, moved = true;
+  if (stored && stored !== HM.baseKey) {
     // The old default layout becomes one of the others; the new default takes what was saved under its key, if anything.
-    if (Object.keys(defaults).length) HM.layouts[savedBase] = defaults;
-    const mine = HM.layouts[HM.baseKey] || {};
-    delete HM.layouts[HM.baseKey];
-    HM.layouts = { [HM.baseKey]: mine, ...HM.layouts };
-  } else HM.layouts = { [HM.baseKey]: defaults, ...HM.layouts };
+    if (Object.keys(defaults).length) HM.layouts[stored] = defaults;
+    mine = HM.layouts[HM.baseKey] || {};
+  } else if (!stored && HM.layouts[HM.baseKey]) {
+    // Storage from before the base key was kept, with a layout saved under today's default key: that layout was not the
+    // default when it was saved, so the default positions belonged to another layout, which can no longer be named.
+    // The explicitly saved layout is the one kept.
+    mine = HM.layouts[HM.baseKey];
+  } else {
+    // Positions saved before the base key was kept, with nothing saved under today's key, belong to today's default.
+    mine = defaults;
+    moved = false;
+  }
+  delete HM.layouts[HM.baseKey];
+  HM.layouts = { [HM.baseKey]: mine, ...HM.layouts };
   HM.pos = HM.layouts[HM.baseKey];
   if (!HM.graph.partial) {
     const kept = hmSavePositions(HM.pos);
@@ -618,7 +626,11 @@ function hmFocus(id) {
   if (!id) return;
   hmShow(id);
   hmRove(id);
-  hmCardEl(id)?.focus({ preventScroll: true });
+  const b = hmCardEl(id);
+  b?.focus({ preventScroll: true });
+  // The viewport clips rather than scrolls, so this only scrolls the page around the map, and only when the card is
+  // outside what the page shows (after following a link from far down the inspector, say).
+  b?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 }
 
 // A group's inspector lists at most this many connections; the rest are counted.
@@ -694,17 +706,21 @@ function hmInspect(node) {
     const needs = members.filter(hmAttention).length;
     if (needs) info.appendChild(el('div', 'hm-problem', `${needs} of ${members.length} need a look: missing, unreadable, invalid, or a reference that points at nothing.`));
     details.appendChild(el('strong', null, 'Members (' + members.length + ')'));
-    const labels = new Map();
-    for (const m of members) labels.set(m.label, (labels.get(m.label) || 0) + 1);
+    // Checkouts of one repository hold items of the same name. The source path tells them apart, unless they are
+    // declared in one shared file (project MCP servers in ~/.claude.json): then the project's path does.
+    const projectOf = (m) => HM.graph.projects?.find((x) => x.id === m.projectId)?.display || '';
+    const sourceOf = (m) => m.source?.display || projectOf(m);
+    const same = (m) => members.filter((o) => o.label === m.label);
     for (const member of members) {
       const row = el('div', 'hm-member');
-      // Checkouts of one repository hold files of the same name: the path (or the project) tells them apart.
-      const where = member.source?.display || HM.graph.projects?.find((x) => x.id === member.projectId)?.display || '';
+      const twins = same(member);
+      const shared = twins.some((o) => o !== member && sourceOf(o) === sourceOf(member) && o.projectId !== member.projectId);
+      const where = shared && projectOf(member) ? projectOf(member) : sourceOf(member);
       const b = link(member.id);
-      if (where && labels.get(member.label) > 1) b.setAttribute('aria-label', `${b.textContent}, ${where}`);
+      if (where && twins.length > 1) b.setAttribute('aria-label', `${b.textContent}, ${where}`);
       row.appendChild(b);
       row.appendChild(el('div', null, [envName(member), HM_STATUS[member.status] || member.status].join(' · ')));
-      row.appendChild(el('div', 'hm-source', [HM_SCOPES[member.scope] || member.scope, where].filter(Boolean).join(' · ')));
+      row.appendChild(el('div', 'hm-source', [HM_SCOPES[member.scope] || member.scope, where, where !== sourceOf(member) ? sourceOf(member) : ''].filter(Boolean).join(' · ')));
       if (member.status !== 'ok' && member.reason) row.appendChild(el('div', member.status === 'not-read' ? null : 'hm-problem', member.reason));
       if (member.unresolved?.length) {
         const refs = el('div', 'hm-problem', 'Unresolved references:');
