@@ -55,6 +55,7 @@ import * as memoryOps from './lib/memory-ops.js';
 import { contextMap, contextFile } from './lib/context-map.js';
 import { removeBatch } from './lib/batch-delete.js';
 import { harnessOverview } from './lib/harness-overview.js';
+import { harnessMap } from './lib/harness-map.js';
 import { changeFolders, listScenarios } from './lib/harness-scenarios.js';
 import { LIMITS as HARNESS_LIMITS, containedRunner, createHarnessCompare, listSources, sourceText } from './lib/harness-compare.js';
 import { applyJob, buildPlan, catalogView, parseRequest, planView, startStatus, statusJob } from './lib/packs-routes.js';
@@ -1222,6 +1223,10 @@ export function createApp(opts = {}) {
   'GET /api/harness': async (req) => {
     requireStrict(req);
     return harnessOverview({ comparisons: () => harnessCompare.latest() });
+  },
+  'GET /api/harness/map': async (req) => {
+    requireStrict(req);
+    return harnessMap();
   },
 
   /**

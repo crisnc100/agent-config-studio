@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-28T12:00:00.000Z",
+  "partial": false,
+  "environments": [
+    {
+      "id": "claude",
+      "label": "Claude Code",
+      "status": "absent",
+      "reason": null,
+      "custom": false,
+      "nodeId": null
+    },
+    {
+      "id": "codex",
+      "label": "Codex",
+      "status": "absent",
+      "reason": null,
+      "custom": false,
+      "nodeId": null
+    },
+    {
+      "id": "cursor",
+      "label": "Cursor",
+      "status": "absent",
+      "reason": null,
+      "custom": false,
+      "nodeId": null
+    },
+    {
+      "id": "agy",
+      "label": "Antigravity",
+      "status": "absent",
+      "reason": null,
+      "custom": false,
+      "nodeId": null
+    },
+    {
+      "id": "grok",
+      "label": "Grok",
+      "status": "absent",
+      "reason": null,
+      "custom": false,
+      "nodeId": null
+    },
+    {
+      "id": "t3",
+      "label": "T3 Code",
+      "status": "not-read",
+      "reason": "ACS has no reader for T3 Code; the agents it runs appear under their own harness",
+      "custom": false,
+      "nodeId": null
+    }
+  ],
+  "projects": [],
+  "nodes": [],
+  "edges": [],
+  "coverage": [
+    {
+      "environment": "claude",
+      "kind": "instructions",
+      "level": "read",
+      "note": "CLAUDE.md in ~/.claude and in projects inside your folders"
+    },
+    {
+      "environment": "claude",
+      "kind": "skill",
+      "level": "read",
+      "note": "~/.claude/skills, enabled plugin skills and project .claude/skills"
+    },
+    {
+      "environment": "claude",
+      "kind": "subagent",
+      "level": "read",
+      "note": "~/.claude/agents"
+    },
+    {
+      "environment": "claude",
+      "kind": "command",
+      "level": "read",
+      "note": "~/.claude/commands"
+    },
+    {
+      "environment": "claude",
+      "kind": "hook",
+      "level": "read",
+      "note": "hooks in settings.json and files in ~/.claude/hooks"
+    },
+    {
+      "environment": "claude",
+      "kind": "mcp-server",
+      "level": "read",
+      "note": "names and transport from ~/.claude.json and project .mcp.json"
+    },
+    {
+      "environment": "codex",
+      "kind": "instructions",
+      "level": "read",
+      "note": "AGENTS.md in ~/.codex and in projects"
+    },
+    {
+      "environment": "codex",
+      "kind": "skill",
+      "level": "read",
+      "note": "~/.codex/skills and ~/.agents/skills"
+    },
+    {
+      "environment": "codex",
+      "kind": "subagent",
+      "level": "not-read",
+      "note": "ACS has no reader for Codex subagents yet"
+    },
+    {
+      "environment": "codex",
+      "kind": "mcp-server",
+      "level": "partial",
+      "note": "server names from config.toml only"
+    },
+    {
+      "environment": "cursor",
+      "kind": "rule",
+      "level": "read",
+      "note": ".cursor/rules in projects"
+    },
+    {
+      "environment": "cursor",
+      "kind": "mcp-server",
+      "level": "not-read",
+      "note": "Not read: it may hold credentials"
+    },
+    {
+      "environment": "agy",
+      "kind": "instructions",
+      "level": "read",
+      "note": "~/.gemini/GEMINI.md and AGENTS.md"
+    },
+    {
+      "environment": "agy",
+      "kind": "mcp-server",
+      "level": "not-read",
+      "note": "Not read: it may hold credentials"
+    },
+    {
+      "environment": "grok",
+      "kind": "instructions",
+      "level": "read",
+      "note": "~/.grok/AGENTS.md"
+    },
+    {
+      "environment": "t3",
+      "kind": "instructions",
+      "level": "not-read",
+      "note": "ACS has no reader for T3 Code settings; the agents it runs appear under their own harness"
+    }
+  ],
+  "warnings": []
+}

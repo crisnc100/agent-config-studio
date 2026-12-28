@@ -1,0 +1,76 @@
+**Verdict: don't start building yet.** The frozen contract contradicts its own fixtures, the id scheme collides, and one planned call spawns processes. Gaps 1–8 should change the plan, contract or fixtures first; 9–12 can go into the builder briefs.
+
+Checked by reading the code; I could not run anything here, so the fixture hash ids are unverified.
+
+## Change before building starts
+
+**1. Contract, fixtures and editor disagree.**
+- **Skill open path:** the contract example opens `SKILL.md`; all three fixtures open the folder. The editor matches file paths only (`public/app.js:420-425`) and sends an unknown path Home (`app.js:402`), so Open on every skill would land on Home. Fake-DOM tests can't see this.
+- **Certainty:** the contract table says `configures` is explicit; `custom.json:532` has it conditional.
+- **Role source:** the contract says roles have `display: null`; `mixed.json:300` gives a path.
+- **Drift claim:** "fixtures cannot drift from what the backend emits" is false, because the validator checks shape only. Make the pack-free and mixed test setups the fixtures' setups and compare output to fixture.
+- **Missing check:** nothing asserts that every `open.view: "file"` path is one the registry lists.
+
+**2. Ids collide and shift.**
+- **MCP servers:** the id hashes environment, scope and name, so two projects with a `github` server in `.mcp.json` get the same id.
+- **Hooks:** the id uses an index, but Claude hooks nest two levels (`hooks[event][i].hooks[j]`). Adding one hook renumbers the rest, so saved positions jump to other hooks.
+- **Files:** the id hashes kind, environment and realpath. Two symlinked names to one target, or a project `.claude/skills` linked to the global one, collide.
+- **Custom CLIs:** a CLI labelled "T3" gets key `t3` (`lib/harnesses.js:99,114` reserves only the five built-ins) and collides with the map's own `env:t3`.
+- **Weak test:** the stability check runs the same setup twice. It never tests uniqueness or adding an unrelated item.
+
+**3. The planned pack status call spawns processes.** With the push gate installed, `packs.status` runs `git config`, a test push and `/bin/sh install-global.sh status` whatever `trust` is (`lib/packs.js:1500-1511`). That breaks "no child_process" on any machine with that pack. Use `readState` and `loadCatalog` only.
+- The child_process stub test needs `syncBuiltinESMExports` and a positive control, since `lib/` is ESM; otherwise it passes without intercepting anything.
+- "Guards green" proves little: the no-spawn guards with import checks list files by name (`tests/guards.mjs:1160,1198`) and won't include the new one.
+
+**4. Default roles become fake nodes.** `loadRoles` returns the shipped defaults when there is no `roles.json` (`lib/roles.js:336`). A pack-free user would see roles they never set. The pack-free test never asserts zero role and pack nodes.
+
+**5. Files with no harness node.** A project `AGENTS.md` is attributed to Codex. For a Cursor-only user Codex is absent, so the node has no environment node and its `loads` edge has no source. No rule or test covers this, and no acceptance test or fixture has a custom CLI environment at all.
+
+**6. Missing, unreadable and "we didn't look" are blurred.**
+- **T3:** it is reported `absent` without checking, yet the contract defines absent as ENOENT. A T3 user is told "not set up".
+- **Not read by design:** this and "too large" share `unreadable` with permission errors, so Cursor's `mcp.json` shows a permanent problem badge on a healthy machine.
+- **Missing nodes:** which files are "expected" is never listed. `mixed.json` invents a missing `GEMINI.md`; `custom.json` does not do the same for Cursor.
+- **Unreadable folders:** `listDirs` returns `[]` on any error (`lib/registry.js:26-31`), so there is no node to carry the status. The test only locks a file.
+- **Dropped custom CLIs:** one whose home is gone is dropped with a warning (`harnesses.js:124,161`), never `absent`.
+
+**7. Privacy rules have holes.**
+- **`~/.claude.json`:** it sits outside every root (`lib/roots.js:64`) and holds tokens (`server.js:744`), yet the contract says reads stay inside the roots. It needs a named exception.
+- **Read roots:** "allowed roots" doesn't say whether read-only roots count. Reading instruction bodies there widens what `lib/paths.js:33-36` confines to skills.
+- **Free-text fields:** `unresolved.label`, `evidence.note`, `matcher`, `description`, `reason` and `warnings` carry file content. Search the whole response for secrets planted in every file read, and cap lengths.
+- **Imports:** `@~/.ssh/config` and other out-of-root imports have no stated handling.
+- **No write check:** nothing asserts the temp HOME is byte-identical after the call.
+- **Markup injection:** edges are built as markup strings and labels come from cloned repos. No test that a label like `<img src=x>` renders as text.
+
+**8. The default-tab flip lands too early and touches more than stated.**
+- **Timing:** after the map PR and before the inspector PR, main opens on a map where selecting a node explains nothing. Move the flip and its test commit to the inspector PR.
+- **Routing:** the view regex (`app.js:167`) and `harness-view.js:10-11` must change.
+- **Tests:** `tests/harness-ui.mjs:118-120` asserts exactly three tabs, and the cold `#harness` tests at 236, 255, 275, 303 and 360 read Overview.
+- **Fetch order:** `openHarness` awaits `/api/harness` before painting (`harness-view.js:26`). The plan doesn't say whether the map waits on it.
+
+## Fix in the briefs
+
+**9. Reference matching will be noisy.** Only positive cases are tested.
+- Your own `CLAUDE.md` contains `model-id --role <role>` and `@ts-…`, which would show as unresolved references.
+- `/build` matches inside paths and URLs.
+- A name shared by a Claude, Codex and project skill has no tie-break.
+
+**10. The parallel build has gaps.**
+- **Validator:** it doesn't exist at base, so the canvas builder can't validate its generated graph.
+- **Shared test files:** both PRs edit `tests/SUITE`.
+- **Fake DOM:** the canvas needs additions (`style` is a plain object at `fake-dom.mjs:89`; `matchMedia` answers only max-width at `:329`). Nobody is named as owner.
+- **Fixtures:** none covers `partial: true`, plugin scope or a group over 12.
+
+**11. Canvas acceptance is weak.**
+- "One card per node" passes with every card at (0,0); nothing asserts non-overlap.
+- Zoom-at-cursor and drag-under-zoom are only checked manually.
+- `+`, `-` and `0` would fire while typing in search.
+- 300 nodes means 300 tab stops in hash order.
+- The colour check misses SVG strings in JS.
+- The coverage test compares a table to a hand-kept list.
+
+**12. Performance is unbounded.**
+- **Walk budget:** it is 2 s per root per walk (`lib/walk-budget.js:10`), not per request, and the walks are synchronous.
+- **No cache:** every Harness open rereads every instruction and skill body.
+- **Node cap:** it has no number or drop order.
+- **Projects:** only kinds collapse, so every worktree is its own project.
+- **Saved positions:** they are never pruned.
